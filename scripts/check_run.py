@@ -19,7 +19,8 @@
 #
 # Kernel debug messages such as "<<seL4(CPU 0) [...]: Attempted to invoke a
 # null cap>>" are not treated as failures: correct solutions print some (the
-# capabilities tutorial probes for empty slots on purpose).
+# capabilities tutorial probes for empty slots on purpose). Nor is a fault at
+# address 0, which is how ipc's client threads end; see is_thread_exit.
 #
 # Usage: check_run.py <build-dir> [--start] [--timeout S] [--settle S]
 # Exit status 0 means pass; anything else is a failure.
@@ -35,6 +36,8 @@ import subprocess
 import sys
 import time
 
+FAULT = "unhandled fault in a thread"
+
 # (pattern, description). Matched against output with ANSI escapes removed.
 FATAL = [
     (r"\[Cond failed:", "ZF_LOGF_IF condition failed"),
@@ -42,13 +45,17 @@ FATAL = [
     (r"Assertion failed|assert(?:ion)? failed", "assertion failed"),
     (r"seL4 failed assertion", "kernel assertion failed"),
     (r"seL4 called fail", "kernel called fail()"),
-    (r"Caught (?:null|cap|vm|unknown|user)", "unhandled fault in a thread"),
-    (r"Found thread has no fault handler", "unhandled fault in a thread"),
+    (r"Caught (?:null|cap|vm|unknown|user)", FAULT),
+    (r"Found thread has no fault handler", FAULT),
     (r"FAULT HANDLER:", "CAmkES fault handler caught a fault"),
     (r"abort\(\)ed", "root server called abort()"),
     (r"Ignoring call to sys_exit_group", "program tried to exit"),
     (r"[Hh]alting\.\.\.", "kernel halted"),
 ]
+
+# The kernel ends its report of an unhandled fault with the thread's program
+# counter: 'in thread 0x... "name" at address <pc>'.
+FAULT_PC = re.compile(r'in thread 0x[0-9a-f]+ "[^"\n]*" at address (0x[0-9a-f]+|0)\b')
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Za-z0-9]|\r")
 
@@ -69,10 +76,28 @@ def completion_texts(check_path):
         sys.exit(f"error: {check_path} does not define {missing}; has upstream changed?")
 
 
+def is_thread_exit(text, start):
+    """True if the fault report at `start` is a thread returning to address 0.
+
+    Threads in the capDL tutorials (ipc, for example) finish by returning
+    from their entry function. They jump to address 0 and, having no fault
+    handler, the kernel reports a fault with a program counter of 0. That is
+    how the official solutions end, so it is not treated as an error. A fault
+    anywhere else, such as a NULL dereference, has a non-zero program counter.
+    An incomplete report (still being printed) is not judged yet.
+    """
+    nxt = re.compile(r"Caught |Found thread has no fault handler").search(text, start + 1)
+    m = FAULT_PC.search(text, start, nxt.start() if nxt else len(text))
+    if not m:
+        return nxt is None
+    return int(m.group(1), 16) == 0
+
+
 def find_fatal(text):
     for pattern, description in FATAL:
-        m = re.search(pattern, text)
-        if m:
+        for m in re.finditer(pattern, text):
+            if description == FAULT and is_thread_exit(text, m.start()):
+                continue
             line_start = text.rfind("\n", 0, m.start()) + 1
             line_end = text.find("\n", m.end())
             line = text[line_start:line_end if line_end != -1 else len(text)]

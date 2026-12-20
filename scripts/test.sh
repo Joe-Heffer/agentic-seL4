@@ -68,7 +68,9 @@ fake_build pass "Booting\nThe CNode is 4096 bytes in size\n$KMSG${KMSG}Suspendin
 fake_build late_log "The CNode is 4096 bytes in size\nSuspending current thread\nmain@main.c:56 Failed to suspend current thread\n"
 fake_build late_assert "The CNode is 4096 bytes in size\nSuspending current thread\nAssertion failed: error == 0 (main.c: main: 40)\n"
 fake_build cond "${KMSG}main@main.c:31 [Cond failed: error]\n\tFailed to set priority\n"
-fake_build fault "The CNode is 4096 bytes in size\nCaught cap fault in send phase at address 0x0\nwhile trying to handle:\nvm fault on data at address 0x0\n"
+fake_build fault "The CNode is 4096 bytes in size\nCaught cap fault in send phase at address 0\nwhile trying to handle:\nvm fault on data at address 0 with status 0x4\nin thread 0xffffff80083ab400 \"rootserver\" at address 0x401397\nWith stack:\n"
+# As the official ipc solution ends: a thread returns from its entry function.
+fake_build thread_exit "The CNode is 4096 bytes in size\nSuspending current thread\nCaught cap fault in send phase at address 0\nwhile trying to handle:\nvm fault on data at address 0 with status 0x4\nin thread 0xffffff80083ab400 \"tcb_client_1\" at address 0\nWith stack:\n0x41cee8: 0x4076cd\n"
 fake_build silent "Booting\n"
 
 run_fake() { python3 "$CHECK" "$FAKE/$1_build" --timeout 3 --settle 1 "${@:2}"; }
@@ -77,6 +79,7 @@ expect "check fails on a fatal log after the expected output" 1 run_fake late_lo
 expect "check fails on an assertion after the expected output" 1 run_fake late_assert
 expect "check fails on ZF_LOGF_IF" 1 run_fake cond
 expect "check fails on an unhandled fault" 1 run_fake fault
+expect "check allows a thread returning to address 0" 0 run_fake thread_exit
 expect "check fails when the expected output never appears" 1 run_fake silent
 expect "check --start accepts the failing starting state" 0 run_fake cond --start
 
