@@ -62,6 +62,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: Install xmllint
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils
       - name: Manifest is well-formed XML
         run: xmllint --noout sel4/tutorials-manifest.xml
       - name: Manifest matches schema (all projects pinned to a commit)
