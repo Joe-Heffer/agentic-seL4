@@ -66,6 +66,7 @@ Other targets:
 | `evaluation/` | Agent-escape scenarios and their runner |
 | `benchmarks/` | Performance measurements (P1, P2); empty so far |
 | `proofs/` | Formal proving strand: Isabelle/HOL starter theories, provenance records and static auditor |
+| `hpc/stanage/` | Reproducible Slurm + Apptainer workflows for the University of Sheffield Stanage HPC cluster |
 | `tutorials/<name>/` | Your solutions, copied over the generated tutorial before each build |
 | `docs/project/` | Objectives, metrics and the generated progress report |
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |

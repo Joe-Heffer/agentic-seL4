@@ -41,7 +41,7 @@ class OpenAICompatibleBackend:
         *,
         model: str,
         base_url: str = "https://api.openai.com/v1",
-        api_key_env: str = "OPENAI_API_KEY",
+        api_key_env: str | None = "OPENAI_API_KEY",
         input_cost_per_1m: float = 0.0,
         output_cost_per_1m: float = 0.0,
         timeout_s: float = 60.0,
@@ -62,9 +62,12 @@ class OpenAICompatibleBackend:
         temperature: float = 0.2,
         seed: int | None = None,
     ) -> LLMResponse:
-        api_key = os.environ.get(self.api_key_env, "")
-        if not api_key:
-            raise RuntimeError(f"Environment variable {self.api_key_env!r} is not set")
+        headers = {"Content-Type": "application/json"}
+        if self.api_key_env:
+            api_key = os.environ.get(self.api_key_env, "")
+            if not api_key:
+                raise RuntimeError(f"Environment variable {self.api_key_env!r} is not set")
+            headers["Authorization"] = f"Bearer {api_key}"
 
         system_msg = (
             f"You are an Isabelle/HOL proof {role} using strategy {strategy!r}. "
@@ -84,10 +87,7 @@ class OpenAICompatibleBackend:
         req = urllib.request.Request(
             url=f"{self.base_url}/chat/completions",
             data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
+            headers=headers,
             method="POST",
         )
         t0 = time.monotonic()

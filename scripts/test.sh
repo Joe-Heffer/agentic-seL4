@@ -125,6 +125,37 @@ else
     failures=$((failures + 1))
 fi
 
+# Stanage HPC workflow checks: syntax, offline dry-run, flag rejection, and
+# pinned-version consistency against proofs/docker/Dockerfile.
+for hpc_script in "$ROOT"/hpc/stanage/*.sh "$ROOT"/hpc/stanage/*.sbatch; do
+    expect "syntax ok: ${hpc_script#"$ROOT"/}" 0 bash -n "$hpc_script"
+done
+expect "stanage 00_setup.sh --help exits 0" 0 "$ROOT/hpc/stanage/00_setup.sh" --help
+expect "stanage 00_setup.sh rejects unknown option" 1 "$ROOT/hpc/stanage/00_setup.sh" --bogus
+expect "stanage 00_setup.sh --dry-run succeeds offline" 0 \
+    env STANAGE_PARSCRATCH_USER="$FAKE/parscratch" STANAGE_FASTDATA="$FAKE/fastdata" \
+    "$ROOT/hpc/stanage/00_setup.sh" --dry-run --with-afp --with-l4v --with-vllm --model test/org-model
+
+DOCKERFILE="$ROOT/proofs/docker/Dockerfile"
+ENV_SH="$ROOT/hpc/stanage/env.sh"
+df_isa=$(sed -n 's/^FROM \(makarius\/isabelle:[^ ]*\)$/\1/p' "$DOCKERFILE")
+env_isa=$(sed -n 's/^ISABELLE_IMAGE_URI="\${ISABELLE_IMAGE_URI:-docker:\/\/\([^}]*\)}".*/\1/p' "$ENV_SH")
+df_afp=$(sed -n 's/^ARG AFP_VERSION=\(.*\)$/\1/p' "$DOCKERFILE")
+env_afp=$(sed -n 's/^AFP_VERSION="\${AFP_VERSION:-\([^}]*\)}".*/\1/p' "$ENV_SH")
+df_l4v=$(sed -n 's/^ARG L4V_COMMIT=\(.*\)$/\1/p' "$DOCKERFILE")
+env_l4v=$(sed -n 's/^L4V_COMMIT="\${L4V_COMMIT:-\([^}]*\)}".*/\1/p' "$ENV_SH")
+if [ -n "$df_isa" ] && [ "$df_isa" = "$env_isa" ] \
+    && [ -n "$df_afp" ] && [ "$df_afp" = "$env_afp" ] \
+    && [ -n "$df_l4v" ] && [ "$df_l4v" = "$env_l4v" ]; then
+    echo "ok   Stanage env.sh pins match proofs/docker/Dockerfile"
+else
+    echo "FAIL Stanage env.sh pins differ from proofs/docker/Dockerfile"
+    echo "     isabelle: Dockerfile='$df_isa' env.sh='$env_isa'"
+    echo "     afp:      Dockerfile='$df_afp' env.sh='$env_afp'"
+    echo "     l4v:      Dockerfile='$df_l4v' env.sh='$env_l4v'"
+    failures=$((failures + 1))
+fi
+
 # ---------------------------------------------------------------------------
 # Project framework: reference model, scenario suite, register and report.
 # Needs Python 3.11 or later (tomllib).

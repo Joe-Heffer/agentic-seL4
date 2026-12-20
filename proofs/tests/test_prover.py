@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import http.server
+import io
 import json
 import os
 import socket
@@ -24,6 +27,7 @@ from prover import (  # noqa: E402
     LLMResponse,
     MockIsabelleBackend,
     Obligation,
+    OpenAICompatibleBackend,
     Orchestrator,
     OrchestratorConfig,
     PremiseIndex,
@@ -364,6 +368,149 @@ class IsabelleServerBackendTests(unittest.TestCase):
             srv2.close()
             t1.join(timeout=2)
             t2.join(timeout=2)
+
+
+class LiveCLITests(unittest.TestCase):
+    def _start_fake_llm(self, seen_auth: list[str | None]):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                seen_auth.append(self.headers.get("Authorization"))
+                body = json.dumps(
+                    {
+                        "model": "local-prover",
+                        "choices": [{"message": {"content": "by simp"}}],
+                        "usage": {"prompt_tokens": 12, "completion_tokens": 4},
+                    }
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+        httpd = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        host, port = httpd.server_address
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        return httpd, f"http://{host}:{port}/v1", thread
+
+    def test_unauthenticated_openai_compatible_backend(self):
+        seen_auth: list[str | None] = []
+        httpd, base_url, thread = self._start_fake_llm(seen_auth)
+        try:
+            backend = OpenAICompatibleBackend(
+                model="local-prover",
+                base_url=base_url,
+                api_key_env=None,
+            )
+            resp = backend.generate(role="worker", strategy="simp_auto", prompt="prove trivial")
+            self.assertEqual(resp.text, "by simp")
+            self.assertEqual(resp.model, "local-prover")
+            self.assertEqual(seen_auth, [None])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=2)
+
+    def test_cli_live_mode_with_info_dir_and_local_llm(self):
+        from prover import cli
+
+        isa_helper = IsabelleServerBackendTests()
+        seen1: list[tuple[str, dict]] = []
+        seen2: list[tuple[str, dict]] = []
+        seen_auth: list[str | None] = []
+        srv1, _h1, p1, stop1, t1 = isa_helper._start_fake_server(seen1)
+        srv2, _h2, p2, stop2, t2 = isa_helper._start_fake_server(seen2)
+        httpd, base_url, http_thread = self._start_fake_llm(seen_auth)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                info_dir = tmp_path / "info"
+                info_dir.mkdir()
+                (info_dir / "worker-0.json").write_text(
+                    json.dumps({"name": "w0", "host": "0.0.0.0", "port": p1, "password": "secret"}),
+                    encoding="utf-8",
+                )
+                (info_dir / "worker-1.json").write_text(
+                    json.dumps({"name": "w1", "host": "127.0.0.1", "port": p2, "password": "secret"}),
+                    encoding="utf-8",
+                )
+                suite = tmp_path / "mini.toml"
+                suite.write_text(
+                    '[suite]\nname = "mini"\n\n'
+                    '[[obligation]]\n'
+                    'id = "M-01"\n'
+                    'name = "trivial_ok"\n'
+                    'theory = "Agentic_Model"\n'
+                    'statement = \'lemma trivial_ok: "True"\'\n',
+                    encoding="utf-8",
+                )
+                out_dir = tmp_path / "out"
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc = cli.main(
+                        [
+                            "eval",
+                            "--suite",
+                            str(suite),
+                            "--isabelle-info-dir",
+                            str(info_dir),
+                            "--isabelle-session",
+                            "Agentic_seL4",
+                            "--llm-base-url",
+                            base_url,
+                            "--llm-model",
+                            "local-prover",
+                            "--llm-api-key-env",
+                            "",
+                            "--output",
+                            str(out_dir),
+                            "--json",
+                        ]
+                    )
+                self.assertEqual(rc, 0)
+                summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+                self.assertEqual(len(summary["experiments"]), 3)
+                self.assertTrue(all(a is None for a in seen_auth))
+                total_checks = sum(1 for c, _ in seen1 if c == "use_theories") + sum(
+                    1 for c, _ in seen2 if c == "use_theories"
+                )
+                self.assertGreaterEqual(total_checks, 2)
+                self.assertGreaterEqual(sum(1 for c, _ in seen1 if c == "use_theories"), 1)
+                self.assertGreaterEqual(sum(1 for c, _ in seen2 if c == "use_theories"), 1)
+        finally:
+            stop1.set()
+            stop2.set()
+            srv1.close()
+            srv2.close()
+            t1.join(timeout=2)
+            t2.join(timeout=2)
+            httpd.shutdown()
+            httpd.server_close()
+            http_thread.join(timeout=2)
+
+    def test_cli_live_mode_missing_args_returns_error(self):
+        from prover import cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            suite = Path(tmp) / "s.toml"
+            suite.write_text('[suite]\nname = "s"\n', encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc1 = cli.main(["eval", "--suite", str(suite)])
+            self.assertEqual(rc1, 1)
+            self.assertIn("error:", err.getvalue())
+
+            err2 = io.StringIO()
+            with contextlib.redirect_stderr(err2):
+                rc2 = cli.main(["eval", "--suite", str(suite), "--isabelle-port", "9999"])
+            self.assertEqual(rc2, 1)
+            self.assertIn("--llm-model", err2.getvalue())
 
 
 if __name__ == "__main__":
