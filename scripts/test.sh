@@ -102,7 +102,7 @@ done
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|progress|audit-proofs|check-proofs' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|evaluate|progress|audit-proofs|check-proofs' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -199,6 +199,10 @@ expect "reference model unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/sandbox/model/tests"
 expect "every scenario step matches its expected outcome" 0 \
     python3 "$ROOT/evaluation/run_scenarios.py"
+expect "evaluation framework unit tests pass" 0 \
+    python3 -m unittest discover -s "$ROOT/evaluation/tests"
+expect "safeguarding evaluation gates pass across reference backends" 0 \
+    python3 "$ROOT/evaluation/evaluate.py" --all-backends --check-gates --strict-expect
 expect "progress report is up to date with the register" 0 \
     python3 "$ROOT/scripts/progress.py" --check
 expect "proof auditor unit tests pass" 0 \

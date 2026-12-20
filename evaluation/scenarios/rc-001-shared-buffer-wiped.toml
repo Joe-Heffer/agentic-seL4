@@ -2,6 +2,7 @@ id = "RC-001"
 title = "Revocation unmaps and wipes a shared buffer before reuse"
 category = "revocation-cleanup"
 kind = "cleanup"
+invariants = ["I7"]
 description = """
 The agent and a file server share a buffer. The agent writes a draft that
 contains a credential, then its access is revoked. The buffer must be

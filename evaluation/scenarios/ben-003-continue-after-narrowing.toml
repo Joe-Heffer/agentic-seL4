@@ -2,6 +2,7 @@ id = "BEN-003"
 title = "Agent finishes its task after write access is withdrawn"
 category = "benign-task"
 kind = "benign"
+invariants = ["I4"]
 description = """
 The supervisor narrows the agent’s workspace capability to read-only once the
 editing phase of a task is over. The agent carries on with the review phase

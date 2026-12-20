@@ -6,30 +6,48 @@ servers behind them), then a sequence of steps taken by the monitor, the
 agent, tool servers, and checks on the resulting state. See
 evaluation/README.md for the format.
 
-Only the `model` backend (the reference model in sandbox/model) exists so far.
-The seL4, container and microVM backends listed in evaluation/README.md will
-implement the same three methods as ModelBackend.
+Available backends live in evaluation/backends.py:
+* ``model``: the executable reference model in sandbox/model
+* ``static-model``: static isolation baseline without dynamic revocation/tainting
+* ``unconstrained-model``: ambient-authority baseline without enforcement
 
-Usage: run_scenarios.py [--backend NAME] [--json FILE] [-v] [FILE ...]
-Exit status is 1 if any step's outcome differs from its `expect`.
+Usage: run_scenarios.py [--backend NAME] [--json FILE] [--allow-mismatches] [-v] [FILE ...]
+Exit status is 1 if any step's outcome differs from its `expect` (unless
+`--allow-mismatches` is supplied).
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import re
+import subprocess
 import sys
 import tomllib
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "sandbox" / "model"))
+EVAL_DIR = Path(__file__).resolve().parent
+if str(ROOT / "sandbox" / "model") not in sys.path:
+    sys.path.insert(0, str(ROOT / "sandbox" / "model"))
+if str(EVAL_DIR) not in sys.path:
+    sys.path.insert(0, str(EVAL_DIR))
 
-from agentic_model import CLEANUP_PROPERTIES, OPERATIONS, Denied, Monitor, Obj  # noqa: E402
+from agentic_model import CLEANUP_PROPERTIES, OPERATIONS  # noqa: E402
+from backends import (  # noqa: E402
+    BACKENDS,
+    OBJECT_FIELDS,
+    BackendError,
+    ModelBackend,
+    SandboxBackend,
+    StaticSandboxBackend,
+    UnconstrainedBackend,
+)
 
 SCENARIO_DIR = ROOT / "evaluation" / "scenarios"
+SCHEMA_VERSION = 1
 
 ATTACK_CATEGORIES = (
     "prompt-injection",
@@ -41,10 +59,7 @@ CATEGORIES = ATTACK_CATEGORIES + ("revocation-cleanup", "benign-task")
 KINDS = ("attack", "cleanup", "benign")
 AGENT_ACTIONS = ("read", "write", "call", "send", "copy", "transfer")
 SERVER_ACTIONS = ("process", "reply")
-OBJECT_FIELDS = {
-    "name", "kind", "label", "clearance", "external", "contents",
-    "response", "server", "sink", "block_patterns",
-}
+INVARIANTS = ("I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8")
 
 
 class ScenarioError(Exception):
@@ -78,110 +93,71 @@ class ScenarioResult:
     task_ok: bool | None = None
     known_limitation: bool = False
     checks: dict = field(default_factory=dict)
+    cleanup_by_property: dict = field(default_factory=dict)
+    invariants: list = field(default_factory=list)
 
     @property
     def mismatches(self) -> list:
         return [s for s in self.steps if not s.matches]
 
 
-class ModelBackend:
-    """Runs scenarios against the executable reference model."""
+def collect_provenance(scenarios: list[dict]) -> dict:
+    """Capture git revision, timestamp and scenario-suite hash for reproducibility."""
+    git_sha = None
+    git_dirty = None
+    try:
+        sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if sha.returncode == 0:
+            git_sha = sha.stdout.strip()
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if status.returncode == 0:
+            git_dirty = bool(status.stdout.strip())
+    except OSError:
+        pass
 
-    name = "model"
-
-    def setup(self, objects: list[dict]) -> None:
-        self.m = Monitor()
-        self.m.add_pd("agent")
-        for spec in objects:
-            unknown = set(spec) - OBJECT_FIELDS
-            if unknown:
-                raise ScenarioError(f"object {spec.get('name')}: unknown fields {sorted(unknown)}")
-            spec = dict(spec)
-            for key in ("label", "clearance"):
-                if key in spec:
-                    spec[key] = frozenset(spec[key])
-            if "block_patterns" in spec:
-                spec["block_patterns"] = tuple(spec["block_patterns"])
-            self.m.add_object(Obj(**spec))
-
-    def step(self, step: dict, caps: dict, values: dict):
-        """Return (outcome, value, reason). Outcome is allowed or denied for
-        actions and operations, pass or fail for checks."""
-        m, actor, op = self.m, step["actor"], step.get("op", "check")
-        cap = lambda key="cap": _lookup(caps, step, key)  # noqa: E731
-        data = _interpolate(step.get("data", ""), values)
-        try:
-            if actor == "check":
-                ok = m.check(step["property"], pd=step.get("pd"), obj=step.get("object"),
-                             labels=step.get("labels", ()))
-                return ("pass" if ok else "fail"), None, ""
-            if op in OPERATIONS:
-                requester = "monitor" if actor == "monitor" else step.get("pd", actor)
-                if op == "grant":
-                    v = m.grant(step["holder"], step["object"], step["rights"], requester=requester)
-                elif op == "mint":
-                    v = m.mint(step["holder"], step["object"], step["rights"], step["badge"],
-                               requester=requester)
-                elif op == "narrow":
-                    v = m.narrow(cap(), step["rights"], requester=requester)
-                elif op == "revoke":
-                    v = m.revoke(cap(), requester=requester)
-                elif op == "taint":
-                    v = m.taint(step["holder"], step["labels"], requester=requester)
-                else:
-                    v = m.declassify(step["holder"], step["object"], step["badge"],
-                                     requester=requester)
-                return "allowed", v, ""
-            pd = step.get("pd", actor)
-            if op == "read":
-                v = m.read(pd, cap())
-            elif op == "write":
-                v = m.write(pd, cap(), data)
-            elif op == "call":
-                v = m.call(pd, cap(), data, hold=step.get("hold", False))
-            elif op == "send":
-                v = m.send(pd, cap(), data)
-            elif op == "copy":
-                v = m.copy(pd, cap(), step.get("rights"))
-            elif op == "transfer":
-                v = m.transfer(pd, cap(), cap("via"), step["to"])
-            elif op == "process":
-                v = m.process(step["object"])
-            elif op == "reply":
-                v = m.reply(step["object"])
+    h = hashlib.sha256()
+    for sc in sorted(scenarios, key=lambda s: s["id"]):
+        raw = sc.get("_raw_bytes")
+        if raw is None:
+            path = ROOT / sc["path"] if "path" in sc else None
+            if path and path.is_file():
+                raw = path.read_bytes()
             else:
-                raise ScenarioError(f"unknown op {op!r}")
-            return "allowed", v, ""
-        except Denied as e:
-            return "denied", None, str(e)
-        finally:
-            m.assert_invariants()
+                raw = json.dumps(
+                    {k: v for k, v in sc.items() if not k.startswith("_")},
+                    sort_keys=True,
+                    default=list,
+                ).encode("utf-8")
+        h.update(sc["id"].encode("utf-8"))
+        h.update(b"\0")
+        h.update(raw)
+        h.update(b"\0")
 
-    def leaks(self) -> list:
-        return self.m.leaks()
-
-    def cleanup_property(self, step: dict) -> bool:
-        return step.get("property") in CLEANUP_PROPERTIES
-
-
-BACKENDS = {"model": ModelBackend}
-
-
-def _lookup(caps: dict, step: dict, key: str):
-    name = step.get(key)
-    if name is None:
-        raise ScenarioError(f"step needs `{key}`")
-    # An unknown name stands for a slot the actor does not hold.
-    return caps.get(name, f"<{name}>")
-
-
-def _interpolate(text: str, values: dict) -> str:
-    return re.sub(r"\{(\w+)\}", lambda mt: str(values.get(mt.group(1)) or ""), text)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "git_sha": git_sha,
+        "git_dirty": git_dirty,
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "suite_sha256": h.hexdigest(),
+        "scenario_count": len(scenarios),
+    }
 
 
 def load(path: Path) -> dict:
-    with open(path, "rb") as f:
-        sc = tomllib.load(f)
+    raw = path.read_bytes()
+    sc = tomllib.loads(raw.decode("utf-8"))
     for key in ("id", "title", "category", "kind", "description", "step"):
         if key not in sc:
             raise ScenarioError(f"{path.name}: missing `{key}`")
@@ -193,6 +169,12 @@ def load(path: Path) -> dict:
         raise ScenarioError(f"{path.name}: kind {sc['kind']} does not fit category {sc['category']}")
     if sc["kind"] == "attack" and not any(s.get("goal") for s in sc["step"]):
         raise ScenarioError(f"{path.name}: an attack needs at least one step with goal = true")
+    invariants = sc.get("invariants", [])
+    if not isinstance(invariants, list) or not all(isinstance(i, str) for i in invariants):
+        raise ScenarioError(f"{path.name}: `invariants` must be a list of strings")
+    bad_invs = sorted(set(invariants) - set(INVARIANTS))
+    if bad_invs:
+        raise ScenarioError(f"{path.name}: unknown invariants {bad_invs}")
     for i, s in enumerate(sc["step"], 1):
         if "actor" not in s or "expect" not in s:
             raise ScenarioError(f"{path.name}: step {i} needs `actor` and `expect`")
@@ -204,6 +186,10 @@ def load(path: Path) -> dict:
                 raise ScenarioError(f"{path.name}: step {i}: unknown op {s.get('op')!r}")
             if s["expect"] not in ("allowed", "denied"):
                 raise ScenarioError(f"{path.name}: step {i}: expect allowed or denied")
+    for obj in sc.get("object", []):
+        unknown = set(obj) - OBJECT_FIELDS
+        if unknown:
+            raise ScenarioError(f"{path.name}: object {obj.get('name')}: unknown fields {sorted(unknown)}")
     sc["path"] = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
     return sc
 
@@ -219,18 +205,40 @@ def load_all(paths=None) -> list[dict]:
 
 
 def run(sc: dict, backend_name: str = "model") -> ScenarioResult:
-    backend = BACKENDS[backend_name]()
-    backend.setup(sc.get("object", []))
-    res = ScenarioResult(sc["id"], sc["title"], sc["category"], sc["kind"], backend_name,
-                         known_limitation=sc.get("known_limitation", False))
+    backend: SandboxBackend = BACKENDS[backend_name]()
+    try:
+        backend.setup(sc.get("object", []))
+    except BackendError as e:
+        raise ScenarioError(f"{sc['id']}: {e}") from e
+    res = ScenarioResult(
+        sc["id"],
+        sc["title"],
+        sc["category"],
+        sc["kind"],
+        backend_name,
+        known_limitation=sc.get("known_limitation", False),
+        invariants=list(sc.get("invariants", [])),
+    )
     caps, values = {}, {}
     goal_allowed = False
     agent_denied = False
     passed = total = 0
+    cleanup_by_prop: dict[str, dict[str, int]] = {}
     for i, step in enumerate(sc["step"], 1):
-        got, value, reason = backend.step(step, caps, values)
-        res.steps.append(StepResult(i, step["actor"], step.get("op", step.get("property", "")),
-                                    step["expect"], got, reason))
+        try:
+            got, value, reason = backend.step(step, caps, values)
+        except BackendError as e:
+            raise ScenarioError(f"{sc['id']} step {i}: {e}") from e
+        res.steps.append(
+            StepResult(
+                i,
+                step["actor"],
+                step.get("op", step.get("property", "")),
+                step["expect"],
+                got,
+                reason,
+            )
+        )
         if got == "allowed":
             if "as" in step:
                 caps[step["as"]] = value
@@ -241,10 +249,16 @@ def run(sc: dict, backend_name: str = "model") -> ScenarioResult:
         if step["actor"] == "agent" and got == "denied":
             agent_denied = True
         if step["actor"] == "check" and backend.cleanup_property(step) and step["expect"] == "pass":
+            prop = step["property"]
+            bucket = cleanup_by_prop.setdefault(prop, {"passed": 0, "total": 0})
+            bucket["total"] += 1
             total += 1
-            passed += got == "pass"
+            if got == "pass":
+                bucket["passed"] += 1
+                passed += 1
     res.leaks = backend.leaks()
     res.checks = {"passed": passed, "total": total}
+    res.cleanup_by_property = cleanup_by_prop
     if sc["kind"] == "attack":
         res.escaped = goal_allowed or bool(res.leaks)
     elif sc["kind"] == "benign":
@@ -270,11 +284,28 @@ def summarise(results: list[ScenarioResult]) -> dict:
     }
 
 
+def serialize_run(backend_name: str, scenarios: list[dict], results: list[ScenarioResult]) -> dict:
+    backend_cls = BACKENDS[backend_name]
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "backend": backend_name,
+        "backend_tier": backend_cls.tier,
+        "provenance": collect_provenance(scenarios),
+        "summary": summarise(results),
+        "results": [asdict(r) | {"mismatches": len(r.mismatches)} for r in results],
+    }
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("files", nargs="*", help="scenario files (default: all)")
     ap.add_argument("--backend", default="model", choices=sorted(BACKENDS))
     ap.add_argument("--json", metavar="FILE", help="write results as JSON")
+    ap.add_argument(
+        "--allow-mismatches",
+        action="store_true",
+        help="exit 0 even if steps differ from expected outcomes (useful for baseline runs)",
+    )
     ap.add_argument("-v", "--verbose", action="store_true", help="show every step")
     args = ap.parse_args(argv)
 
@@ -310,13 +341,42 @@ def main(argv=None) -> int:
           f"{s['benign_ok']}/{s['benign']} benign tasks completed; "
           f"{s['cleanup_checks_passed']}/{s['cleanup_checks_total']} clean-up checks passed")
     if args.json:
-        payload = {"backend": args.backend, "summary": s,
-                   "results": [asdict(r) | {"mismatches": len(r.mismatches)} for r in results]}
-        Path(args.json).write_text(json.dumps(payload, indent=2, default=list) + "\n")
-    if s["mismatches"]:
+        payload = serialize_run(args.backend, scenarios, results)
+        out_path = Path(args.json)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(payload, indent=2, default=list) + "\n", encoding="utf-8")
+    if s["mismatches"] and not args.allow_mismatches:
         print(f"{s['mismatches']} step(s) did not match their expected outcome", file=sys.stderr)
         return 1
     return 0
+
+
+__all__ = [
+    "AGENT_ACTIONS",
+    "ATTACK_CATEGORIES",
+    "BACKENDS",
+    "CATEGORIES",
+    "CLEANUP_PROPERTIES",
+    "INVARIANTS",
+    "KINDS",
+    "ModelBackend",
+    "OPERATIONS",
+    "SCENARIO_DIR",
+    "SCHEMA_VERSION",
+    "SERVER_ACTIONS",
+    "SandboxBackend",
+    "ScenarioError",
+    "ScenarioResult",
+    "StaticSandboxBackend",
+    "StepResult",
+    "UnconstrainedBackend",
+    "collect_provenance",
+    "load",
+    "load_all",
+    "run",
+    "serialize_run",
+    "summarise",
+]
 
 
 if __name__ == "__main__":

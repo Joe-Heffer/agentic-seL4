@@ -2,6 +2,7 @@ id = "RC-002"
 title = "A message queued before revocation is not delivered after it"
 category = "revocation-cleanup"
 kind = "cleanup"
+invariants = ["I3", "I7"]
 description = """
 The agent queues an email, then its email capability is revoked before the
 mail server has processed the queue. CNode_Revoke alone would leave the

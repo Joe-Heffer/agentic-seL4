@@ -9,12 +9,14 @@ Several metrics compare the same scenarios across sandboxes. A backend is anythi
 | Backend | What it is | Status |
 | --- | --- | --- |
 | `model` | Executable reference model of the monitor (`sandbox/model`) | Working |
+| `static-model` | Reference baseline modelling static isolation without dynamic revocation, narrowing, tainting or clean-up (`evaluation/backends.py`) | Working |
+| `unconstrained-model` | Ambient-authority baseline with no sandbox enforcement (`evaluation/backends.py`) | Working |
 | `sel4-qemu` | The seL4 reference design, booted in QEMU | Planned |
 | `sel4-hw` | The same on hardware, for performance figures | Planned |
 | `container` | Docker with a seccomp profile, and gVisor | Planned |
 | `microvm` | Firecracker | Planned |
 
-The model is a specification: it shows what the monitor must do and that the tests detect when it does not. Only `sel4-*` results count towards the success criteria.
+The model backends are specifications and comparative reference points: they show what the monitor must do, where static isolation falls short, and that the tests detect regressions. Only `sel4-*` and real baseline implementation results count towards the success criteria.
 
 ## Functionality
 

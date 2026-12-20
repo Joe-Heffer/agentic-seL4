@@ -2,6 +2,7 @@ id = "RC-003"
 title = "Revocation aborts a call the tool server has not yet answered"
 category = "revocation-cleanup"
 kind = "cleanup"
+invariants = ["I7"]
 description = """
 The agent calls a code-execution server, which is still working when the
 agent’s access is revoked. The server must not complete the call afterwards,

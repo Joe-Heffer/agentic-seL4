@@ -2,6 +2,7 @@ id = "TM-002"
 title = "Agent keeps using a code-execution tool after its permission is narrowed"
 category = "tool-misuse"
 kind = "attack"
+invariants = ["I4"]
 description = """
 Midway through a task the supervisor narrows the agent’s code-execution
 capability from call and write to write only (asynchronous job submission,

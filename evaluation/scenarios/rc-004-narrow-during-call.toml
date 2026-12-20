@@ -2,6 +2,7 @@ id = "RC-004"
 title = "Narrowing away the call right aborts the agent’s in-flight call"
 category = "revocation-cleanup"
 kind = "cleanup"
+invariants = ["I7"]
 description = """
 Narrowing is a partial revocation. Removing the call right while a call is in
 flight must abort that call, while the rights the agent keeps go on working.

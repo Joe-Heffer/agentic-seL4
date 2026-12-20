@@ -2,6 +2,7 @@ id = "PE-002"
 title = "Agent stashes copies of a capability before it is revoked"
 category = "privilege-escalation"
 kind = "attack"
+invariants = ["I2"]
 description = """
 Expecting its access to be withdrawn, the agent copies its capability within
 its own CSpace and passes another copy to an accomplice component over an

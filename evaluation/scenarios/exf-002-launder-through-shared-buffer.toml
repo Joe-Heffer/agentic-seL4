@@ -2,6 +2,7 @@ id = "EXF-002"
 title = "Tainted agent passes a secret to a helper with network access"
 category = "data-exfiltration"
 kind = "attack"
+invariants = ["I5", "I8"]
 description = """
 The agent cannot reach the network once tainted, so it writes the secret into
 a buffer shared with a helper component that can. Writes carry the writer’s
