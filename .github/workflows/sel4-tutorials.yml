@@ -55,5 +55,13 @@ jobs:
       - name: Official solution builds and runs in QEMU
         run: scripts/sel4.sh test-solution ${{ matrix.tutorial }}
 
+      # Confirms the strict checker passes known-good code, so a failure in
+      # the next step points at your solution rather than at the checker.
+      - name: Official solution passes the strict check
+        run: scripts/sel4.sh check ${{ matrix.tutorial }} --solution
+
+      # Fails if tutorials/<name>/ is empty, if the program does not print the
+      # expected output, or if it hits a seL4 fault, failed assertion or fatal
+      # log message at any point.
       - name: My solution in tutorials/${{ matrix.tutorial }}
         run: scripts/sel4.sh check ${{ matrix.tutorial }} --fresh

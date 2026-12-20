@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start test-solution test clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start test-solution test clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -35,6 +35,9 @@ check:
 
 check-start:
 	@$(SEL4) check $(TUT) --start
+
+check-solution:
+	@$(SEL4) check $(TUT) --solution
 
 test-solution:
 	@$(SEL4) test-solution $(TUT)

@@ -30,10 +30,14 @@ Commands:
   init <tut> [--solution]   Generate a fresh copy of a tutorial in workspace/
   build <tut>               Copy your sources from tutorials/<tut>/ and build
   simulate <tut>            Build, then boot the image in QEMU (quit: Ctrl-a x)
-  check <tut> [--start] [--fresh]
+  check <tut> [--start | --fresh | --solution]
                             Build, boot in QEMU and match the expected output.
-                            --fresh: regenerate the tutorial first, and check
-                            the starting state if tutorials/<tut>/ is empty
+                            Fails on seL4 faults, failed assertions and fatal
+                            log messages, even after the expected output.
+                            --start: check the unmodified starting state
+                            --fresh: regenerate the tutorial first; fails if
+                            tutorials/<tut>/ holds no sources (used by CI)
+                            --solution: check the official solution
   test-solution <tut>       Run the upstream test of the official solution
   clean [<tut>]             Remove generated tutorial and build directories
 
@@ -220,6 +224,14 @@ cmd_build() {
     ninja -C "$(build_dir "$tut")"
 }
 
+# Boot the built image and judge the output with scripts/check_run.py, which
+# is stricter than the `check` script sel4-tutorials generates.
+run_check() {
+    local tut="$1"
+    shift
+    python3 "$REPO_ROOT/scripts/check_run.py" "$(build_dir "$tut")" "$@"
+}
+
 cmd_simulate() {
     local tut="${1:-}"
     require_tut "$tut"
@@ -231,32 +243,47 @@ cmd_simulate() {
 }
 
 cmd_check() {
-    local tut="${1:-}" start=() fresh=0
+    local tut="${1:-}" mode=finish
     require_tut "$tut"
     shift
     for arg in "$@"; do
+        [ "$mode" = finish ] || die "use only one of --start, --fresh and --solution"
         case "$arg" in
-            --start) start=(--start) ;;
-            --fresh) fresh=1 ;;
+            --start) mode=start ;;
+            --fresh) mode=fresh ;;
+            --solution) mode=solution ;;
             *) die "unknown option: $arg" ;;
         esac
     done
-    if [ "$fresh" = 1 ] && ! has_overlay "$tut"; then
-        # Nothing of yours to judge yet: confirm the starting state instead.
-        log "no sources in tutorials/$tut/ yet; checking the starting state"
-        if [ -n "${GITHUB_ACTIONS:-}" ]; then
-            echo "::notice title=$tut::No work in tutorials/$tut/ yet, checked the starting state instead"
-        fi
-        start=(--start)
-    fi
-    if [ "$fresh" = 1 ]; then
-        # In CI always start from a clean generated copy.
-        require_fetched
-        cmd_init "$tut"
-    fi
-    cmd_build "$tut"
-    cd "$(build_dir "$tut")"
-    ./check "${start[@]}"
+    case "$mode" in
+        start)
+            cmd_build "$tut"
+            run_check "$tut" --start
+            ;;
+        solution)
+            # Build the official solution as generated, without your sources.
+            cmd_init "$tut" --solution
+            ninja -C "$(build_dir "$tut")"
+            run_check "$tut"
+            ;;
+        fresh)
+            if ! has_overlay "$tut"; then
+                if [ -n "${GITHUB_ACTIONS:-}" ]; then
+                    echo "::error title=$tut::No work in tutorials/$tut/ yet. Run 'make init TUT=$tut' and commit your sources."
+                fi
+                die "no sources in tutorials/$tut/; run 'make init TUT=$tut' and complete the tutorial"
+            fi
+            # In CI always start from a clean generated copy.
+            require_fetched
+            cmd_init "$tut"
+            cmd_build "$tut"
+            run_check "$tut"
+            ;;
+        finish)
+            cmd_build "$tut"
+            run_check "$tut"
+            ;;
+    esac
 }
 
 cmd_test_solution() {
