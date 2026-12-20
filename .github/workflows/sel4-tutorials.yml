@@ -29,10 +29,10 @@ jobs:
       SEL4_NATIVE: "1"
       SEL4_PLAT: ${{ matrix.plat }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Cache seL4 source objects
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: workspace/.repo
           key: repo-${{ hashFiles('sel4/tutorials-manifest.xml') }}
