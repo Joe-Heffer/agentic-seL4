@@ -1,0 +1,6 @@
+config:
+  default: true
+  MD013: false   # long lines are fine in prose
+  MD033: false   # inline HTML allowed
+  MD004:
+    style: asterisk
