@@ -1,0 +1,51 @@
+name: seL4 smoke test
+
+on:
+  push:
+    paths:
+      - "scripts/**"
+      - "sel4/**"
+      - "Makefile"
+      - ".github/workflows/sel4-smoke.yml"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "sel4/**"
+      - "Makefile"
+      - ".github/workflows/sel4-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Build and boot (pc99)
+    runs-on: ubuntu-latest
+    # Official seL4 build image: cross toolchains, CMake/Ninja, QEMU, repo,
+    # Python dependencies and the capDL tool. QEMU runs without KVM.
+    container: trustworthysystems/camkes:latest
+    timeout-minutes: 60
+    env:
+      SEL4_NATIVE: "1"
+      SEL4_PLAT: pc99
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache seL4 source objects
+        uses: actions/cache@v6
+        with:
+          path: workspace/.repo
+          key: repo-${{ hashFiles('sel4/tutorials-manifest.xml') }}
+
+      - name: Fetch pinned seL4 sources
+        run: scripts/sel4.sh fetch
+
+      # Generates one tutorial, builds it, boots it in QEMU and matches the
+      # expected output. Confirms the toolchain, sources and scripts work.
+      - name: Official capabilities solution builds and boots
+        run: scripts/sel4.sh check capabilities --solution

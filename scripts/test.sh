@@ -112,7 +112,7 @@ fi
 # The container image must be named identically everywhere it is used.
 images=$(grep -rhoE 'trustworthysystems/[a-z0-9]+(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]+)' \
     "$ROOT/scripts/sel4.sh" "$ROOT/.devcontainer/devcontainer.json" \
-    "$ROOT/.github/workflows/sel4-tutorials.yml" | sort -u | wc -l)
+    "$ROOT/.github/workflows/sel4-smoke.yml" | sort -u | wc -l)
 if [ "$images" -eq 1 ]; then
     echo "ok   build image is the same in script, devcontainer and workflow"
 else

@@ -28,15 +28,14 @@ The seL4 project publishes Docker images with all of this from [seL4-CAmkES-L4v-
 1. `scripts/sel4.sh fetch` runs `repo init` against the upstream [sel4-tutorials-manifest](https://github.com/seL4/sel4-tutorials-manifest), then switches to the copy in `sel4/tutorials-manifest.xml`. Every project in that file is pinned to a commit, so a build today and a build in six months use the same sources. To upgrade, copy a newer `default.xml` from upstream over it.
 2. `scripts/sel4.sh init <tut>` calls the tutorials’ own `init` script, which writes `workspace/<tut>/` (sources) and `workspace/<tut>_build/` (CMake build directory, `simulate` and `check` scripts). On the first run the generated C files are copied to `tutorials/<tut>/`.
 3. `build`, `simulate` and `check` copy any changed C files from `tutorials/<tut>/` into `workspace/<tut>/` and run Ninja. `check` boots the image in QEMU and waits for the tutorial’s completion text, failing on a timeout or a known failure message.
-4. In CI, `test-solution` runs upstream `test.py`, which builds and boots the official solution for every task in the tutorial. This confirms the toolchain and sources work before your own code is judged.
+4. `test-solution` runs upstream `test.py`, which builds and boots the official solution for every task in the tutorial. CI runs only a smoke test: `check capabilities --solution`, which builds and boots one official solution.
 
 ## Pinning the image
 
-The workflow and scripts use `trustworthysystems/camkes:latest`, so the manifest pins the sources but not the toolchain. If an image update breaks a build, pin it by digest, for example `trustworthysystems/camkes@sha256:…`, in `.github/workflows/sel4-tutorials.yml`, `.devcontainer/devcontainer.json` and the `SEL4_IMAGE` default in `scripts/sel4.sh`. `scripts/test.sh` fails if the three disagree.
+The workflow and scripts use `trustworthysystems/camkes:latest`, so the manifest pins the sources but not the toolchain. If an image update breaks a build, pin it by digest, for example `trustworthysystems/camkes@sha256:…`, in `.github/workflows/sel4-smoke.yml`, `.devcontainer/devcontainer.json` and the `SEL4_IMAGE` default in `scripts/sel4.sh`. `scripts/test.sh` fails if the three disagree.
 
 ## Known limits
 
 * `fetch` runs `repo init` against upstream `master` to obtain the remote definitions, then switches to the vendored manifest. It needs network access to GitHub, and every project is still pinned.
 * Only `.c` and `.h` files in `tutorials/<name>/` are copied over the generated tutorial. Later tutorials that need CAmkES or capDL files will need the pattern in `list_sources` widened.
-* `zynq7000` can be selected with `SEL4_PLAT` but is not in the CI matrix, so it is untested.
-* The tutorial list lives in the workflow matrix and in `tutorials/README.md`; keep them in step.
+* `zynq7000` can be selected with `SEL4_PLAT` but CI only covers `pc99`, so it is untested.
