@@ -10,8 +10,9 @@ Strand 2: the Isabelle/HOL proofs that the sandbox enforces its policy, and the 
 | `theories/Agentic_Model.thy` | Datatypes, state records and `admits` mirroring [`sandbox/model`](../sandbox/model) | Draft skeleton (unverified; no Isabelle CI yet) |
 | `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 | Draft skeleton (unverified; no Isabelle CI yet) |
 | `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | Format documented; no proofs yet |
+| `prover/` | Proof orchestrator, BM25 retrieval, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend; live `isabelle server` client ready) |
 | `audit.py` | Static auditor for axioms, `sorry`/`oops`, theorem status, non-vacuity witnesses and provenance | Working |
-| `tests/` | Unit tests for `audit.py` | Working |
+| `tests/` | Unit tests for `audit.py` and `prover/` | Working |
 
 ## Checking proofs
 

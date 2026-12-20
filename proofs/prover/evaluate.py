@@ -1,0 +1,391 @@
+"""Frozen benchmark runner and ablation evaluator for the proof orchestrator.
+
+Measures headline metrics (AI1, AI4, AI6) plus diagnostic design signals:
+unbiased ``pass@k``, failure taxonomy distribution, cost/time Pareto metrics,
+tactic diversity, sketch validity and subgoal closure rate.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import subprocess
+import tomllib
+from collections import Counter
+from dataclasses import asdict
+from datetime import date
+from pathlib import Path
+
+from .failure_taxonomy import FAILURE_CATEGORIES
+from .isabelle_backend import IsabelleBackend, MockIsabelleBackend
+from .llm_backend import LLMBackend, LLMResponse, ScriptedLLMBackend
+from .orchestrator import (
+    Budget,
+    Obligation,
+    ObligationResult,
+    Orchestrator,
+    OrchestratorConfig,
+    RunStore,
+)
+from .retrieval import PremiseIndex
+
+
+def pass_at_k(n: int, c: int, k: int) -> float:
+    """Unbiased estimator of ``pass@k`` (Chen et al., 2021)."""
+    if k <= 0 or n <= 0:
+        return 0.0
+    if k > n:
+        return 1.0 if c > 0 else 0.0
+    if n - c < k:
+        return 1.0
+    return 1.0 - math.comb(n - c, k) / math.comb(n, k)
+
+
+def load_suite(path: Path) -> tuple[dict, list[Obligation]]:
+    """Load a frozen TOML benchmark suite into metadata and ``Obligation`` list."""
+    with open(path, "rb") as f:
+        raw = tomllib.load(f)
+    meta = raw.get("suite", {})
+    obligations = [
+        Obligation(
+            id=item["id"],
+            name=item["name"],
+            theory=item["theory"],
+            statement=item["statement"],
+            difficulty=item.get("difficulty", "medium"),
+            theory_prefix=item.get("theory_prefix", ""),
+            dynamic_policy=bool(item.get("dynamic_policy", False)),
+            witness=item.get("witness"),
+        )
+        for item in raw.get("obligation", [])
+    ]
+    return meta, obligations
+
+
+def _git_sha() -> str:
+    try:
+        out = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        return out.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def default_ablation_configs() -> list[OrchestratorConfig]:
+    """Return a standard 3-way ablation comparing width, retrieval and sketching."""
+    return [
+        OrchestratorConfig(
+            name="single_no_rag",
+            strategies=("simp_auto",),
+            max_workers=1,
+            use_retrieval=False,
+            use_sketcher=False,
+            budget=Budget(max_attempts=1, max_cost_usd=0.50, max_wall_s=60.0),
+        ),
+        OrchestratorConfig(
+            name="parallel_4_no_rag",
+            strategies=("simp_auto", "blast_force", "induction", "sledgehammer_isar"),
+            max_workers=4,
+            use_retrieval=False,
+            use_sketcher=False,
+            budget=Budget(max_attempts=4, max_cost_usd=0.50, max_wall_s=60.0),
+        ),
+        OrchestratorConfig(
+            name="sketcher_parallel_4_rag",
+            strategies=("simp_auto", "blast_force", "induction", "sledgehammer_isar"),
+            max_workers=4,
+            use_retrieval=True,
+            use_sketcher=True,
+            budget=Budget(max_attempts=6, max_cost_usd=0.50, max_wall_s=60.0),
+        ),
+    ]
+
+
+def build_mock_llm() -> ScriptedLLMBackend:
+    """Deterministic scripted LLM simulating realistic RAG/strategy trade-offs."""
+
+    def handler(role: str, strategy: str, prompt: str, temperature: float, seed: int | None) -> LLMResponse:
+        has_rag = "Relevant premises:" in prompt
+        is_easy = any(tok in prompt for tok in ("admits_none", "admits_empty", "descends_refl_ex"))
+        is_medium = any(tok in prompt for tok in ("admits_mono", "descends_trans", "rights_mono_self"))
+        is_hard = any(tok in prompt for tok in ("flow_admissible_taint", "badge_unique_refl", "taint_mono_compose"))
+
+        if role == "sketcher":
+            if is_hard and not has_rag:
+                return LLMResponse(
+                    text="proof - have false_step: False MOCK_NITPICK_CE sorry qed",
+                    model="mock-sketcher",
+                    prompt_tokens=200,
+                    completion_tokens=40,
+                    cost_usd=0.008,
+                    elapsed_s=0.01,
+                )
+            return LLMResponse(
+                text="proof - have step1: True sorry qed",
+                model="mock-sketcher",
+                prompt_tokens=220,
+                completion_tokens=45,
+                cost_usd=0.008,
+                elapsed_s=0.01,
+            )
+
+        if is_easy:
+            return LLMResponse(
+                text="by (simp add: admits_def)",
+                model="mock-worker",
+                prompt_tokens=140,
+                completion_tokens=12,
+                cost_usd=0.002,
+                elapsed_s=0.005,
+            )
+
+        if is_medium:
+            if strategy in ("blast_force", "induction", "sledgehammer_isar"):
+                return LLMResponse(
+                    text=f"by (auto simp: {strategy})",
+                    model="mock-worker",
+                    prompt_tokens=180,
+                    completion_tokens=22,
+                    cost_usd=0.003,
+                    elapsed_s=0.006,
+                )
+            return LLMResponse(
+                text="MOCK_UNCLOSED by simp",
+                model="mock-worker",
+                prompt_tokens=160,
+                completion_tokens=15,
+                cost_usd=0.002,
+                elapsed_s=0.005,
+            )
+
+        if is_hard:
+            if has_rag and strategy == "sledgehammer_isar":
+                return LLMResponse(
+                    text="proof - show ?thesis by (auto intro: descends.intros simp: admits_def) qed",
+                    model="mock-worker",
+                    prompt_tokens=260,
+                    completion_tokens=40,
+                    cost_usd=0.004,
+                    elapsed_s=0.008,
+                )
+            if not has_rag:
+                return LLMResponse(
+                    text="MOCK_UNKNOWN_FACT by (metis missing_lemma)",
+                    model="mock-worker",
+                    prompt_tokens=170,
+                    completion_tokens=18,
+                    cost_usd=0.002,
+                    elapsed_s=0.005,
+                )
+            return LLMResponse(
+                text="MOCK_UNCLOSED by blast",
+                model="mock-worker",
+                prompt_tokens=220,
+                completion_tokens=20,
+                cost_usd=0.003,
+                elapsed_s=0.006,
+            )
+
+        return LLMResponse(
+            text="by auto",
+            model="mock-worker",
+            prompt_tokens=150,
+            completion_tokens=10,
+            cost_usd=0.002,
+            elapsed_s=0.005,
+        )
+
+    return ScriptedLLMBackend(handler, model="mock-worker")
+
+
+def summarize_experiment(
+    config: OrchestratorConfig,
+    results: list[ObligationResult],
+) -> dict:
+    total = len(results)
+    solved = sum(1 for r in results if r.status == "proved")
+    all_attempts = [a for r in results for a in r.attempts]
+    failed_attempts = [a for a in all_attempts if not a.ok and a.failure_category]
+    failure_counts = Counter(a.failure_category for a in failed_attempts)
+    failure_taxonomy = {
+        cat: {
+            "count": failure_counts.get(cat, 0),
+            "pct": round(100.0 * failure_counts.get(cat, 0) / len(failed_attempts), 1)
+            if failed_attempts
+            else 0.0,
+        }
+        for cat in FAILURE_CATEGORIES
+    }
+
+    total_cost = sum(r.total_cost_usd for r in results)
+    total_wall_s = sum(r.total_wall_s for r in results)
+    llm_s = sum(a.llm_elapsed_s for a in all_attempts)
+    check_s = sum(a.check_elapsed_s for a in all_attempts)
+
+    unique_fps = {a.tactic_fingerprint for a in all_attempts}
+    diversity = (len(unique_fps) / len(all_attempts)) if all_attempts else 0.0
+
+    # pass@k computed from worker/sketcher attempts per obligation
+    pass1_vals = [
+        pass_at_k(len(r.attempts), sum(1 for a in r.attempts if a.ok), 1)
+        for r in results
+    ]
+    pass4_vals = [
+        pass_at_k(len(r.attempts), sum(1 for a in r.attempts if a.ok), 4)
+        for r in results
+    ]
+
+    sketches = [r.sketch_valid for r in results if r.sketch_valid is not None]
+    sketch_validity_rate = (
+        round(sum(1 for s in sketches if s) / len(sketches), 3) if sketches else None
+    )
+    valid_sketch_results = [r for r in results if r.sketch_valid]
+    subgoal_total = sum(r.subgoals_total for r in valid_sketch_results)
+    subgoal_closed = sum(r.subgoals_closed for r in valid_sketch_results)
+    subgoal_closure_rate = (
+        round(subgoal_closed / subgoal_total, 3) if subgoal_total else None
+    )
+
+    by_difficulty: dict[str, dict] = {}
+    for diff in ("easy", "medium", "hard"):
+        subset = [r for r in results if r.difficulty == diff]
+        if subset:
+            s_ok = sum(1 for r in subset if r.status == "proved")
+            by_difficulty[diff] = {
+                "solved": s_ok,
+                "total": len(subset),
+                "solve_rate": round(s_ok / len(subset), 3),
+            }
+
+    return {
+        "name": config.name,
+        "config": asdict(config),
+        "solved": solved,
+        "total": total,
+        "solve_rate": round(solved / total, 3) if total else 0.0,
+        "pass_at_1": round(sum(pass1_vals) / len(pass1_vals), 3) if pass1_vals else 0.0,
+        "pass_at_4": round(sum(pass4_vals) / len(pass4_vals), 3) if pass4_vals else 0.0,
+        "attempts_total": len(all_attempts),
+        "failed_attempts": len(failed_attempts),
+        "failure_taxonomy": failure_taxonomy,
+        "total_cost_usd": round(total_cost, 6),
+        "cost_per_accepted_proof": round(total_cost / solved, 6) if solved else None,
+        "timing_breakdown": {
+            "llm_s": round(llm_s, 4),
+            "check_s": round(check_s, 4),
+            "total_wall_s": round(total_wall_s, 4),
+        },
+        "tactic_diversity": round(diversity, 3),
+        "sketch_validity_rate": sketch_validity_rate,
+        "subgoal_closure_rate": subgoal_closure_rate,
+        "by_difficulty": by_difficulty,
+        "escalations": [r.escalation for r in results if r.escalation is not None],
+    }
+
+
+def run_ablation_suite(
+    *,
+    suite_path: Path,
+    configs: list[OrchestratorConfig],
+    isabelle: IsabelleBackend | None = None,
+    llm: LLMBackend | None = None,
+    premises: PremiseIndex | None = None,
+    output_dir: Path | None = None,
+) -> dict:
+    """Evaluate multiple ``OrchestratorConfig`` ablations on a frozen suite."""
+    meta, obligations = load_suite(suite_path)
+    isa = isabelle or MockIsabelleBackend()
+    llm_backend = llm or build_mock_llm()
+
+    store = (
+        RunStore(output_dir / "runs.sqlite")
+        if output_dir is not None
+        else RunStore(":memory:")
+    )
+    experiments: list[dict] = []
+    try:
+        for cfg in configs:
+            run_id = f"{meta.get('id', 'suite')}-{cfg.name}"
+            store.record_run(run_id, cfg)
+            orch = Orchestrator(
+                isabelle=isa,
+                llm=llm_backend,
+                config=cfg,
+                premises=premises,
+                store=store,
+            )
+            results = [orch.prove(run_id, ob) for ob in obligations]
+            experiments.append(summarize_experiment(cfg, results))
+            if output_dir is not None:
+                store.export_attempts_jsonl(run_id, output_dir / f"{cfg.name}.attempts.jsonl")
+    finally:
+        store.close()
+
+    summary = {
+        "suite": meta,
+        "suite_path": str(suite_path),
+        "date": date.today().isoformat(),
+        "git_sha": _git_sha(),
+        "experiments": experiments,
+    }
+    if output_dir is not None:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / "summary.json").write_text(
+            json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+        )
+    return summary
+
+
+def format_markdown_report(summary: dict) -> str:
+    """Render an ablation summary dict as a concise Markdown table."""
+    suite_name = summary.get("suite", {}).get("name", "Benchmark suite")
+    lines = [
+        f"## Ablation report: {suite_name}",
+        "",
+        f"Date: {summary.get('date', 'unknown')} | Commit: `{summary.get('git_sha', 'unknown')}`",
+        "",
+        "| Experiment | Solved | Solve rate | pass@1 | pass@4 | Cost (USD) | Cost/proof | Diversity | Sketch valid | Wall (s) |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for exp in summary.get("experiments", []):
+        cost_pp = (
+            f"${exp['cost_per_accepted_proof']:.4f}"
+            if exp["cost_per_accepted_proof"] is not None
+            else "n/a"
+        )
+        sk_val = (
+            f"{exp['sketch_validity_rate'] * 100:.0f}%"
+            if exp["sketch_validity_rate"] is not None
+            else "n/a"
+        )
+        lines.append(
+            f"| `{exp['name']}` | {exp['solved']}/{exp['total']} "
+            f"| {exp['solve_rate'] * 100:.1f}% "
+            f"| {exp['pass_at_1']:.3f} "
+            f"| {exp['pass_at_4']:.3f} "
+            f"| ${exp['total_cost_usd']:.4f} "
+            f"| {cost_pp} "
+            f"| {exp['tactic_diversity']:.3f} "
+            f"| {sk_val} "
+            f"| {exp['timing_breakdown']['total_wall_s']:.3f} |"
+        )
+
+    lines.extend(["", "### Failure taxonomy (rejected attempts)", ""])
+    lines.append("| Experiment | Syntax | Unknown fact | Type | Nitpick CE | Timeout/unclosed | Audit | Other |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    for exp in summary.get("experiments", []):
+        ft = exp["failure_taxonomy"]
+        lines.append(
+            f"| `{exp['name']}` "
+            f"| {ft['syntax_error']['count']} "
+            f"| {ft['unknown_fact']['count']} "
+            f"| {ft['type_error']['count']} "
+            f"| {ft['nitpick_counterexample']['count']} "
+            f"| {ft['timeout_or_unclosed']['count']} "
+            f"| {ft['audit_failure']['count']} "
+            f"| {ft['other']['count']} |"
+        )
+    return "\n".join(lines) + "\n"

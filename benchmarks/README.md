@@ -9,3 +9,7 @@ Nothing here yet. When benchmarks exist:
 * note the hardware, seL4 configuration and commit for every run.
 
 Timings from QEMU are not representative and should not be recorded as P1 or P2 results.
+
+## Proving benchmarks
+
+* [`proving/dev_suite.toml`](proving/dev_suite.toml): frozen stratified obligations from `Agentic_Model` and `Agentic_Invariants` for evaluating the AI proof orchestrator ([`proofs/prover/`](../proofs/prover/)). Run with `python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock`.

@@ -1,0 +1,85 @@
+[suite]
+id = "dev-v1"
+name = "Agentic-seL4 Prover Dev Suite (v1)"
+version = "0.1.0"
+description = "Frozen stratified obligations from Agentic_Model and Agentic_Invariants for regression and ablation checks."
+contamination_check = "Internal repository draft theories created for this project."
+
+# ---------------------------------------------------------------------------
+# Easy (3): direct unfolding and simp/auto obligations
+# ---------------------------------------------------------------------------
+
+[[obligation]]
+id = "DEV-01"
+name = "admits_none"
+theory = "Agentic_Model"
+difficulty = "easy"
+statement = 'lemma admits_none: "o_clearance obj = None \<Longrightarrow> admits obj lbl"'
+
+[[obligation]]
+id = "DEV-02"
+name = "admits_empty"
+theory = "Agentic_Model"
+difficulty = "easy"
+statement = 'lemma admits_empty: "admits obj {}"'
+
+[[obligation]]
+id = "DEV-03"
+name = "descends_refl_ex"
+theory = "Agentic_Invariants"
+difficulty = "easy"
+statement = 'lemma descends_refl_ex: "m_caps s cid = Some c \<Longrightarrow> descends s cid cid"'
+
+# ---------------------------------------------------------------------------
+# Medium (3): subset monotonicity, transitivity and inductive step lemmas
+# ---------------------------------------------------------------------------
+
+[[obligation]]
+id = "DEV-04"
+name = "admits_mono"
+theory = "Agentic_Model"
+difficulty = "medium"
+statement = 'lemma admits_mono: "\<lbrakk> admits obj l2; l1 \<subseteq> l2 \<rbrakk> \<Longrightarrow> admits obj l1"'
+
+[[obligation]]
+id = "DEV-05"
+name = "descends_trans"
+theory = "Agentic_Invariants"
+difficulty = "medium"
+statement = 'lemma descends_trans: "\<lbrakk> descends s a b; descends s b c \<rbrakk> \<Longrightarrow> descends s a c"'
+
+[[obligation]]
+id = "DEV-06"
+name = "rights_mono_self"
+theory = "Agentic_Invariants"
+difficulty = "medium"
+statement = 'lemma rights_mono_self: "inv_rights_monotonic s \<Longrightarrow> m_caps s cid = Some c \<Longrightarrow> c_parent c = Some pid \<Longrightarrow> m_caps s pid = Some p \<Longrightarrow> c_rights c \<subseteq> c_rights p"'
+
+# ---------------------------------------------------------------------------
+# Hard (3): dynamic-policy and invariant preservation subgoals
+# ---------------------------------------------------------------------------
+
+[[obligation]]
+id = "DEV-07"
+name = "flow_admissible_taint_cutoff"
+theory = "Agentic_Invariants"
+difficulty = "hard"
+dynamic_policy = true
+witness = "flow_admissibility_nonvacuous"
+statement = 'lemma flow_admissible_taint_cutoff: "\<lbrakk> inv_flow_admissible s; m_pds s pd = Some p; \<forall>cid c obj. m_caps s_new cid = Some c \<and> c_holder c = pd \<and> m_objects s_new (c_obj c) = Some obj \<and> (Write \<in> c_rights c \<or> Call \<in> c_rights c) \<longrightarrow> admits obj new_taint \<rbrakk> \<Longrightarrow> inv_flow_admissible s_new"'
+
+[[obligation]]
+id = "DEV-08"
+name = "badge_unique_refl"
+theory = "Agentic_Invariants"
+difficulty = "hard"
+statement = 'lemma badge_unique_refl: "\<lbrakk> inv_badge_unique s; m_caps s id1 = Some c1; m_caps s id2 = Some c2; c_obj c1 = c_obj c2; c_badge c1 = Some b; c_badge c2 = Some b; id1 \<noteq> id2 \<rbrakk> \<Longrightarrow> same_subtree s (c_obj c1) id1 id2"'
+
+[[obligation]]
+id = "DEV-09"
+name = "taint_mono_compose"
+theory = "Agentic_Invariants"
+difficulty = "hard"
+dynamic_policy = true
+witness = "taint_monotonic_nonvacuous"
+statement = 'lemma taint_mono_compose: "\<lbrakk> inv_taint_monotonic s1 s2; inv_taint_monotonic s2 s3 \<rbrakk> \<Longrightarrow> inv_taint_monotonic s1 s3"'

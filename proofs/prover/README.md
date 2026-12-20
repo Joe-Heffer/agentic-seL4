@@ -1,0 +1,39 @@
+# Prover orchestrator and evaluation harness
+
+A lightweight, stdlib-only Python orchestrator that drives a pool of parallel, verifier-gated Isabelle/HOL proof workers and measures their performance objectively against frozen benchmarks (Strand 2, objective `O10`, metrics `AI1` to `AI6`).
+
+## Architecture
+
+Rather than an unconstrained chat swarm, the harness uses a deterministic orchestrator with fixed roles:
+
+* **`failure_taxonomy.py`**: classifies rejected proof attempts into `syntax_error`, `unknown_fact`, `type_error`, `nitpick_counterexample`, `timeout_or_unclosed`, `audit_failure` or `other` (metric `AI4`).
+* **`retrieval.py`**: BM25 premise index over `proofs/theories/*.thy` so workers receive relevant definitions and lemmas instead of hallucinating fact names.
+* **`isabelle_backend.py`**: `IsabelleServerBackend` (TCP JSON-line client for headless `isabelle server`) and `MockIsabelleBackend` for offline tests and dry-run evaluations.
+* **`llm_backend.py`**: `OpenAICompatibleBackend` (stdlib `urllib.request`) and `ScriptedLLMBackend` for deterministic ablations.
+* **`orchestrator.py`**: optional Sketcher pass (with Nitpick guard) followed by wave-based parallel Best-of-N workers under explicit attempt, dollar and wall-clock budgets; gates every accepted proof through [`proofs/audit.py`](../audit.py); records all runs, attempts and human interventions in SQLite (`RunStore`); emits valid TOML provenance files (`write_provenance`, metric `AI5`); and produces structured escalation payloads when human intervention is needed (metric `AI3`).
+* **`evaluate.py` & `cli.py`**: loads frozen TOML benchmark suites (e.g. [`benchmarks/proving/dev_suite.toml`](../../benchmarks/proving/dev_suite.toml)), runs controlled ablations, computes `pass@1`, `pass@4`, failure-taxonomy counts, cost per accepted proof (`AI6`), timing breakdown, tactic diversity, sketch validity and subgoal closure rates, and formats a Markdown report.
+
+## Usage
+
+Run the default 3-way ablation offline against the frozen dev suite:
+
+```sh
+python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
+```
+
+Write `summary.json`, per-attempt JSONL traces and the SQLite run store to a directory:
+
+```sh
+python3 -m proofs.prover eval \
+  --suite benchmarks/proving/dev_suite.toml \
+  --mock \
+  --output benchmarks/results/proving/dev-dry-run
+```
+
+Re-render a saved summary as Markdown:
+
+```sh
+python3 -m proofs.prover report benchmarks/results/proving/dev-dry-run/summary.json
+```
+
+`make test` runs [`proofs/tests/test_prover.py`](../tests/test_prover.py) automatically alongside the proof auditor tests.
