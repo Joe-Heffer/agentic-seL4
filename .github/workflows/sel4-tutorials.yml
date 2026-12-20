@@ -1,11 +1,15 @@
 name: seL4 tutorials
 
+# Pushes run only on main: a branch with a pull request is already covered by
+# the pull_request event, so running on both would build everything twice.
 on:
   push:
+    branches: [main]
     paths:
       - "scripts/**"
       - "sel4/**"
       - "tutorials/**"
+      - "!tutorials/**/*.md"
       - "Makefile"
       - ".github/workflows/sel4-tutorials.yml"
   pull_request:
@@ -13,6 +17,7 @@ on:
       - "scripts/**"
       - "sel4/**"
       - "tutorials/**"
+      - "!tutorials/**/*.md"
       - "Makefile"
       - ".github/workflows/sel4-tutorials.yml"
   workflow_dispatch:
@@ -40,8 +45,35 @@ jobs:
     env:
       SEL4_NATIVE: "1"
       SEL4_PLAT: ${{ matrix.plat }}
+      # seL4's CMake files do not enable ccache themselves; CMake picks these
+      # up when each build directory is configured. Most of each build is the
+      # kernel and libraries, which do not change between runs.
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_MAXSIZE: 500M
+      # test.py builds in a randomly named directory, so hash paths relative to
+      # the checkout and leave the working directory out of the hash.
+      CCACHE_NOHASHDIR: "1"
     steps:
       - uses: actions/checkout@v7
+
+      # In a container job github.workspace is the host path, so take the
+      # container's path from the shell instead.
+      - name: Configure ccache
+        run: |
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/workspace/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      # Caches are immutable, so save under a new key each run and restore the
+      # most recent one for this tutorial, falling back to any on the platform.
+      - name: Cache compiler output
+        uses: actions/cache@v6
+        with:
+          path: workspace/.ccache
+          key: ccache-${{ matrix.plat }}-${{ matrix.tutorial }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ matrix.plat }}-${{ matrix.tutorial }}-
+            ccache-${{ matrix.plat }}-
 
       - name: Cache seL4 source objects
         uses: actions/cache@v6
@@ -57,3 +89,7 @@ jobs:
 
       - name: My solution in tutorials/${{ matrix.tutorial }}
         run: scripts/sel4.sh check ${{ matrix.tutorial }} --fresh
+
+      - name: ccache statistics
+        if: always()
+        run: ccache --show-stats || true

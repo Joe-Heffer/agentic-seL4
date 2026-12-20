@@ -1,7 +1,10 @@
 name: Lint
 
+# Pushes run only on main: branches with a pull request are covered by the
+# pull_request event.
 on:
   push:
+    branches: [main]
     paths:
       - "scripts/**"
       - "sel4/tutorials-manifest.*"

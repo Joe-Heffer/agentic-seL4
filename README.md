@@ -8,7 +8,7 @@ The first strand of work is the official [seL4 tutorials](https://github.com/seL
 
 Everything runs inside the official seL4 build image, `trustworthysystems/camkes` (cross-compilers, CMake, Ninja, QEMU, `repo`, capDL tool). Sources are fetched from a pinned manifest into `workspace/`, which is not committed. The manifest is vendored from upstream under its own BSD-2-Clause header; the rest of the repository is under the licence in `LICENSE`. See [docs/running-sel4.md](docs/running-sel4.md) for the reasoning.
 
-* **GitHub Actions** (`sel4-tutorials.yml`) runs on pushes and pull requests that touch the scripts, manifest, `tutorials/`, `Makefile` or the workflow itself. It can also be started by hand. For each tutorial it builds and boots the official solution, then your solution from `tutorials/<name>/` (or the starting code if you have not started).
+* **GitHub Actions** (`sel4-tutorials.yml`) runs on pull requests, and on pushes to `main`, that touch the scripts, manifest, `tutorials/` (other than Markdown), `Makefile` or the workflow itself. It can also be started by hand. Compiler output is cached with ccache between runs. For each tutorial it builds and boots the official solution, then your solution from `tutorials/<name>/` (or the starting code if you have not started).
 * **Docker locally**: `make` targets wrap `docker run`.
 * **Dev container or Codespaces**: `.devcontainer/` uses the same image.
 
