@@ -1,0 +1,72 @@
+# AGENTS.md
+
+Instructions for AI coding agents working in `agentic-seL4`.
+
+## Overview
+
+`agentic-seL4` explores safeguarded AI agents on the seL4 microkernel across two strands:
+
+* **Strand 1 (Secure sandbox):** Capability monitor specification (`docs/spec/sandbox.md`), Python reference model (`sandbox/model/`), C control interface (`sandbox/monitor/include/agentic/monitor.h`), and agent-escape evaluation suite (`evaluation/`).
+* **Strand 2 (Formal proving):** Isabelle/HOL specification and theories (`docs/spec/proofs.md`, `proofs/theories/`), static proof auditor (`proofs/audit.py`), provenance records (`proofs/provenance/`), and AI-assisted proof orchestrator (`proofs/prover/`).
+* **seL4 tutorials tooling:** Pinned manifest (`sel4/tutorials-manifest.xml`), Docker/QEMU wrapper (`scripts/sel4.sh`, `Makefile`), and tutorial solutions (`tutorials/`).
+
+## Repository layout
+
+| Path | Role |
+| --- | --- |
+| `project/plan.toml` | Single machine-readable register of objectives, criteria, metrics, operations, and theorems |
+| `docs/project/progress.md` | Generated progress report (**do not edit by hand**; run `make progress`) |
+| `docs/spec/` | Living design specs (`sandbox.md`, `proofs.md`) updated alongside code |
+| `sandbox/model/` | Executable Python reference model (`agentic_model`) and unit tests |
+| `sandbox/monitor/include/agentic/monitor.h` | C11 supervisor–monitor control interface |
+| `evaluation/` | Agent-escape TOML scenarios (`scenarios/`) and runner (`run_scenarios.py`) |
+| `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
+| `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness |
+| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, and `test.sh` |
+| `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
+| `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
+
+## Commands
+
+Fast checks require **Python 3.11+ only** (no Docker, Isabelle, or seL4 sources):
+
+```sh
+make test          # full fast suite: scripts, model, scenarios, proofs, monitor.h, progress check
+make scenarios     # run agent-escape scenarios against the reference model
+make audit-proofs  # static audit of theories, plan.toml theorems, and AI provenance
+make progress      # regenerate docs/project/progress.md from project/plan.toml
+python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
+```
+
+seL4 tutorial targets run inside the `trustworthysystems/camkes` Docker container (unless `SEL4_NATIVE=1`):
+
+```sh
+make fetch                    # download pinned seL4 sources into workspace/
+make init TUT=capabilities    # generate tutorial and copy src/main.c into tutorials/
+make check TUT=capabilities   # build, boot in QEMU, and verify expected output
+```
+
+## Invariants enforced by CI and `make test`
+
+* **Standard-library Python only:** All Python code (`sandbox/model`, `evaluation`, `proofs`, `scripts`) targets Python 3.11+ stdlib (`tomllib`, `unittest`, `sqlite3`, `urllib.request`) with zero third-party packages.
+* **Keep `docs/project/progress.md` generated:** After editing `project/plan.toml`, the reference model, scenarios, or proofs, run `make progress` and commit `docs/project/progress.md` alongside your changes. `make test` fails on drift.
+* **Operation names in 3-way sync:** `agentic_model.OPERATIONS` (`sandbox/model`), `AGENTIC_OP_*` (`sandbox/monitor/include/agentic/monitor.h`), and `[[operation]]` entries in `project/plan.toml` must match identically. `monitor.h` must compile cleanly under `cc -std=c11 -Wall -Wextra -Werror -fsyntax-only`.
+* **CLI, Makefile, and image sync:** `scripts/sel4.sh` commands must match `Makefile` `.PHONY` targets, and the `trustworthysystems/camkes` image reference must be identical across `scripts/sel4.sh`, `.devcontainer/devcontainer.json`, and `.github/workflows/sel4-smoke.yml`.
+* **Proof hygiene and provenance:** Never introduce axioms or leave `sorry`/`oops` in proved theorems. Any theorem with `proved_by = "ai-assisted"` or `"ai-auto"` in `project/plan.toml` requires a valid TOML record in `proofs/provenance/` (validated by `make audit-proofs`).
+* **Pinned manifest:** Every project in `sel4/tutorials-manifest.xml` must be pinned to a commit SHA and validate against `sel4/tutorials-manifest.rng` via `xmllint`.
+* **Specs stay in step:** Update `docs/spec/` in the same PR when design or behaviour changes. Write specs in the present tense; explain *why* a design changed in the commit message and PR description.
+
+## Style and linting
+
+CI (`.github/workflows/lint.yml`) runs `shellcheck`, `actionlint`, `scripts/test.sh`, `xmllint`, and `markdownlint-cli2`:
+
+* **Markdown:** Follow `.markdownlint-cli2.yaml` — notably **`*` (asterisks) for unordered lists** (`MD004`). Long lines and inline HTML are allowed.
+* **Formatting (`.editorconfig`):** UTF-8, LF, final newline, 2-space indent by default, 4 spaces for `*.{c,h,sh}`, tabs for `Makefile`.
+* **Shell:** Must pass `shellcheck --severity=warning scripts/*.sh`.
+* **Prose:** Match the repository's British English spelling (`behaviour`, `clean-up`, `sanitised`, `summarise`).
+
+## Before finishing a task
+
+* Run `make test` and confirm every check passes.
+* If `project/plan.toml`, `sandbox/model/`, `evaluation/scenarios/`, or `proofs/` changed, run `make progress` and include the updated `docs/project/progress.md`.
+* If Markdown files were added or edited, verify they conform to `.markdownlint-cli2.yaml` (especially `*` list markers and blank lines around headings, lists, tables, and code fences).
