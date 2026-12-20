@@ -32,7 +32,8 @@ OUT_DIR="${STANAGE_RESULTS_DIR}/heaps-${JOB_ID}"
 mkdir -p "$OUT_DIR"
 
 BASE_TMP="${TMPDIR:-${STANAGE_FASTDATA}/tmp}"
-mkdir -p -m 700 "$BASE_TMP"
+mkdir -p "$BASE_TMP"
+chmod 700 "$BASE_TMP"
 JOB_TMP="$(mktemp -d "${BASE_TMP}/agentic-heaps-${JOB_ID}-XXXXXX")"
 cleanup() {
     rm -rf "$JOB_TMP"

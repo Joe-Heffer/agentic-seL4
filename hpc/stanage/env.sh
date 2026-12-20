@@ -66,7 +66,8 @@ stanage_check_dir_private() {
 
 stanage_ensure_fastdata() {
     if [ ! -d "$STANAGE_PARSCRATCH_USER" ]; then
-        mkdir -p -m 700 "$STANAGE_PARSCRATCH_USER"
+        mkdir -p "$STANAGE_PARSCRATCH_USER"
+        chmod 700 "$STANAGE_PARSCRATCH_USER"
     fi
     stanage_check_dir_private "$STANAGE_PARSCRATCH_USER"
 
@@ -81,7 +82,8 @@ stanage_ensure_fastdata() {
         "$STANAGE_LOGS_DIR" \
         "$STANAGE_APPTAINER_CACHE"; do
         if [ ! -d "$d" ]; then
-            mkdir -p -m 700 "$d"
+            mkdir -p "$d"
+            chmod 700 "$d"
         fi
     done
     stanage_check_dir_private "$STANAGE_FASTDATA"

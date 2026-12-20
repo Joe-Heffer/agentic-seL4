@@ -78,7 +78,8 @@ command -v apptainer >/dev/null 2>&1 || stanage_die "apptainer not found on PATH
 [ -f "$ISABELLE_SIF" ] || stanage_die "Isabelle SIF not found at $ISABELLE_SIF (run hpc/stanage/00_setup.sh first)"
 
 BASE_TMP="${TMPDIR:-${STANAGE_FASTDATA}/tmp}"
-mkdir -p -m 700 "$BASE_TMP"
+mkdir -p "$BASE_TMP"
+chmod 700 "$BASE_TMP"
 JOB_TMP="$(mktemp -d "${BASE_TMP}/agentic-prover-cpu-${JOB_ID}-XXXXXX")"
 
 INFO_DIR="${JOB_TMP}/info"

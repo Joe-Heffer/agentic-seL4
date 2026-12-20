@@ -84,7 +84,8 @@ stanage_ensure_python
 
 export APPTAINER_CACHEDIR="${STANAGE_APPTAINER_CACHE}"
 export APPTAINER_TMPDIR="${TMPDIR:-${STANAGE_FASTDATA}/tmp}"
-mkdir -p -m 700 "$APPTAINER_TMPDIR"
+mkdir -p "$APPTAINER_TMPDIR"
+chmod 700 "$APPTAINER_TMPDIR"
 
 run_or_echo() {
     if [ "$DRY_RUN" -eq 1 ]; then
