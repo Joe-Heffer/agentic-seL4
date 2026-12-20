@@ -64,8 +64,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # Runner images usually ship xmllint. If not, install it, without letting
+      # an unreachable third-party apt source (seen with packages.microsoft.com)
+      # fail the update; the install itself still fails if the package can't
+      # be fetched.
       - name: Install xmllint
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils
+        run: |
+          if ! command -v xmllint >/dev/null; then
+            sudo apt-get update || echo "::warning::apt-get update reported errors; trying the install anyway"
+            sudo apt-get install -y --no-install-recommends libxml2-utils
+          fi
+          xmllint --version
       - name: Manifest is well-formed XML
         run: xmllint --noout sel4/tutorials-manifest.xml
       - name: Manifest matches schema (all projects pinned to a commit)
