@@ -4,3 +4,5 @@ config:
   MD033: false   # inline HTML allowed
   MD004:
     style: asterisk
+ignores:
+  - .github/pull_request_template.md
