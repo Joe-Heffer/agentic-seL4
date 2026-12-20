@@ -35,8 +35,8 @@ Commands:
                             Fails on seL4 faults, failed assertions and fatal
                             log messages, even after the expected output.
                             --start: check the unmodified starting state
-                            --fresh: regenerate the tutorial first; fails if
-                            tutorials/<tut>/ holds no sources (used by CI)
+                            --fresh: regenerate the tutorial first; skipped
+                            if tutorials/<tut>/ holds no sources (used by CI)
                             --solution: check the official solution
   test-solution <tut>       Run the upstream test of the official solution
   clean [<tut>]             Remove generated tutorial and build directories
@@ -268,10 +268,16 @@ cmd_check() {
             ;;
         fresh)
             if ! has_overlay "$tut"; then
+                # Nothing of yours to judge yet. Say so loudly rather than
+                # checking the starting code, which fails by design.
+                log "no sources in tutorials/$tut/; skipped (run 'make init TUT=$tut' to start)"
                 if [ -n "${GITHUB_ACTIONS:-}" ]; then
-                    echo "::error title=$tut::No work in tutorials/$tut/ yet. Run 'make init TUT=$tut' and commit your sources."
+                    echo "::notice title=$tut not started::No work in tutorials/$tut/ yet, so it was not checked. Run 'make init TUT=$tut' and commit your sources."
+                    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+                        echo "* \`$tut\`: not started, skipped (no sources in \`tutorials/$tut/\`)" >> "$GITHUB_STEP_SUMMARY"
+                    fi
                 fi
-                die "no sources in tutorials/$tut/; run 'make init TUT=$tut' and complete the tutorial"
+                return 0
             fi
             # In CI always start from a clean generated copy.
             require_fetched

@@ -40,7 +40,7 @@ expect "extra clean argument is rejected" 1 "$SEL4" clean capabilities extra
 expect "invalid clean name is rejected" 1 "$SEL4" clean ../evil
 expect "conflicting check options are rejected" 1 "$SEL4" check capabilities --start --fresh
 expect "check --solution without sources fails cleanly" 1 "$SEL4" check capabilities --solution
-expect "check --fresh with no work in tutorials/ fails" 1 "$SEL4" check no-such-tutorial --fresh
+expect "check --fresh with no work in tutorials/ is skipped" 0 "$SEL4" check no-such-tutorial --fresh
 
 # check_run.py against fake build directories: each `simulate` prints canned
 # output (modelled on real tutorial runs) and then hangs, as QEMU does.

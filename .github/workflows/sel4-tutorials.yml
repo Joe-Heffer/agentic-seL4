@@ -60,8 +60,8 @@ jobs:
       - name: Official solution passes the strict check
         run: scripts/sel4.sh check ${{ matrix.tutorial }} --solution
 
-      # Fails if tutorials/<name>/ is empty, if the program does not print the
-      # expected output, or if it hits a seL4 fault, failed assertion or fatal
-      # log message at any point.
+      # Skipped with a notice while tutorials/<name>/ is empty. Otherwise fails
+      # if the program does not print the expected output, or if it hits a
+      # seL4 fault, failed assertion or fatal log message at any point.
       - name: My solution in tutorials/${{ matrix.tutorial }}
         run: scripts/sel4.sh check ${{ matrix.tutorial }} --fresh
