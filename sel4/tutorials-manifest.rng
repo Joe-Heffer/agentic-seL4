@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- RelaxNG schema for the repo manifest (git-repo format) used by sel4/tutorials-manifest.xml.
+     Enforces that every project is pinned to a full 40-character commit hash. -->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <start>
+    <element name="manifest">
+      <zeroOrMore>
+        <element name="remote">
+          <attribute name="name"/>
+          <attribute name="fetch"/>
+        </element>
+      </zeroOrMore>
+      <optional>
+        <element name="default">
+          <attribute name="remote"/>
+          <attribute name="revision"/>
+        </element>
+      </optional>
+      <oneOrMore>
+        <element name="project">
+          <attribute name="name"/>
+          <attribute name="path"/>
+          <optional><attribute name="remote"/></optional>
+          <attribute name="revision">
+            <data type="string"><param name="pattern">[0-9a-f]{40}</param></data>
+          </attribute>
+          <optional><attribute name="upstream"/></optional>
+          <optional><attribute name="dest-branch"/></optional>
+          <zeroOrMore>
+            <choice>
+              <element name="linkfile">
+                <attribute name="src"/>
+                <attribute name="dest"/>
+              </element>
+              <element name="copyfile">
+                <attribute name="src"/>
+                <attribute name="dest"/>
+              </element>
+            </choice>
+          </zeroOrMore>
+        </element>
+      </oneOrMore>
+    </element>
+  </start>
+</grammar>

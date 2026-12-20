@@ -4,7 +4,7 @@ on:
   push:
     paths:
       - "scripts/**"
-      - "sel4/tutorials-manifest.xml"
+      - "sel4/tutorials-manifest.*"
       - "Makefile"
       - "**/*.md"
       - ".markdownlint-cli2.yaml"
@@ -12,7 +12,7 @@ on:
   pull_request:
     paths:
       - "scripts/**"
-      - "sel4/tutorials-manifest.xml"
+      - "sel4/tutorials-manifest.*"
       - "Makefile"
       - "**/*.md"
       - ".markdownlint-cli2.yaml"
@@ -63,7 +63,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Manifest is well-formed XML
-        run: python3 -c "import xml.dom.minidom as m; m.parse('sel4/tutorials-manifest.xml')"
+        run: xmllint --noout sel4/tutorials-manifest.xml
+      - name: Manifest matches schema (all projects pinned to a commit)
+        run: xmllint --noout --relaxng sel4/tutorials-manifest.rng sel4/tutorials-manifest.xml
       - name: Makefile help target runs
         run: make help
 
