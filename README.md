@@ -6,18 +6,20 @@ Agentic-seL4 extends seL4 so that AI agents can be given capabilities and permis
 
 * the project framework: [objectives and success criteria](docs/project/objectives.md), [progress metrics](docs/project/metrics.md) and a generated [progress report](docs/project/progress.md), all driven by the register in [`project/plan.toml`](project/plan.toml);
 * the [sandbox specification](docs/spec/sandbox.md) and an executable [reference model](sandbox/) of the capability monitor;
+* the [formal proving specification](docs/spec/proofs.md), Isabelle/HOL starter theories and a static proof auditor in [`proofs/`](proofs/);
 * an [agent-escape scenario suite](evaluation/) covering prompt injection, data exfiltration, tool misuse, privilege escalation and revocation clean-up;
 * tooling for the official [seL4 tutorials](https://github.com/seL4/sel4-tutorials), starting with **capabilities** and **IPC**, built and booted in QEMU.
 
 ## Project framework
 
 ```sh
-make test        # scripts, reference model, scenarios, and that the progress report is current
-make scenarios   # run the agent-escape scenarios against the reference model
-make progress    # regenerate docs/project/progress.md after changing the register or scenarios
+make test          # scripts, reference model, scenarios, proof auditor and progress report
+make audit-proofs  # check Isabelle theories for axioms, sorries, witnesses and AI provenance
+make scenarios     # run the agent-escape scenarios against the reference model
+make progress      # regenerate docs/project/progress.md after changing the register or scenarios
 ```
 
-These need Python 3.11 or later and nothing else: no Docker or seL4 sources. See [docs/project/README.md](docs/project/README.md) for how objectives, criteria, metrics and the report fit together.
+These need Python 3.11 or later and nothing else: no Docker, Isabelle or seL4 sources. See [docs/project/README.md](docs/project/README.md) for how objectives, criteria, metrics and the report fit together.
 
 ## seL4 tutorials
 
@@ -63,7 +65,7 @@ Other targets:
 | `sandbox/` | Reference model of the capability monitor, and the monitor’s C interface |
 | `evaluation/` | Agent-escape scenarios and their runner |
 | `benchmarks/` | Performance measurements (P1, P2); empty so far |
-| `proofs/` | Formal proving strand; objectives to be written |
+| `proofs/` | Formal proving strand: Isabelle/HOL starter theories, provenance records and static auditor |
 | `tutorials/<name>/` | Your solutions, copied over the generated tutorial before each build |
 | `docs/project/` | Objectives, metrics and the generated progress report |
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |

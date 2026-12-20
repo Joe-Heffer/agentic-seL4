@@ -38,6 +38,29 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
 | R1 | External groups (ARIA TA2 teams and others) using or building on the reference design | not measured | To be agreed |
+| R2 | External groups (Isabelle and seL4 communities) adopting the proof tooling and benchmarks | not measured | To be agreed |
+
+### Proof progress
+
+| ID | Metric | Current | Target |
+| --- | --- | --- | --- |
+| V1 | Lemmas and theorems proved against those planned | 0/11 proved (0 stated) | All planned theorems proved in Isabelle/HOL |
+| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 2 theory file(s) | 0 |
+| V3 | Axioms added | 0 (target: 0) | 0 |
+| V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 0/7 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
+| V5 | Proof check time in continuous integration | not measured | Tracked; kept practical for CI |
+| V6 | Lag behind upstream l4v, in commits or releases | not measured | Tracked; aligned with post-September 2026 l4v architecture split |
+
+### AI-assisted proving
+
+| ID | Metric | Current | Target |
+| --- | --- | --- | --- |
+| AI1 | Share of proof obligations closed automatically by the tooling | 0/0 proved obligations (no proofs yet) | To be agreed |
+| AI2 | pass@k on a held-out seL4 and Archive of Formal Proofs benchmark, with contamination checks | not measured | To be agreed |
+| AI3 | Human proof-engineer hours per lemma, with and without the tooling | not measured | Measurable reduction with tooling |
+| AI4 | Rate of rejected or misleading proof attempts (hallucinated lemmas, vacuous statements, broken proofs) | not measured | Tracked and minimised |
+| AI5 | Provenance recorded for every generated proof (model, prompt, tool version) | no generated proofs yet | 100% of generated proofs |
+| AI6 | Model and compute cost per accepted proof | not measured | Tracked |
 
 ## Success criteria
 
@@ -48,6 +71,11 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | S3 | The sandbox resists red-team escape attempts that succeed against containers or microVMs | O1, O5 | A1, A2, A4 | not-started |
 | S4 | The agent keeps enough of its usefulness under the policy that the design is practical to adopt | O2, O4 | A3, P2 | not-started |
 | S5 | Open-source code and documentation are reused by other ARIA TA2 teams and outside groups | O4 | R1 | not-started |
+| S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation | O6, O7, O8, O9 | V1, V2, V5 | not-started |
+| S7 | No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness | O7, O8 | V3, V4 | not-started |
+| S8 | Proofs are merged into, or maintained alongside, upstream l4v | O9 | V6 | not-started |
+| S9 | Clear evidence that AI assistance reduced the human effort needed for the proofs | O10 | AI1, AI2, AI3, AI4, AI5, AI6 | not-started |
+| S10 | Open-source proof tooling and benchmarks are adopted by the wider Isabelle and seL4 communities | O10 | R2 | not-started |
 
 ## Objectives
 
@@ -63,7 +91,13 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 ### Formal proving work
 
-Objectives not yet written.
+| ID | Objective | Criteria |
+| --- | --- | --- |
+| O6 | Model dynamic policies | S6 |
+| O7 | Prove confidentiality under dynamic policies | S6, S7 |
+| O8 | Verify declassification | S6, S7 |
+| O9 | Connect proofs to the implementation | S6, S8 |
+| O10 | Use AI to make proving cheaper | S9, S10 |
 
 ## Monitor operations (F1)
 
@@ -87,6 +121,22 @@ Objectives not yet written.
 | `code-exec` | Interpreter for agent-written code, in its own domain | planned |
 | `credential-store` | Labelled secrets; reading taints the reader | planned |
 | `sanitiser` | Trusted declassification step in front of external tools | planned |
+
+## Planned theorems and proofs (V1 to V4, AI1, AI5)
+
+| ID | Theorem | Theory | Invariant | Status | Proved by | Witness |
+| --- | --- | --- | --- | --- | --- | --- |
+| THM-01 | `cspace_confinement` | `Agentic_Invariants` | I1 | planned | none | n/a |
+| THM-02 | `cdt_revocability` | `Agentic_Invariants` | I2 | planned | none | n/a |
+| THM-03 | `badge_uniqueness` | `Agentic_Invariants` | I3 | planned | none | n/a |
+| THM-04 | `rights_monotonic` | `Agentic_Invariants` | I4 | planned | none | n/a |
+| THM-05 | `flow_admissibility` | `Agentic_Invariants` | I5 | planned | none | `flow_admissibility_nonvacuous` |
+| THM-06 | `taint_monotonic` | `Agentic_Invariants` | I6 | planned | none | `taint_monotonic_nonvacuous` |
+| THM-07 | `revocation_cleanup` | `Agentic_Invariants` | I7 | planned | none | `revocation_cleanup_nonvacuous` |
+| THM-08 | `sanitised_declassification` | `Agentic_Declassification` | I8 | planned | none | `sanitised_declassification_nonvacuous` |
+| THM-09 | `dynamic_confidentiality` | `Agentic_Confidentiality` | I5-I8 | planned | none | `dynamic_confidentiality_nonvacuous` |
+| THM-10 | `revocation_no_covert_channel` | `Agentic_Confidentiality` | I7 | planned | none | `revocation_no_covert_channel_nonvacuous` |
+| THM-11 | `monitor_refinement` | `Agentic_Refinement` | I1-I8 | planned | none | `monitor_refinement_nonvacuous` |
 
 ## Agent-escape scenarios (A1 to A3, F3)
 

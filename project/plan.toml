@@ -24,8 +24,7 @@ name = "Formal proving work"
 summary = "Isabelle/HOL proofs that the sandbox enforces its policy, and the AI-assisted tooling used to develop them."
 
 # ---------------------------------------------------------------------------
-# Objectives (Part 1: secure sandbox). Part 2 objectives are still to be
-# written; add them here with strand = "proofs".
+# Objectives (Part 1: secure sandbox; Part 2: formal proving work).
 # ---------------------------------------------------------------------------
 
 [[objective]]
@@ -57,6 +56,36 @@ id = "O5"
 strand = "sandbox"
 title = "Test against agent escape"
 summary = "Evaluate the design against realistic agent-escape scenarios."
+
+[[objective]]
+id = "O6"
+strand = "proofs"
+title = "Model dynamic policies"
+summary = "Extend seL4’s information-flow model so the security policy can change at run time, including moving an agent from untainted to tainted."
+
+[[objective]]
+id = "O7"
+strand = "proofs"
+title = "Prove confidentiality under dynamic policies"
+summary = "Prove in Isabelle/HOL that the sandbox enforces the dynamic policy, and that revocation does not itself create a covert channel."
+
+[[objective]]
+id = "O8"
+strand = "proofs"
+title = "Verify declassification"
+summary = "Give a formal account of release through a trusted sanitiser, drawing on declassification theory and bounded-deducibility security."
+
+[[objective]]
+id = "O9"
+strand = "proofs"
+title = "Connect proofs to the implementation"
+summary = "Link the new theorems to running code through refinement, as the existing seL4 proofs do."
+
+[[objective]]
+id = "O10"
+strand = "proofs"
+title = "Use AI to make proving cheaper"
+summary = "Use AI-assisted proof development with a tightly integrated neurosymbolic approach to interactive theorem proving in Isabelle."
 
 # ---------------------------------------------------------------------------
 # Success criteria: what full success looks like
@@ -96,6 +125,41 @@ id = "S5"
 title = "Open-source code and documentation are reused by other ARIA TA2 teams and outside groups"
 objectives = ["O4"]
 metrics = ["R1"]
+status = "not-started"
+
+[[criterion]]
+id = "S6"
+title = "A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation"
+objectives = ["O6", "O7", "O8", "O9"]
+metrics = ["V1", "V2", "V5"]
+status = "not-started"
+
+[[criterion]]
+id = "S7"
+title = "No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness"
+objectives = ["O7", "O8"]
+metrics = ["V3", "V4"]
+status = "not-started"
+
+[[criterion]]
+id = "S8"
+title = "Proofs are merged into, or maintained alongside, upstream l4v"
+objectives = ["O9"]
+metrics = ["V6"]
+status = "not-started"
+
+[[criterion]]
+id = "S9"
+title = "Clear evidence that AI assistance reduced the human effort needed for the proofs"
+objectives = ["O10"]
+metrics = ["AI1", "AI2", "AI3", "AI4", "AI5", "AI6"]
+status = "not-started"
+
+[[criterion]]
+id = "S10"
+title = "Open-source proof tooling and benchmarks are adopted by the wider Isabelle and seL4 communities"
+objectives = ["O10"]
+metrics = ["R2"]
 status = "not-started"
 
 # ---------------------------------------------------------------------------
@@ -182,6 +246,98 @@ name = "External groups (ARIA TA2 teams and others) using or building on the ref
 source = "manual"
 target = "To be agreed"
 note = "Added so that criterion S5 has a measure; not in the original metric list."
+
+[[metric]]
+id = "R2"
+group = "Adoption"
+name = "External groups (Isabelle and seL4 communities) adopting the proof tooling and benchmarks"
+source = "manual"
+target = "To be agreed"
+note = "Added so that criterion S10 has a measure; not in the original metric list."
+
+[[metric]]
+id = "V1"
+group = "Proof progress"
+name = "Lemmas and theorems proved against those planned"
+source = "auto:theorems"
+target = "All planned theorems proved in Isabelle/HOL"
+
+[[metric]]
+id = "V2"
+group = "Proof progress"
+name = "Remaining `sorry` placeholders, tracked over time"
+source = "auto:sorries"
+target = "0"
+
+[[metric]]
+id = "V3"
+group = "Proof progress"
+name = "Axioms added"
+source = "auto:axioms"
+target = "0"
+
+[[metric]]
+id = "V4"
+group = "Proof progress"
+name = "Non-vacuity witness supplied for each new dynamic-policy theorem"
+source = "auto:nonvacuity"
+target = "100% of dynamic-policy theorems"
+
+[[metric]]
+id = "V5"
+group = "Proof progress"
+name = "Proof check time in continuous integration"
+source = "manual"
+target = "Tracked; kept practical for CI"
+
+[[metric]]
+id = "V6"
+group = "Proof progress"
+name = "Lag behind upstream l4v, in commits or releases"
+source = "manual"
+target = "Tracked; aligned with post-September 2026 l4v architecture split"
+
+[[metric]]
+id = "AI1"
+group = "AI-assisted proving"
+name = "Share of proof obligations closed automatically by the tooling"
+source = "auto:ai_closed"
+target = "To be agreed"
+
+[[metric]]
+id = "AI2"
+group = "AI-assisted proving"
+name = "pass@k on a held-out seL4 and Archive of Formal Proofs benchmark, with contamination checks"
+source = "manual"
+target = "To be agreed"
+
+[[metric]]
+id = "AI3"
+group = "AI-assisted proving"
+name = "Human proof-engineer hours per lemma, with and without the tooling"
+source = "manual"
+target = "Measurable reduction with tooling"
+
+[[metric]]
+id = "AI4"
+group = "AI-assisted proving"
+name = "Rate of rejected or misleading proof attempts (hallucinated lemmas, vacuous statements, broken proofs)"
+source = "manual"
+target = "Tracked and minimised"
+
+[[metric]]
+id = "AI5"
+group = "AI-assisted proving"
+name = "Provenance recorded for every generated proof (model, prompt, tool version)"
+source = "auto:provenance"
+target = "100% of generated proofs"
+
+[[metric]]
+id = "AI6"
+group = "AI-assisted proving"
+name = "Model and compute cost per accepted proof"
+source = "manual"
+target = "Tracked"
 
 # ---------------------------------------------------------------------------
 # Planned monitor operations (metric F1), by layer:
@@ -278,8 +434,133 @@ summary = "Trusted declassification step in front of external tools"
 status = "planned"
 
 # ---------------------------------------------------------------------------
-# Manual measurements (P1, P2, R1, and A2/A3 for backends progress.py cannot
-# run). Add one table per result, for example:
+# Planned Isabelle/HOL theorems (metrics V1 to V4, AI1, AI5).
+# proofs/audit.py checks every entry against proofs/theories/*.thy and
+# proofs/provenance/*.toml. status: planned | stated | proved.
+# proved_by: none | human | ai-assisted | ai-auto.
+# Every dynamic_policy = true theorem must declare a non-vacuity witness.
+# ---------------------------------------------------------------------------
+
+[[theorem]]
+id = "THM-01"
+name = "cspace_confinement"
+theory = "Agentic_Invariants"
+invariant = "I1"
+summary = "A domain can use only capabilities in its own CSpace."
+dynamic_policy = false
+status = "planned"
+proved_by = "none"
+
+[[theorem]]
+id = "THM-02"
+name = "cdt_revocability"
+theory = "Agentic_Invariants"
+invariant = "I2"
+summary = "Every non-monitor capability descends from a monitor original in the derivation tree."
+dynamic_policy = false
+status = "planned"
+proved_by = "none"
+
+[[theorem]]
+id = "THM-03"
+name = "badge_uniqueness"
+theory = "Agentic_Invariants"
+invariant = "I3"
+summary = "No two live capabilities to the same endpoint share a badge outside one derivation subtree."
+dynamic_policy = false
+status = "planned"
+proved_by = "none"
+
+[[theorem]]
+id = "THM-04"
+name = "rights_monotonic"
+theory = "Agentic_Invariants"
+invariant = "I4"
+summary = "Narrowing and copying never add rights beyond the source capability."
+dynamic_policy = false
+status = "planned"
+proved_by = "none"
+
+[[theorem]]
+id = "THM-05"
+name = "flow_admissibility"
+theory = "Agentic_Invariants"
+invariant = "I5"
+summary = "A domain holds write or call on an object only if its taint is admitted by the object’s clearance."
+dynamic_policy = true
+witness = "flow_admissibility_nonvacuous"
+status = "planned"
+proved_by = "none"
+
+[[theorem]]
+id = "THM-06"
+name = "taint_monotonic"
+theory = "Agentic_Invariants"
+invariant = "I6"
+summary = "Domain taint never decreases across any monitor transition."
+dynamic_policy = true
+witness = "taint_monotonic_nonvacuous"
+status = "planned"
+proved_by = "none"
+
+[[theorem]]
+id = "THM-07"
+name = "revocation_cleanup"
+theory = "Agentic_Invariants"
+invariant = "I7"
+summary = "After revocation or narrowing completes, clean-up properties hold for every affected domain."
+dynamic_policy = true
+witness = "revocation_cleanup_nonvacuous"
+status = "planned"
+proved_by = "none"
+
+[[theorem]]
+id = "THM-08"
+name = "sanitised_declassification"
+theory = "Agentic_Declassification"
+invariant = "I8"
+summary = "Labelled data reaches an external service only through a trusted sanitiser, under a bounded-deducibility policy."
+dynamic_policy = true
+witness = "sanitised_declassification_nonvacuous"
+status = "planned"
+proved_by = "none"
+
+[[theorem]]
+id = "THM-09"
+name = "dynamic_confidentiality"
+theory = "Agentic_Confidentiality"
+invariant = "I5-I8"
+summary = "End-to-end confidentiality theorem covering dynamic tainting, revocation and sanitised declassification."
+dynamic_policy = true
+witness = "dynamic_confidentiality_nonvacuous"
+status = "planned"
+proved_by = "none"
+
+[[theorem]]
+id = "THM-10"
+name = "revocation_no_covert_channel"
+theory = "Agentic_Confidentiality"
+invariant = "I7"
+summary = "Revocation and its clean-up protocol do not introduce a covert channel across security domains."
+dynamic_policy = true
+witness = "revocation_no_covert_channel_nonvacuous"
+status = "planned"
+proved_by = "none"
+
+[[theorem]]
+id = "THM-11"
+name = "monitor_refinement"
+theory = "Agentic_Refinement"
+invariant = "I1-I8"
+summary = "Refinement link connecting the abstract monitor policy theorems to the executable implementation."
+dynamic_policy = true
+witness = "monitor_refinement_nonvacuous"
+status = "planned"
+proved_by = "none"
+
+# ---------------------------------------------------------------------------
+# Manual measurements (P1, P2, R1, R2, V5, V6, AI2, AI3, AI4, AI6, and A2/A3
+# for backends progress.py cannot run). Add one table per result, for example:
 #
 # [[measurement]]
 # metric = "P1"

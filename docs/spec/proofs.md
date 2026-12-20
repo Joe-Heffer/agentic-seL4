@@ -1,0 +1,62 @@
+# Formal proving specification
+
+The design of Strand 2 (formal proving work) as it currently stands. It accompanies [sandbox.md](sandbox.md), which specifies the runtime monitor, and maps directly to objectives `O6` to `O10`, challenges `C5` to `C8`, criteria `S6` to `S10`, and planned theorems `THM-01` to `THM-11` in [`project/plan.toml`](../../project/plan.toml).
+
+## Relationship to the reference model
+
+The executable reference model in [`sandbox/model`](../../sandbox/model) specifies the monitor’s state and operations. The Isabelle/HOL draft skeleton in [`proofs/theories/`](../../proofs/theories/) mirrors that structure:
+
+* `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
+* `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
+* Once transitions are formalised in Isabelle, the scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) can cross-check the abstract specification against both the Python reference model and the seL4 implementation.
+
+Isabelle is not yet run in continuous integration; the starter theories are unverified drafts checked statically by `proofs/audit.py`.
+
+## Dynamic policy model (C5)
+
+The 2013 seL4 information-flow proof and its RISC-V and AArch64 successors assume a static communication topology and a static partition schedule. Granting, narrowing or revoking cross-domain capabilities—and moving an agent monotonically from an untainted to a tainted state—breaks the static policy relation preserved by authority confinement.
+
+To model dynamic policies without abandoning information-flow guarantees:
+
+* Policy state (each domain’s taint label and each object’s current label and clearance) is part of the system state, not a fixed parameter.
+* Flow admissibility (invariant I5, `THM-05`) ties current capabilities to the current dynamic policy: raising a domain’s taint triggers cut-off revocation before the transition completes.
+* Taint monotonicity (invariant I6, `THM-06`) ensures domains cannot regain lowered labels after observing confidential data.
+* Revocation non-interference (`THM-10`) must show that revocation and its clean-up protocol do not themselves introduce a covert channel across domains (for example, by exposing whether a victim held a capability or queued message).
+
+## Declassification (O8)
+
+Strict non-interference forbids any flow from labelled data to external services, which prevents useful tasks such as reporting redacted summaries (scenario BEN-002). Declassification is therefore modelled explicitly as release through a trusted sanitiser (`THM-08`), drawing on declassification theory and bounded-deducibility security:
+
+* The sanitiser is the only outbound route permitted to a tainted domain (invariant I8).
+* The formal bound specifies what an external observer may deduce across allowed sanitiser outputs, keeping the sanitiser’s application-layer filtering assumptions explicit (challenge C4 in [objectives.md](../project/objectives.md)).
+
+## Refinement, Microkit and upstream l4v (C6, C7)
+
+* **Refinement (`THM-11`)**: the abstract monitor policy theorems (`THM-01` to `THM-10`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology.
+* **Microkit abstraction proofs (C6)**: if the sandbox moves from a dedicated capability monitor to an extended Microkit ([sandbox.md](sandbox.md#platform-c1)), Microkit’s SMT and Isabelle abstraction proofs must be updated to match the new dynamic capability operations.
+* **Upstream l4v alignment (C7)**: Proofcraft restructured upstream `l4v` in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**.
+
+## Axiom discipline and non-vacuity (C8, S7)
+
+Isabelle’s kernel rejects unsound proof steps, but it cannot detect a misleading specification, an unintended assumption, or a vacuous theorem (for example, an invariant implication whose premise is unsatisfiable). This risk grows sharply when proofs are generated or assisted by AI.
+
+The repository enforces two safeguards:
+
+* **Zero new axioms (V3)**: `proofs/audit.py` scans every `.thy` file (outside nested `(* ... *)` comments, strings and cartouches) and fails on `axiomatization`, `oracle`, `quick_and_dirty` or `Skip_Proof`.
+* **Non-vacuity witnesses (V4)**: every `[[theorem]]` marked `dynamic_policy = true` in `project/plan.toml` must declare a `witness` lemma. When the theorem is marked `proved`, `audit.py` requires the witness lemma to exist in the same theory and contain no `sorry` or `oops`.
+
+## AI-assisted proving and provenance (O10, S9)
+
+AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** to **AI6**:
+
+* Every theorem marked `proved_by = "ai-assisted"` or `proved_by = "ai-auto"` must link to a validated TOML record under [`proofs/provenance/`](../../proofs/provenance/) containing `theorem`, `model`, `prompt`, `tool_version` and `date` (metric **AI5**).
+* Evaluation on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs (**AI2**) must document checks for training-data contamination.
+* Human effort (**AI3**), rejection/misleading-attempt rate (**AI4**) and compute cost (**AI6**) are recorded as manual `[[measurement]]` entries so AI speed-ups are backed by evidence rather than anecdote.
+
+## Open questions
+
+* Which Isabelle release and Docker/CI image will host the `Agentic_seL4` session and track proof check time (V5)?
+* How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
+* Which exact upstream `l4v` commit or tag (post-September 2026 architecture split) should the dynamic-policy theories pin as their base?
+* What contamination-check protocol should govern the held-out seL4 and AFP benchmark for AI2?
+* Should `ML ‹...›` blocks containing `Skip_Proof` be scanned separately from documentation cartouches in `proofs/audit.py`?

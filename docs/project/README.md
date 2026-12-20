@@ -4,22 +4,23 @@ How objectives, success criteria and progress metrics are recorded and reported.
 
 | File | Contents |
 | --- | --- |
-| [objectives.md](objectives.md) | Project context, objectives (O1 to O5), technical challenges (C1 to C4) and success criteria (S1 to S5) |
-| [metrics.md](metrics.md) | Definition and measurement method for each metric (F, P, A and R groups) |
+| [objectives.md](objectives.md) | Project context, objectives (`O1` to `O10`), technical challenges (`C1` to `C8`), success criteria (`S1` to `S10`) and shared outcomes |
+| [metrics.md](metrics.md) | Definition and measurement method for each metric (F, P, A, R, V and AI groups) |
 | [progress.md](progress.md) | Current status, generated; do not edit by hand |
 | [`project/plan.toml`](../../project/plan.toml) | The register: the single machine-readable source for all of the above |
 
 ## How the parts fit together
 
 ```text
-project/plan.toml ─────────────┐
+project/plan.toml ──────────────┐
 sandbox/model (reference model) ├─► scripts/progress.py ─► docs/project/progress.md
-evaluation/scenarios/*.toml ───┘
+evaluation/scenarios/*.toml ────┤
+proofs/theories & provenance ───┘   (via proofs/audit.py)
 ```
 
 * Objectives are linked to success criteria, and criteria to metrics, in the register. `progress.py` refuses a register in which an objective has no criterion, a metric supports no criterion, or a reference points nowhere.
-* Metric values come either from the repository (operations implemented, scenario results, trusted code size) or from `[[measurement]]` entries for figures that need hardware or real agents.
-* `make test` fails if `progress.md` is out of date, so the report in the repository always matches the register and the code.
+* Metric values come either from the repository (operations implemented, scenario results, trusted code size, proof audit results) or from `[[measurement]]` entries for figures that need hardware, Isabelle CI or real agents.
+* `make test` fails if `progress.md` is out of date or if `proofs/audit.py` finds an error, so the report in the repository always matches the register, the code and the theories.
 
 ## Routine changes
 
@@ -28,6 +29,7 @@ evaluation/scenarios/*.toml ───┘
 | Record a monitor operation working on seL4 | Set its `sel4` status to `done` in the register |
 | Port a tool | Set the tool’s status, once a scenario exercises it on seL4 |
 | Add an agent-escape scenario | Add a file under `evaluation/scenarios/`; see [`evaluation/README.md`](../../evaluation/README.md) |
+| Update a theorem’s proof status | Update `[[theorem]]` in the register (and add a provenance TOML for AI-generated proofs); run `make audit-proofs` |
 | Record a benchmark or baseline result | Add a `[[measurement]]` entry |
 | Record a red-team finding | Add a `[[redteam_issue]]` entry and a scenario that reproduces it |
 | Mark a criterion met | Change its `status`, citing the evidence in `note` |

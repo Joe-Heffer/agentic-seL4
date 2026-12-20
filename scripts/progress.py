@@ -24,7 +24,9 @@ PLAN = ROOT / "project" / "plan.toml"
 REPORT = ROOT / "docs" / "project" / "progress.md"
 sys.path.insert(0, str(ROOT / "sandbox" / "model"))
 sys.path.insert(0, str(ROOT / "evaluation"))
+sys.path.insert(0, str(ROOT / "proofs"))
 
+import audit as proof_audit  # noqa: E402
 import run_scenarios  # noqa: E402
 from agentic_model import OPERATIONS, Monitor  # noqa: E402
 
@@ -61,6 +63,8 @@ def validate(plan: dict) -> None:
     metrics = unique("metric")
     unique("criterion")
     unique("tool", "name")
+    unique("theorem")
+    unique("theorem", "name")
     unique("redteam_issue")
 
     for o in plan.get("objective", []):
@@ -108,6 +112,10 @@ def validate(plan: dict) -> None:
         for key in ("reported", "fixed"):
             if key in r and not isinstance(r[key], date):
                 errors.append(f"red-team issue {r['id']}: {key} must be a TOML date")
+    pa = proof_audit.audit(plan, ROOT)
+    for a in pa.axioms:
+        errors.append(f"forbidden token {a.token!r} at {a.file}:{a.line}")
+    errors.extend(pa.errors)
     if errors:
         raise PlanError("\n".join(errors))
 
@@ -122,6 +130,7 @@ class Context:
         self.scenarios = run_scenarios.load_all()
         self.results = [run_scenarios.run(sc, "model") for sc in self.scenarios]
         self.summary = run_scenarios.summarise(self.results)
+        self.proof_audit = proof_audit.audit(plan, ROOT)
 
 
 def _pct(n: int, d: int) -> str:
@@ -156,7 +165,8 @@ def tcb_lines() -> dict[str, int]:
 
 def auto_tcb(ctx: Context) -> str:
     counts = tcb_lines()
-    return f"{sum(counts.values())} non-blank lines in {len(counts)} file(s) (interface only)"
+    suffix = " (interface only)" if counts and all(p.endswith(".h") for p in counts) else ""
+    return f"{sum(counts.values())} non-blank lines in {len(counts)} file(s){suffix}"
 
 
 def auto_scenarios(ctx: Context) -> str:
@@ -187,6 +197,55 @@ def auto_redteam(ctx: Context) -> str:
     return f"{len(issues)} found, {len(fixed)} fixed{median}"
 
 
+def auto_theorems(ctx: Context) -> str:
+    thms = ctx.plan.get("theorem", [])
+    proved = sum(t["status"] == "proved" for t in thms)
+    stated = sum(t["status"] == "stated" for t in thms)
+    return f"{proved}/{len(thms)} proved ({stated} stated)"
+
+
+def auto_sorries(ctx: Context) -> str:
+    pa = ctx.proof_audit
+    return f"{len(pa.sorries)} in {len(pa.theory_files)} theory file(s)"
+
+
+def auto_axioms(ctx: Context) -> str:
+    pa = ctx.proof_audit
+    return f"{len(pa.axioms)} (target: 0)"
+
+
+def auto_nonvacuity(ctx: Context) -> str:
+    dyn = [t for t in ctx.plan.get("theorem", []) if t.get("dynamic_policy")]
+    witnessed = 0
+    for t in dyn:
+        if t["status"] != "proved":
+            continue
+        decls = {d.name: d for d in ctx.proof_audit.theorems_found.get(t["theory"], [])}
+        w = decls.get(t.get("witness"))
+        if w is not None and not w.has_sorry:
+            witnessed += 1
+    return f"{witnessed}/{len(dyn)} dynamic-policy theorems witnessed"
+
+
+def auto_ai_closed(ctx: Context) -> str:
+    proved = [t for t in ctx.plan.get("theorem", []) if t["status"] == "proved"]
+    if not proved:
+        return "0/0 proved obligations (no proofs yet)"
+    ai_auto = sum(t.get("proved_by") == "ai-auto" for t in proved)
+    return _pct(ai_auto, len(proved))
+
+
+def auto_provenance(ctx: Context) -> str:
+    ai_thms = [
+        t for t in ctx.plan.get("theorem", [])
+        if t.get("proved_by") in proof_audit.AI_PROVED_BY
+    ]
+    if not ai_thms:
+        return "no generated proofs yet"
+    recorded = sum(bool(t.get("provenance")) for t in ai_thms)
+    return _pct(recorded, len(ai_thms))
+
+
 AUTO = {
     "operations": auto_operations,
     "tools": auto_tools,
@@ -196,6 +255,12 @@ AUTO = {
     "escapes": auto_escapes,
     "utility": auto_utility,
     "redteam": auto_redteam,
+    "theorems": auto_theorems,
+    "sorries": auto_sorries,
+    "axioms": auto_axioms,
+    "nonvacuity": auto_nonvacuity,
+    "ai_closed": auto_ai_closed,
+    "provenance": auto_provenance,
 }
 
 
@@ -273,6 +338,26 @@ def render(plan: dict) -> str:
     lines += ["## Tools and services (F2)", ""]
     rows = [[f"`{t['name']}`", t["summary"], t["status"]] for t in plan.get("tool", [])]
     lines += table(["Tool", "Purpose", "Status"], rows) + [""]
+
+    thms = plan.get("theorem", [])
+    if thms:
+        lines += ["## Planned theorems and proofs (V1 to V4, AI1, AI5)", ""]
+        rows = []
+        for t in thms:
+            witness = f"`{t['witness']}`" if t.get("dynamic_policy") and t.get("witness") else "n/a"
+            rows.append([
+                t["id"],
+                f"`{t['name']}`",
+                f"`{t['theory']}`",
+                t.get("invariant", ""),
+                t["status"],
+                t.get("proved_by", "none"),
+                witness,
+            ])
+        lines += table(
+            ["ID", "Theorem", "Theory", "Invariant", "Status", "Proved by", "Witness"],
+            rows,
+        ) + [""]
 
     lines += ["## Agent-escape scenarios (A1 to A3, F3)", "",
               "Results on the `model` backend. Run `make scenarios` for step-by-step output.", ""]

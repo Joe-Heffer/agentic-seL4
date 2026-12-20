@@ -102,7 +102,7 @@ done
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|progress' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|progress|audit-proofs' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -133,6 +133,10 @@ expect "every scenario step matches its expected outcome" 0 \
     python3 "$ROOT/evaluation/run_scenarios.py"
 expect "progress report is up to date with the register" 0 \
     python3 "$ROOT/scripts/progress.py" --check
+expect "proof auditor unit tests pass" 0 \
+    python3 -m unittest discover -s "$ROOT/proofs/tests"
+expect "proof audit passes" 0 \
+    python3 "$ROOT/proofs/audit.py"
 
 # A malformed scenario must be rejected, not silently skipped.
 printf 'id = "BAD"\ntitle = "x"\ncategory = "tool-misuse"\nkind = "attack"\ndescription = "x"\n[[step]]\nactor = "agent"\nop = "read"\ncap = "c"\nexpect = "denied"\n' \

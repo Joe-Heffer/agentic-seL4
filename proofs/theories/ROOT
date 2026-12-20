@@ -1,0 +1,6 @@
+session Agentic_seL4 = HOL +
+  description "Agentic-seL4 capability monitor model and invariants (draft skeleton)."
+  options [timeout = 300]
+  theories
+    Agentic_Model
+    Agentic_Invariants

@@ -90,8 +90,90 @@ The model is a specification: it shows what the monitor must do and that the tes
 * **Method**: manual `[[measurement]]` entries.
 * **Target**: to be agreed.
 
+### R2: proof tooling and benchmark adoption
+
+* **Definition**: groups outside the project in the Isabelle and seL4 communities that adopt the AI-assisted proof tooling or held-out benchmarks, with a public or confirmed reference.
+* **Method**: manual `[[measurement]]` entries.
+* **Target**: to be agreed.
+
+## Proof progress
+
+### V1: lemmas and theorems proved
+
+* **Definition**: planned theorems in `project/plan.toml` (`[[theorem]]` entries) marked `proved` against the total planned, with `stated` reported separately.
+* **Method**: automatic. `scripts/progress.py` reads `[[theorem]]` entries and `proofs/audit.py` verifies that each `stated` or `proved` theorem exists in `proofs/theories/<theory>.thy` (and contains no `sorry` or `oops` when `proved`).
+* **Target**: all planned theorems proved in Isabelle/HOL.
+
+### V2: remaining `sorry` placeholders
+
+* **Definition**: total count of `sorry` and `oops` placeholders outside comments, strings and cartouches in `proofs/theories/*.thy`.
+* **Method**: automatic via `proofs/audit.py`. Tracked over time; `--strict` fails when any remain.
+* **Target**: 0.
+
+### V3: axioms added
+
+* **Definition**: count of `axiomatization`, `oracle`, `quick_and_dirty` and `Skip_Proof` occurrences outside comments, strings and cartouches in `proofs/theories/*.thy`.
+* **Method**: automatic via `proofs/audit.py`. Any non-zero count fails `make test` and `make audit-proofs`.
+* **Target**: 0.
+
+### V4: non-vacuity witnesses
+
+* **Definition**: share of dynamic-policy theorems (`dynamic_policy = true`) that have a proved non-vacuity witness lemma in the same theory.
+* **Method**: automatic via `proofs/audit.py`. Each dynamic-policy theorem must declare `witness`; once the theorem is marked `proved`, the witness must exist and be free of `sorry` and `oops`.
+* **Target**: 100% of dynamic-policy theorems.
+
+### V5: proof check time in CI
+
+* **Definition**: wall-clock time to check the `Agentic_seL4` Isabelle session in continuous integration.
+* **Method**: manual `[[measurement]]` entries once Isabelle CI is enabled.
+* **Target**: tracked; kept practical for CI.
+
+### V6: lag behind upstream `l4v`
+
+* **Definition**: distance behind upstream `l4v` (post-September 2026 architecture split), in commits or releases.
+* **Method**: manual `[[measurement]]` entries.
+* **Target**: tracked; kept aligned with upstream `l4v`.
+
+## AI-assisted proving
+
+### AI1: obligations closed automatically
+
+* **Definition**: share of proved obligations marked `proved_by = "ai-auto"` against all proved obligations.
+* **Method**: automatic from `[[theorem]]` entries in `project/plan.toml`.
+* **Target**: to be agreed.
+
+### AI2: pass@k on held-out benchmark
+
+* **Definition**: `pass@k` on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs, accompanied by documented checks for training-data contamination.
+* **Method**: manual `[[measurement]]` entries linking to the benchmark report.
+* **Target**: to be agreed.
+
+### AI3: human proof-engineer hours per lemma
+
+* **Definition**: average human proof-engineer hours spent per accepted lemma, comparing work with and without the AI-assisted tooling.
+* **Method**: manual `[[measurement]]` entries (optionally summarised from `human_minutes` fields in provenance files).
+* **Target**: measurable reduction with the tooling.
+
+### AI4: rejected or misleading proof attempts
+
+* **Definition**: rate of rejected or misleading attempts produced by the tooling (hallucinated lemmas, vacuous statements, broken proofs).
+* **Method**: manual `[[measurement]]` entries.
+* **Target**: tracked and minimised.
+
+### AI5: proof provenance recorded
+
+* **Definition**: percentage of AI-generated proofs (`proved_by` is `ai-assisted` or `ai-auto`) that link to a valid provenance TOML file in `proofs/provenance/` recording `theorem`, `model`, `prompt`, `tool_version` and `date`.
+* **Method**: automatic via `proofs/audit.py`. Missing or malformed provenance fails `make test` and `make audit-proofs`.
+* **Target**: 100% of generated proofs.
+
+### AI6: compute cost per accepted proof
+
+* **Definition**: model API and compute cost per accepted proof.
+* **Method**: manual `[[measurement]]` entries (optionally summarised from `cost_usd` fields in provenance files).
+* **Target**: tracked.
+
 ## Updating the figures
 
-1. Change the register (`project/plan.toml`) or add scenarios.
+1. Change the register (`project/plan.toml`), theories, provenance records or scenarios.
 2. Run `make progress` to regenerate `docs/project/progress.md`.
-3. Commit both. `make test`, and CI, fail if the report is out of date.
+3. Commit both. `make test`, and CI, fail if the report is out of date or if `proofs/audit.py` finds an error.

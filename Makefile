@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios progress clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios progress audit-proofs clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios progress clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios progress audit-proofs clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -54,6 +54,10 @@ scenarios:
 # Regenerate docs/project/progress.md from project/plan.toml.
 progress:
 	@python3 scripts/progress.py
+
+# Static audit of Isabelle/HOL theories, theorem status and AI provenance.
+audit-proofs:
+	@python3 proofs/audit.py
 
 clean:
 	@$(SEL4) clean
