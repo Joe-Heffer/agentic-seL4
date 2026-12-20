@@ -1,0 +1,70 @@
+name: Isabelle proofs
+
+# Pushes run only on main: branches with a pull request are covered by the
+# pull_request event.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "proofs/theories/**"
+      - "proofs/audit.py"
+      - "proofs/docker/**"
+      - "scripts/isabelle.sh"
+      - ".github/workflows/isabelle.yml"
+  pull_request:
+    paths:
+      - "proofs/theories/**"
+      - "proofs/audit.py"
+      - "proofs/docker/**"
+      - "scripts/isabelle.sh"
+      - ".github/workflows/isabelle.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build Agentic_seL4 (Isabelle2025-2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Static proof audit
+        run: python3 proofs/audit.py
+
+      - name: Cache Isabelle user heaps
+        uses: actions/cache@v6
+        with:
+          path: workspace/.isabelle
+          key: isabelle2025-2-heaps-${{ hashFiles('proofs/theories/ROOT', 'proofs/theories/*.thy') }}
+          restore-keys: isabelle2025-2-heaps-
+
+      - name: Prepare cache directory permissions
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/workspace/.isabelle"
+          chmod 0777 "$GITHUB_WORKSPACE/workspace/.isabelle"
+
+      - name: Build Agentic_seL4 session
+        env:
+          ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
+        run: |
+          start_s=$(date +%s)
+          scripts/isabelle.sh build
+          end_s=$(date +%s)
+          elapsed=$((end_s - start_s))
+          {
+            echo "### Isabelle2025-2 build (metric V5)"
+            echo ""
+            echo "* Session: \`Agentic_seL4\` (\`quick_and_dirty=false\`)"
+            echo "* Wall-clock time: \`${elapsed}s\`"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -10,7 +10,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
 * Once transitions are formalised in Isabelle, the scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) can cross-check the abstract specification against both the Python reference model and the seL4 implementation.
 
-Isabelle is not yet run in continuous integration; the starter theories are unverified drafts checked statically by `proofs/audit.py`.
+The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
 
 ## Dynamic policy model (C5)
 
@@ -34,7 +34,10 @@ Strict non-interference forbids any flow from labelled data to external services
 
 * **Refinement (`THM-11`)**: the abstract monitor policy theorems (`THM-01` to `THM-10`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology.
 * **Microkit abstraction proofs (C6)**: if the sandbox moves from a dedicated capability monitor to an extended Microkit ([sandbox.md](sandbox.md#platform-c1)), Microkit’s SMT and Isabelle abstraction proofs must be updated to match the new dynamic capability operations.
-* **Upstream l4v alignment (C7)**: Proofcraft restructured upstream `l4v` in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**.
+* **Upstream l4v alignment (C7)**: Proofcraft restructured upstream `l4v` in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**, anchored to the pinned `seL4/verification-manifest` (`default.xml`, recorded 2026-12-20):
+  * `isabelle`: `refs/tags/Isabelle2025-2` (`ts-2025-2`)
+  * `l4v`: `3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f` (2026-12-18, post–September 2026 architecture split)
+  * `seL4`: `6afa59fbcddffdb7029ab5559c10a0cad5caaa74`
 
 ## Axiom discipline and non-vacuity (C8, S7)
 
@@ -42,7 +45,7 @@ Isabelle’s kernel rejects unsound proof steps, but it cannot detect a misleadi
 
 The repository enforces two safeguards:
 
-* **Zero new axioms (V3)**: `proofs/audit.py` scans every `.thy` file (outside nested `(* ... *)` comments, strings and cartouches) and fails on `axiomatization`, `oracle`, `quick_and_dirty` or `Skip_Proof`.
+* **Zero new axioms (V3)**: `proofs/audit.py` scans every `.thy` file (outside nested `(* ... *)` comments, strings and documentation cartouches) for `axiomatization`, `oracle`, `quick_and_dirty` and `Skip_Proof`. It also scans embedded ML blocks (`ML`, `ML_prf`, `ML_val`, `ML_command`, `setup`, `local_setup`, `declaration`, `tactic`, `raw_tactic`, `method_setup`, `attribute_setup`, `simproc_setup`, translations, `oracle`) and referenced `ML_file` / `SML_file` targets (stripping nested SML comments while keeping string literals visible) for `Skip_Proof`, `quick_and_dirty`, `add_oracle`, `add_axiom`, `cheat_tac` and `oracle`, and fails on missing or escaping `ML_file` paths.
 * **Non-vacuity witnesses (V4)**: every `[[theorem]]` marked `dynamic_policy = true` in `project/plan.toml` must declare a `witness` lemma. When the theorem is marked `proved`, `audit.py` requires the witness lemma to exist in the same theory and contain no `sorry` or `oops`.
 
 ## AI-assisted proving and provenance (O10, S9)
@@ -55,8 +58,5 @@ AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** 
 
 ## Open questions
 
-* Which Isabelle release and Docker/CI image will host the `Agentic_seL4` session and track proof check time (V5)?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
-* Which exact upstream `l4v` commit or tag (post-September 2026 architecture split) should the dynamic-policy theories pin as their base?
 * What contamination-check protocol should govern the held-out seL4 and AFP benchmark for AI2?
-* Should `ML ‹...›` blocks containing `Skip_Proof` be scanned separately from documentation cartouches in `proofs/audit.py`?

@@ -1,0 +1,43 @@
+# Reproducible multi-worker headless Isabelle2025-2 server pool.
+# Start with:
+#   ISABELLE_SERVER_PASSWORD=change-me docker compose -f proofs/docker/compose.yml up --build
+services:
+  worker-1:
+    build:
+      context: ../..
+      dockerfile: proofs/docker/Dockerfile
+    image: agentic-sel4-isabelle:2025-2
+    environment:
+      ISABELLE_SERVER_NAME: worker-1
+      ISABELLE_SERVER_PORT: "9999"
+      ISABELLE_INTERNAL_PORT: "9998"
+      ISABELLE_SERVER_PASSWORD: "${ISABELLE_SERVER_PASSWORD:-}"
+    ports:
+      - "127.0.0.1:9991:9999"
+    volumes:
+      - ${AGENTIC_SCRATCH_DIR:-./scratch}:/scratch:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/isabelle/.isabelle:uid=1001,gid=1001,mode=0700
+    restart: unless-stopped
+
+  worker-2:
+    build:
+      context: ../..
+      dockerfile: proofs/docker/Dockerfile
+    image: agentic-sel4-isabelle:2025-2
+    environment:
+      ISABELLE_SERVER_NAME: worker-2
+      ISABELLE_SERVER_PORT: "9999"
+      ISABELLE_INTERNAL_PORT: "9998"
+      ISABELLE_SERVER_PASSWORD: "${ISABELLE_SERVER_PASSWORD:-}"
+    ports:
+      - "127.0.0.1:9992:9999"
+    volumes:
+      - ${AGENTIC_SCRATCH_DIR:-./scratch}:/scratch:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/isabelle/.isabelle:uid=1001,gid=1001,mode=0700
+    restart: unless-stopped

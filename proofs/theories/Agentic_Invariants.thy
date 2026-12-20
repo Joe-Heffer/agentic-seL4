@@ -1,7 +1,8 @@
 (*
- * Unverified draft skeleton defining invariant predicates corresponding to I2-I6
- * in docs/spec/sandbox.md. Theorems (THM-01 to THM-11) are planned in
- * project/plan.toml and have not been proved yet.
+ * Invariant predicates corresponding to I2-I6 in docs/spec/sandbox.md.
+ * Session Agentic_seL4 is checked with Isabelle2025-2 (quick_and_dirty=false).
+ * Theorems (THM-01 to THM-11) are planned in project/plan.toml and have not
+ * been proved yet.
  *)
 
 theory Agentic_Invariants

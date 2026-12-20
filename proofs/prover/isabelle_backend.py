@@ -8,10 +8,13 @@ production runs plug straight into a containerised ``isabelle server``.
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
 import tempfile
+import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -47,11 +50,22 @@ class IsabelleServerBackend:
         port: int = 9999,
         password: str = "",
         session: str = "HOL",
+        *,
+        session_dirs: tuple[str, ...] | list[str] = (),
+        options: tuple[str, ...] | list[str] = ("quick_and_dirty=false",),
+        scratch_dir: str | Path | None = None,
+        container_scratch_dir: str | Path | None = None,
     ) -> None:
         self.host = host
         self.port = port
         self.password = password
         self.session = session
+        self.session_dirs = tuple(session_dirs)
+        self.options = tuple(options)
+        self.scratch_dir = Path(scratch_dir) if scratch_dir is not None else None
+        self.container_scratch_dir = (
+            str(container_scratch_dir) if container_scratch_dir is not None else None
+        )
 
     def _send_command(
         self,
@@ -62,6 +76,7 @@ class IsabelleServerBackend:
     ) -> tuple[str, dict]:
         payload = command if args is None else f"{command} {json.dumps(args)}"
         sock.sendall((payload + "\n").encode("utf-8"))
+        pending_task: str | None = None
         while True:
             line = rfile.readline()
             if not line:
@@ -70,8 +85,19 @@ class IsabelleServerBackend:
             if not text:
                 continue
             head, sep, rest = text.partition(" ")
-            if head in ("OK", "ERROR", "FAILED", "FINISHED"):
-                body = json.loads(rest) if sep and rest.startswith("{") else {"raw": rest}
+            if head == "NOTE":
+                continue
+            body = json.loads(rest) if sep and rest.startswith("{") else {"raw": rest}
+            if head == "OK":
+                # Real Isabelle server async protocol: OK {"task": "..."}
+                # precedes NOTE lines and a terminal FINISHED/FAILED/ERROR.
+                if "task" in body and len(body) == 1:
+                    pending_task = str(body["task"])
+                    continue
+                return head, body
+            if head in ("ERROR", "FAILED", "FINISHED"):
+                if pending_task is not None and "task" in body and str(body["task"]) != pending_task:
+                    continue
                 return head, body
 
     def check_snippet(
@@ -82,54 +108,77 @@ class IsabelleServerBackend:
         timeout_s: float = 30.0,
     ) -> CheckResult:
         t0 = time.monotonic()
-        with tempfile.TemporaryDirectory(prefix="agentic_isa_") as tmp:
+        parent_dir: str | None = None
+        if self.scratch_dir is not None:
+            self.scratch_dir.mkdir(parents=True, exist_ok=True)
+            parent_dir = str(self.scratch_dir)
+
+        with tempfile.TemporaryDirectory(prefix="agentic_isa_", dir=parent_dir) as tmp:
             thy_dir = Path(tmp)
+            os.chmod(thy_dir, 0o755)
             thy_path = thy_dir / f"{theory_name}.thy"
             thy_path.write_text(theory_source, encoding="utf-8")
+            os.chmod(thy_path, 0o644)
+
+            if self.container_scratch_dir is not None:
+                master_dir = f"{self.container_scratch_dir.rstrip('/')}/{thy_dir.name}"
+            else:
+                master_dir = str(thy_dir)
 
             session_id: str | None = None
             try:
                 with socket.create_connection((self.host, self.port), timeout=timeout_s) as sock:
                     sock.settimeout(timeout_s)
                     rfile = sock.makefile("rb")
-                    # Handshake: send password, read server OK line
-                    sock.sendall((self.password + "\n").encode("utf-8"))
-                    handshake = rfile.readline().decode("utf-8", errors="replace").strip()
-                    if not handshake.startswith("OK"):
-                        return CheckResult(
-                            ok=False,
-                            errors=[f"isabelle server handshake failed: {handshake}"],
-                            elapsed_s=time.monotonic() - t0,
-                        )
-
-                    status, body = self._send_command(
-                        sock, rfile, "session_start", {"session": self.session}
-                    )
-                    if status != "OK" or "session_id" not in body:
-                        return CheckResult(
-                            ok=False,
-                            errors=[f"session_start failed: {body}"],
-                            elapsed_s=time.monotonic() - t0,
-                        )
-                    session_id = body["session_id"]
-
-                    status, body = self._send_command(
-                        sock,
-                        rfile,
-                        "use_theories",
-                        {
-                            "session_id": session_id,
-                            "theories": [theory_name],
-                            "master_dir": str(thy_dir),
-                            "watchdog_timeout": int(timeout_s),
-                        },
-                    )
-                    # Best-effort stop
                     try:
-                        self._send_command(sock, rfile, "session_stop", {"session_id": session_id})
-                    except OSError:
-                        pass
-                    return self._parse_use_theories(status, body, time.monotonic() - t0)
+                        # Handshake: send password, read server OK line
+                        sock.sendall((self.password + "\n").encode("utf-8"))
+                        handshake = rfile.readline().decode("utf-8", errors="replace").strip()
+                        if not handshake.startswith("OK"):
+                            return CheckResult(
+                                ok=False,
+                                errors=[f"isabelle server handshake failed: {handshake}"],
+                                elapsed_s=time.monotonic() - t0,
+                            )
+
+                        start_args: dict[str, object] = {"session": self.session}
+                        if self.session_dirs:
+                            start_args["dirs"] = list(self.session_dirs)
+                        if self.options:
+                            start_args["options"] = list(self.options)
+
+                        status, body = self._send_command(
+                            sock, rfile, "session_start", start_args
+                        )
+                        if status not in ("OK", "FINISHED") or "session_id" not in body:
+                            return CheckResult(
+                                ok=False,
+                                errors=[f"session_start failed: {body}"],
+                                elapsed_s=time.monotonic() - t0,
+                            )
+                        session_id = str(body["session_id"])
+
+                        status, body = self._send_command(
+                            sock,
+                            rfile,
+                            "use_theories",
+                            {
+                                "session_id": session_id,
+                                "theories": [theory_name],
+                                "master_dir": master_dir,
+                                "watchdog_timeout": max(1, int(timeout_s)),
+                            },
+                        )
+                        return self._parse_use_theories(status, body, time.monotonic() - t0)
+                    finally:
+                        if session_id is not None:
+                            try:
+                                self._send_command(
+                                    sock, rfile, "session_stop", {"session_id": session_id}
+                                )
+                            except OSError:
+                                pass
+                        rfile.close()
             except TimeoutError:
                 return CheckResult(
                     ok=False,
@@ -182,6 +231,33 @@ class IsabelleServerBackend:
             timed_out=False,
             elapsed_s=elapsed_s,
         )
+
+
+class IsabelleServerPool:
+    """Thread-safe round-robin pool over multiple ``IsabelleServerBackend`` workers."""
+
+    def __init__(self, workers: Sequence[IsabelleServerBackend]) -> None:
+        if not workers:
+            raise ValueError("IsabelleServerPool requires at least one worker")
+        self._workers = tuple(workers)
+        self._lock = threading.Lock()
+        self._next_idx = 0
+
+    def _next_worker(self) -> IsabelleServerBackend:
+        with self._lock:
+            worker = self._workers[self._next_idx]
+            self._next_idx = (self._next_idx + 1) % len(self._workers)
+            return worker
+
+    def check_snippet(
+        self,
+        theory_name: str,
+        theory_source: str,
+        *,
+        timeout_s: float = 30.0,
+    ) -> CheckResult:
+        worker = self._next_worker()
+        return worker.check_snippet(theory_name, theory_source, timeout_s=timeout_s)
 
 
 _VALID_PROOF_RE = re.compile(

@@ -66,19 +66,111 @@ class StripAndScanTests(unittest.TestCase):
             self.assertEqual([(f.token, f.line) for f in res.sorries], [("sorry", 4), ("oops", 6)])
             self.assertEqual(
                 [(f.token, f.line) for f in res.axioms],
-                [("axiomatization", 2), ("oracle", 7)],
+                [
+                    ("axiomatization", 2),
+                    ("oracle", 7),
+                    ("Skip_Proof", 8),
+                    ("cheat_tac", 8),
+                ],
             )
             decls = {d.name: d for d in res.theorems_found["Bad"]}
             self.assertTrue(decls["l1"].has_sorry)
             self.assertTrue(decls["l2"].has_sorry)
 
-    def test_detects_skip_proof_outside_cartouche(self):
+    def test_detects_skip_proof_outside_cartouche_and_in_tactic(self):
         src = "theory Bad2 imports Main begin\nlemma x: True by (tactic \"Skip_Proof\")\nSkip_Proof\nend\n"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _make_tree(root, {"Bad2.thy": src})
             res = audit.audit(None, root)
-            self.assertEqual([(f.token, f.line) for f in res.axioms], [("Skip_Proof", 3)])
+            self.assertEqual(
+                [(f.token, f.line) for f in res.axioms],
+                [("Skip_Proof", 2), ("Skip_Proof", 3)],
+            )
+
+    def test_scans_ml_blocks_and_respects_comments_and_doc_cartouches(self):
+        src = (
+            "theory MlChecks imports Main begin\n"
+            "text ‹Skip_Proof quick_and_dirty add_oracle cheat_tac›\n"
+            "ML ‹ (* Skip_Proof add_oracle *) 1 + 1 ›\n"
+            "ML \\<open>\n"
+            "  Config.put quick_and_dirty true\n"
+            "\\<close>\n"
+            "setup ‹Thm.add_oracle (Binding.name \"bad\", fn x => x)›\n"
+            "local_setup ‹fn ctxt => (Skip_Proof.make_thm ctxt @{prop False}; ctxt)›\n"
+            "declaration (pervasive) ‹fn _ => Thm.add_axiom›\n"
+            "method_setup foo = ‹\n"
+            "  Scan.succeed (fn ctxt => SIMPLE_METHOD (cheat_tac ctxt 1))\n"
+            "› \"harmless description\"\n"
+            "ML ‹val k = \"quick_and_dirty\"›\n"
+            "ML ‹val s = \"(*\"; val _ = Skip_Proof.cheat_tac›\n"
+            "end\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_tree(root, {"MlChecks.thy": src})
+            res = audit.audit(None, root)
+            self.assertFalse(res.ok)
+            self.assertEqual(
+                [(f.token, f.line) for f in res.axioms],
+                [
+                    ("quick_and_dirty", 5),
+                    ("add_oracle", 7),
+                    ("Skip_Proof", 8),
+                    ("add_axiom", 9),
+                    ("cheat_tac", 11),
+                    ("quick_and_dirty", 13),
+                    ("Skip_Proof", 14),
+                    ("cheat_tac", 14),
+                ],
+            )
+
+    def test_scans_ml_file_and_rejects_missing_or_escaping_paths(self):
+        thy_ok = 'theory Ok imports Main begin\nML_file "helper.ML"\nend\n'
+        thy_bad = 'theory Dirty imports Main begin\nML_file ‹bad.ML›\nend\n'
+        thy_missing = 'theory Miss imports Main begin\nML_file "does_not_exist.ML"\nend\n'
+        thy_escape = 'theory Esc imports Main begin\nML_file "../escape.ML"\nend\n'
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_tree(root, {"Ok.thy": thy_ok})
+            (root / "proofs" / "theories" / "helper.ML").write_text(
+                "(* Skip_Proof in comment is ok *)\nval x = 1\n", encoding="utf-8"
+            )
+            res = audit.audit(None, root)
+            self.assertTrue(res.ok)
+            self.assertEqual(res.axioms, [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_tree(root, {"Dirty.thy": thy_bad})
+            (root / "proofs" / "theories" / "bad.ML").write_text(
+                "val a = 1\nval b = Skip_Proof.cheat_tac\n", encoding="utf-8"
+            )
+            res = audit.audit(None, root)
+            self.assertFalse(res.ok)
+            self.assertEqual(
+                [(f.file, f.token, f.line) for f in res.axioms],
+                [
+                    ("proofs/theories/bad.ML", "Skip_Proof", 2),
+                    ("proofs/theories/bad.ML", "cheat_tac", 2),
+                ],
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_tree(root, {"Miss.thy": thy_missing})
+            res = audit.audit(None, root)
+            self.assertFalse(res.ok)
+            self.assertTrue(any("not found" in e for e in res.errors))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_tree(root, {"Esc.thy": thy_escape})
+            (root / "proofs" / "escape.ML").write_text("val x = 1\n", encoding="utf-8")
+            res = audit.audit(None, root)
+            self.assertFalse(res.ok)
+            self.assertTrue(any("escapes" in e for e in res.errors))
 
 
 class TheoremAndWitnessTests(unittest.TestCase):

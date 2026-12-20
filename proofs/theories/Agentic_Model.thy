@@ -1,7 +1,7 @@
 (*
- * Unverified draft skeleton mirroring sandbox/model/agentic_model/monitor.py.
- * Isabelle is not yet run in CI; treat this theory as a specification draft
- * until an Isabelle CI job checks the Agentic_seL4 session.
+ * Abstract state model mirroring sandbox/model/agentic_model/monitor.py.
+ * Session Agentic_seL4 is checked with Isabelle2025-2 (quick_and_dirty=false)
+ * via scripts/isabelle.sh and .github/workflows/isabelle.yml.
  *)
 
 theory Agentic_Model

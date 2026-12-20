@@ -570,6 +570,20 @@ proved_by = "none"
 # source = "benchmarks/results/2027-03-01-revoke.json"
 # ---------------------------------------------------------------------------
 
+[[measurement]]
+metric = "V5"
+value = "24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2)"
+date = 2026-12-20
+backend = "isabelle2025-2-docker"
+source = ".github/workflows/isabelle.yml"
+
+[[measurement]]
+metric = "V6"
+value = "0 commits behind upstream l4v master (pinned 3f1683ca0e02, 2026-12-18; Isabelle2025-2)"
+date = 2026-12-20
+backend = "seL4/verification-manifest"
+source = "docs/spec/proofs.md"
+
 # ---------------------------------------------------------------------------
 # Independent red-team findings (metric A4), for example:
 #

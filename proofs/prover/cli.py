@@ -74,6 +74,10 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--json", action="store_true", help="emit raw JSON instead of Markdown")
     p_eval.add_argument("--isabelle-host", default="127.0.0.1")
     p_eval.add_argument("--isabelle-port", type=int, default=None)
+    p_eval.add_argument("--isabelle-password", default="")
+    p_eval.add_argument("--isabelle-session", default="HOL")
+    p_eval.add_argument("--scratch-dir", default=None)
+    p_eval.add_argument("--container-scratch-dir", default=None)
     p_eval.set_defaults(func=_cmd_eval)
 
     p_rep = sub.add_parser("report", help="format a saved summary.json as Markdown")

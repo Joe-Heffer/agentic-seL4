@@ -6,23 +6,25 @@ Strand 2: the Isabelle/HOL proofs that the sandbox enforces its policy, and the 
 
 | Path | Contents | Status |
 | --- | --- | --- |
-| `theories/ROOT` | Isabelle session definition (`Agentic_seL4`) | Draft skeleton |
-| `theories/Agentic_Model.thy` | Datatypes, state records and `admits` mirroring [`sandbox/model`](../sandbox/model) | Draft skeleton (unverified; no Isabelle CI yet) |
-| `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 | Draft skeleton (unverified; no Isabelle CI yet) |
+| `theories/ROOT` | Isabelle session definition (`Agentic_seL4`) | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Model.thy` | Datatypes, state records and `admits` mirroring [`sandbox/model`](../sandbox/model) | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 | Checked by `Isabelle2025-2` |
+| `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | Format documented; no proofs yet |
-| `prover/` | Proof orchestrator, BM25 retrieval, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend; live `isabelle server` client ready) |
-| `audit.py` | Static auditor for axioms, `sorry`/`oops`, theorem status, non-vacuity witnesses and provenance | Working |
+| `prover/` | Proof orchestrator, BM25 retrieval, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
+| `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses and provenance | Working |
 | `tests/` | Unit tests for `audit.py` and `prover/` | Working |
 
 ## Checking proofs
 
 ```sh
-make audit-proofs                   # audit theories, plan.toml theorems and provenance
+make audit-proofs                   # audit theories, ML blocks, plan.toml theorems and provenance
 python3 proofs/audit.py --strict    # also fail if any sorry/oops exists
 python3 proofs/audit.py --json      # machine-readable output
+make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
 ```
 
-`make test` runs both `proofs/tests/` and `proofs/audit.py`. The auditor runs with Python 3.11+ (standard library only) and does not require Isabelle to be installed. It checks static hygiene and register consistency; machine-checked soundness still requires Isabelle to check the `Agentic_seL4` session in CI (planned, metric V5).
+`make test` runs `proofs/tests/` and `proofs/audit.py` with Python 3.11+ (standard library only) and does not require Isabelle to be installed. Machine-checked builds run via `scripts/isabelle.sh build` (`makarius/isabelle:Isabelle2025-2`) and in GitHub Actions (`.github/workflows/isabelle.yml`, metric V5) with `quick_and_dirty=false`.
 
 ## Starting points from strand 1
 

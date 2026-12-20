@@ -48,8 +48,8 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | V2 | Remaining `sorry` placeholders, tracked over time | 0 in 2 theory file(s) | 0 |
 | V3 | Axioms added | 0 (target: 0) | 0 |
 | V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 0/7 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
-| V5 | Proof check time in continuous integration | not measured | Tracked; kept practical for CI |
-| V6 | Lag behind upstream l4v, in commits or releases | not measured | Tracked; aligned with post-September 2026 l4v architecture split |
+| V5 | Proof check time in continuous integration | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) (2026-12-20) | Tracked; kept practical for CI |
+| V6 | Lag behind upstream l4v, in commits or releases | 0 commits behind upstream l4v master (pinned 3f1683ca0e02, 2026-12-18; Isabelle2025-2) (2026-12-20) | Tracked; aligned with post-September 2026 l4v architecture split |
 
 ### AI-assisted proving
 
@@ -171,7 +171,10 @@ Results on the `model` backend. Run `make scenarios` for step-by-step output.
 
 ## Measurements
 
-None recorded yet.
+| Metric | Value | Backend | Date | Source |
+| --- | --- | --- | --- | --- |
+| V5 | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) | isabelle2025-2-docker | 2026-12-20 | .github/workflows/isabelle.yml |
+| V6 | 0 commits behind upstream l4v master (pinned 3f1683ca0e02, 2026-12-18; Isabelle2025-2) | seL4/verification-manifest | 2026-12-20 | docs/spec/proofs.md |
 
 ## Red-team issues (A4)
 

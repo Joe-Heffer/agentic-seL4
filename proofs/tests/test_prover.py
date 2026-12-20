@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import date
 from pathlib import Path
@@ -17,6 +19,8 @@ import audit  # noqa: E402
 from prover import (  # noqa: E402
     Budget,
     FailureCategory,
+    IsabelleServerBackend,
+    IsabelleServerPool,
     LLMResponse,
     MockIsabelleBackend,
     Obligation,
@@ -230,6 +234,136 @@ class EvaluationTests(unittest.TestCase):
             self.assertIn("Ablation report:", md)
             self.assertIn("sketcher_parallel_4_rag", md)
             self.assertIn("Failure taxonomy", md)
+
+
+class IsabelleServerBackendTests(unittest.TestCase):
+    def _start_fake_server(self, seen_commands: list[tuple[str, dict]]):
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(8)
+        host, port = srv.getsockname()
+        stop_evt = threading.Event()
+        lock = threading.Lock()
+
+        def handle_conn(conn: socket.socket) -> None:
+            with conn:
+                rfile = conn.makefile("rb")
+                pw = rfile.readline().decode("utf-8").strip()
+                if pw != "secret":
+                    conn.sendall(b'ERROR {"message":"bad password"}\n')
+                    return
+                conn.sendall(b'OK {"isabelle_id":"fake"}\n')
+                while True:
+                    line = rfile.readline()
+                    if not line:
+                        break
+                    cmd, _, rest = line.decode("utf-8").strip().partition(" ")
+                    args = json.loads(rest) if rest else {}
+                    with lock:
+                        seen_commands.append((cmd, args))
+                    if cmd == "session_start":
+                        conn.sendall(b'OK {"task":"t1"}\n')
+                        conn.sendall(b'NOTE {"task":"t1","message":"building session"}\n')
+                        conn.sendall(b'FINISHED {"task":"t1","session_id":"sid-1"}\n')
+                    elif cmd == "use_theories":
+                        conn.sendall(b'OK {"task":"t2"}\n')
+                        conn.sendall(b'NOTE {"task":"t2","message":"checking theory"}\n')
+                        conn.sendall(
+                            b'FINISHED {"task":"t2","ok":true,"errors":[],"nodes":[{"messages":[]}]}\n'
+                        )
+                    elif cmd == "session_stop":
+                        conn.sendall(b'OK {"task":"t3"}\n')
+                        conn.sendall(b'FINISHED {"task":"t3","ok":true}\n')
+                        break
+
+        def serve() -> None:
+            srv.settimeout(0.1)
+            while not stop_evt.is_set():
+                try:
+                    conn, _ = srv.accept()
+                except TimeoutError:
+                    continue
+                except OSError:
+                    break
+                t = threading.Thread(target=handle_conn, args=(conn,), daemon=True)
+                t.start()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        return srv, host, port, stop_evt, thread
+
+    def test_async_protocol_scratch_mapping_and_session_stop(self):
+        seen: list[tuple[str, dict]] = []
+        srv, host, port, stop_evt, thread = self._start_fake_server(seen)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                backend = IsabelleServerBackend(
+                    host=host,
+                    port=port,
+                    password="secret",
+                    session="Agentic_seL4",
+                    session_dirs=("/opt/agentic-sel4/theories",),
+                    options=("quick_and_dirty=false",),
+                    scratch_dir=tmp,
+                    container_scratch_dir="/scratch",
+                )
+                res = backend.check_snippet("Scratch", "theory Scratch imports Main begin\nend\n")
+                self.assertTrue(res.ok, res.errors)
+        finally:
+            stop_evt.set()
+            srv.close()
+            thread.join(timeout=2)
+
+        cmds = [c for c, _ in seen]
+        self.assertEqual(cmds, ["session_start", "use_theories", "session_stop"])
+        start_args = seen[0][1]
+        self.assertEqual(start_args["session"], "Agentic_seL4")
+        self.assertEqual(start_args["dirs"], ["/opt/agentic-sel4/theories"])
+        self.assertEqual(start_args["options"], ["quick_and_dirty=false"])
+        use_args = seen[1][1]
+        self.assertTrue(use_args["master_dir"].startswith("/scratch/agentic_isa_"))
+        self.assertEqual(seen[2][1]["session_id"], "sid-1")
+
+    def test_server_pool_round_robin_parallel(self):
+        seen1: list[tuple[str, dict]] = []
+        seen2: list[tuple[str, dict]] = []
+        srv1, h1, p1, stop1, t1 = self._start_fake_server(seen1)
+        srv2, h2, p2, stop2, t2 = self._start_fake_server(seen2)
+        try:
+            pool = IsabelleServerPool(
+                [
+                    IsabelleServerBackend(host=h1, port=p1, password="secret"),
+                    IsabelleServerBackend(host=h2, port=p2, password="secret"),
+                ]
+            )
+            results = []
+            threads = []
+            res_lock = threading.Lock()
+
+            def worker(idx: int) -> None:
+                r = pool.check_snippet(f"T{idx}", "theory T imports Main begin\nend\n")
+                with res_lock:
+                    results.append(r)
+
+            for i in range(4):
+                th = threading.Thread(target=worker, args=(i,))
+                threads.append(th)
+                th.start()
+            for th in threads:
+                th.join(timeout=5)
+
+            self.assertEqual(len(results), 4)
+            self.assertTrue(all(r.ok for r in results))
+            self.assertEqual(sum(1 for c, _ in seen1 if c == "use_theories"), 2)
+            self.assertEqual(sum(1 for c, _ in seen2 if c == "use_theories"), 2)
+        finally:
+            stop1.set()
+            stop2.set()
+            srv1.close()
+            srv2.close()
+            t1.join(timeout=2)
+            t2.join(timeout=2)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ from .isabelle_backend import (
     CheckResult,
     IsabelleBackend,
     IsabelleServerBackend,
+    IsabelleServerPool,
     MockIsabelleBackend,
 )
 from .llm_backend import (
@@ -43,6 +44,7 @@ __all__ = [
     "FailureCategory",
     "IsabelleBackend",
     "IsabelleServerBackend",
+    "IsabelleServerPool",
     "LLMBackend",
     "LLMResponse",
     "MockIsabelleBackend",

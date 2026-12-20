@@ -112,8 +112,8 @@ The model is a specification: it shows what the monitor must do and that the tes
 
 ### V3: axioms added
 
-* **Definition**: count of `axiomatization`, `oracle`, `quick_and_dirty` and `Skip_Proof` occurrences outside comments, strings and cartouches in `proofs/theories/*.thy`.
-* **Method**: automatic via `proofs/audit.py`. Any non-zero count fails `make test` and `make audit-proofs`.
+* **Definition**: count of `axiomatization`, `oracle`, `quick_and_dirty` and `Skip_Proof` occurrences outside comments, strings and documentation cartouches in `proofs/theories/*.thy`, plus `Skip_Proof`, `quick_and_dirty`, `add_oracle`, `add_axiom`, `cheat_tac` and `oracle` inside embedded ML blocks (`ML`, `setup`, `local_setup`, `declaration`, `tactic`, `method_setup`, etc.) and referenced `ML_file` / `SML_file` sources (outside nested SML `(* ... *)` comments).
+* **Method**: automatic via `proofs/audit.py`. Any non-zero count (or missing/escaping `ML_file`) fails `make test` and `make audit-proofs`.
 * **Target**: 0.
 
 ### V4: non-vacuity witnesses

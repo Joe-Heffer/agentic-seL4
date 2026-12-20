@@ -102,7 +102,7 @@ done
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|progress|audit-proofs' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|progress|audit-proofs|check-proofs' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -110,6 +110,9 @@ else
     diff <(echo "$script_cmds") <(echo "$make_phony") | sed 's/^/     /'
     failures=$((failures + 1))
 fi
+
+expect "isabelle.sh help exits 0" 0 "$ROOT/scripts/isabelle.sh" help
+expect "isabelle.sh unknown command is rejected" 1 "$ROOT/scripts/isabelle.sh" frobnicate
 
 # The container image must be named identically everywhere it is used.
 images=$(grep -rhoE 'trustworthysystems/[a-z0-9]+(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]+)' \

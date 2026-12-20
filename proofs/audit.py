@@ -35,12 +35,53 @@ PROVED_BY_VALUES = ("none", "human", "ai-assisted", "ai-auto")
 AI_PROVED_BY = ("ai-assisted", "ai-auto")
 
 FORBIDDEN_TOKENS = ("axiomatization", "oracle", "quick_and_dirty", "Skip_Proof")
+ML_FORBIDDEN_TOKENS = (
+    "Skip_Proof",
+    "quick_and_dirty",
+    "add_oracle",
+    "add_axiom",
+    "cheat_tac",
+    "oracle",
+)
 SORRY_TOKENS = ("sorry", "oops")
 
 PROVENANCE_REQUIRED_KEYS = ("theorem", "model", "prompt", "tool_version", "date")
 
+_ML_DIRECT_CMDS = frozenset({
+    "ML",
+    "ML_prf",
+    "ML_val",
+    "ML_command",
+    "setup",
+    "local_setup",
+    "declaration",
+    "tactic",
+    "raw_tactic",
+    "SML_export",
+    "SML_import",
+})
+
+_ML_SETUP_CMDS = frozenset({
+    "method_setup",
+    "attribute_setup",
+    "simproc_setup",
+    "parse_translation",
+    "print_translation",
+    "typed_print_translation",
+    "oracle",
+})
+
+_ML_FILE_CMDS = frozenset({
+    "ML_file",
+    "ML_file_debug",
+    "ML_file_no_debug",
+    "SML_file",
+})
+
 _FORBIDDEN_RE = re.compile(r"\b(" + "|".join(FORBIDDEN_TOKENS) + r")\b")
+_ML_FORBIDDEN_RE = re.compile(r"\b(" + "|".join(ML_FORBIDDEN_TOKENS) + r")\b")
 _SORRY_RE = re.compile(r"\b(" + "|".join(SORRY_TOKENS) + r")\b")
+_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_']*")
 
 _THEOREM_DECL_RE = re.compile(
     r"^[ \t]*(?:lemma|theorem|corollary|proposition)[ \t]+"
@@ -48,14 +89,23 @@ _THEOREM_DECL_RE = re.compile(
     re.MULTILINE,
 )
 
+_TOP_LEVEL_CMD_WORDS = frozenset({
+    "lemma", "theorem", "corollary", "proposition", "definition", "fun", "function",
+    "primrec", "inductive", "inductive_set", "datatype", "record", "type_synonym",
+    "locale", "context", "section", "subsection", "subsubsection", "paragraph",
+    "subparagraph", "chapter", "header", "text", "txt", "text_raw", "axiomatization",
+    "declare", "end", "theory", "imports", "begin", "ML", "ML_prf", "ML_val",
+    "ML_command", "ML_file", "ML_file_debug", "ML_file_no_debug", "SML_file",
+    "SML_export", "SML_import", "setup", "local_setup", "declaration",
+    "method_setup", "attribute_setup", "simproc_setup", "parse_translation",
+    "print_translation", "typed_print_translation", "oracle", "notepad",
+    "interpretation", "sublocale", "global_interpretation", "instantiation",
+    "instance", "lifting_setup", "setup_lifting", "bundle", "unbundle",
+    "named_theorems", "lemmas", "abbreviation", "consts", "overloading", "judgment",
+})
+
 _TOP_LEVEL_CMD_RE = re.compile(
-    r"^[ \t]*(?:lemma|theorem|corollary|proposition|definition|fun|function|"
-    r"primrec|inductive|inductive_set|datatype|record|type_synonym|locale|"
-    r"context|section|subsection|subsubsection|chapter|text|text_raw|"
-    r"axiomatization|declare|end|theory|imports|begin|ML|ML_file|notepad|"
-    r"interpretation|sublocale|global_interpretation|instantiation|instance|"
-    r"lifting_setup|setup_lifting|bundle|unbundle|named_theorems|lemmas|"
-    r"abbreviation|consts|overloading|judgment)\b",
+    r"^[ \t]*(?:" + "|".join(sorted(_TOP_LEVEL_CMD_WORDS)) + r")\b",
     re.MULTILINE,
 )
 
@@ -89,20 +139,100 @@ class AuditResult:
         return not self.errors and not self.axioms
 
 
-def _mask_isabelle(text: str) -> tuple[str, str]:
-    """Return two equal-length copies of ``text`` preserving all newlines.
+def _strip_sml_comments(text: str) -> str:
+    """Blank nested SML ``(* ... *)`` comments while preserving newlines.
 
-    ``no_all`` blanks comments, double-quoted strings and cartouches.
-    ``no_comments`` blanks comments and cartouches but keeps double-quoted
-    strings intact so quoted theorem names can still be matched.
+    SML string literals are left intact (not blanked) so strings such as
+    ``"quick_and_dirty"`` inside ML blocks are still caught, while ``(*``
+    inside a string literal cannot mask subsequent code.
+    """
+    n = len(text)
+    out = list(text)
+    i = 0
+    comment_depth = 0
+    in_string = False
+
+    while i < n:
+        if comment_depth > 0:
+            if text.startswith("(*", i):
+                comment_depth += 1
+                out[i] = " "
+                out[i + 1] = " "
+                i += 2
+            elif text.startswith("*)", i):
+                comment_depth -= 1
+                out[i] = " "
+                out[i + 1] = " "
+                i += 2
+            else:
+                if text[i] != "\n":
+                    out[i] = " "
+                i += 1
+            continue
+
+        if in_string:
+            if text[i] == "\\" and i + 1 < n:
+                i += 2
+            elif text[i] == '"':
+                in_string = False
+                i += 1
+            else:
+                i += 1
+            continue
+
+        if text.startswith("(*", i):
+            comment_depth = 1
+            out[i] = " "
+            out[i + 1] = " "
+            i += 2
+        elif text[i] == '"':
+            in_string = True
+            i += 1
+        else:
+            i += 1
+
+    return "".join(out)
+
+
+def _line_number(text: str, pos: int) -> int:
+    return text.count("\n", 0, pos) + 1
+
+
+def _scan_isabelle_lex(
+    text: str,
+) -> tuple[str, str, list[tuple[int, str]], list[tuple[int, str]]]:
+    """Lex Isabelle theory text into masked copies plus ML code and ML_file refs.
+
+    Returns ``(no_all, no_comments, ml_spans, ml_files)`` where:
+    - ``no_all`` blanks comments, double-quoted strings and cartouches.
+    - ``no_comments`` blanks comments and cartouches, preserving double-quoted
+      strings so quoted theorem names can still be matched.
+    - ``ml_spans`` lists ``(inner_start_offset, inner_text)`` for cartouches
+      and double-quoted strings belonging to ML commands/tactics/setup blocks.
+    - ``ml_files`` lists ``(line_number, raw_path)`` for ``ML_file`` commands.
     """
     n = len(text)
     no_all = list(text)
     no_comments = list(text)
+    ml_spans: list[tuple[int, str]] = []
+    ml_files: list[tuple[int, str]] = []
+
     i = 0
     comment_depth = 0
     cartouche_depth = 0
+    cartouche_inner_start = 0
+    cartouche_is_ml = False
+    cartouche_is_ml_file = False
     in_string = False
+    string_inner_start = 0
+    string_is_ml = False
+    string_is_ml_file = False
+
+    pending_direct_ml = False
+    pending_ml_file = False
+    active_ml_setup = False
+    qualifier_depth = 0
+    at_line_start = True
 
     def blank(idx: int, *, all_only: bool = False) -> None:
         if text[idx] != "\n":
@@ -135,6 +265,14 @@ def _mask_isabelle(text: str) -> tuple[str, str]:
                 i += len(r"\<open>")
             elif text.startswith(r"\<close>", i):
                 cartouche_depth -= 1
+                if cartouche_depth == 0:
+                    inner = text[cartouche_inner_start:i]
+                    if cartouche_is_ml:
+                        ml_spans.append((cartouche_inner_start, inner))
+                    elif cartouche_is_ml_file:
+                        ml_files.append((_line_number(text, cartouche_inner_start), inner.strip()))
+                    cartouche_is_ml = False
+                    cartouche_is_ml_file = False
                 for k in range(len(r"\<close>")):
                     blank(i + k)
                 i += len(r"\<close>")
@@ -144,6 +282,14 @@ def _mask_isabelle(text: str) -> tuple[str, str]:
                 i += 1
             elif text[i] == "›":
                 cartouche_depth -= 1
+                if cartouche_depth == 0:
+                    inner = text[cartouche_inner_start:i]
+                    if cartouche_is_ml:
+                        ml_spans.append((cartouche_inner_start, inner))
+                    elif cartouche_is_ml_file:
+                        ml_files.append((_line_number(text, cartouche_inner_start), inner.strip()))
+                    cartouche_is_ml = False
+                    cartouche_is_ml_file = False
                 blank(i)
                 i += 1
             else:
@@ -157,6 +303,13 @@ def _mask_isabelle(text: str) -> tuple[str, str]:
                 blank(i + 1, all_only=True)
                 i += 2
             elif text[i] == '"':
+                inner = text[string_inner_start:i]
+                if string_is_ml:
+                    ml_spans.append((string_inner_start, inner))
+                elif string_is_ml_file:
+                    ml_files.append((_line_number(text, string_inner_start), inner.strip()))
+                string_is_ml = False
+                string_is_ml_file = False
                 in_string = False
                 blank(i, all_only=True)
                 i += 1
@@ -166,28 +319,119 @@ def _mask_isabelle(text: str) -> tuple[str, str]:
             continue
 
         # Top-level code
+        ch = text[i]
         if text.startswith("(*", i):
             comment_depth = 1
             blank(i)
             blank(i + 1)
             i += 2
-        elif text.startswith(r"\<open>", i):
+            continue
+
+        if ch in (" ", "\t", "\r"):
+            i += 1
+            continue
+
+        if ch == "\n":
+            at_line_start = True
+            i += 1
+            continue
+
+        if qualifier_depth > 0:
+            if ch == "(":
+                qualifier_depth += 1
+            elif ch == ")":
+                qualifier_depth -= 1
+            i += 1
+            continue
+
+        if text.startswith(r"\<open>", i):
             cartouche_depth = 1
+            cartouche_is_ml_file = pending_ml_file
+            cartouche_is_ml = (not pending_ml_file) and (pending_direct_ml or active_ml_setup)
+            pending_direct_ml = False
+            pending_ml_file = False
+            at_line_start = False
             for k in range(len(r"\<open>")):
                 blank(i + k)
             i += len(r"\<open>")
-        elif text[i] == "‹":
+            cartouche_inner_start = i
+            continue
+
+        if ch == "‹":
             cartouche_depth = 1
+            cartouche_is_ml_file = pending_ml_file
+            cartouche_is_ml = (not pending_ml_file) and (pending_direct_ml or active_ml_setup)
+            pending_direct_ml = False
+            pending_ml_file = False
+            at_line_start = False
             blank(i)
             i += 1
-        elif text[i] == '"':
+            cartouche_inner_start = i
+            continue
+
+        if ch == '"':
             in_string = True
+            string_is_ml_file = pending_ml_file
+            string_is_ml = (not pending_ml_file) and (pending_direct_ml or active_ml_setup)
+            pending_direct_ml = False
+            pending_ml_file = False
+            at_line_start = False
             blank(i, all_only=True)
             i += 1
-        else:
-            i += 1
+            string_inner_start = i
+            continue
 
-    return "".join(no_all), "".join(no_comments)
+        if ch == "(" and (pending_direct_ml or pending_ml_file):
+            qualifier_depth = 1
+            at_line_start = False
+            i += 1
+            continue
+
+        if pending_ml_file:
+            j = i
+            while j < n and text[j] not in " \t\r\n()\"‹›" and not text.startswith("(*", j):
+                j += 1
+            raw_path = text[i:j].strip()
+            if raw_path:
+                ml_files.append((_line_number(text, i), raw_path))
+            pending_ml_file = False
+            at_line_start = False
+            i = j if j > i else i + 1
+            continue
+
+        m = _IDENT_RE.match(text, i)
+        if m:
+            word = m.group(0)
+            if at_line_start and word in _TOP_LEVEL_CMD_WORDS:
+                active_ml_setup = word in _ML_SETUP_CMDS
+            if word in _ML_FILE_CMDS:
+                pending_ml_file = True
+                pending_direct_ml = False
+            elif word in _ML_DIRECT_CMDS:
+                pending_direct_ml = True
+                pending_ml_file = False
+            else:
+                pending_direct_ml = False
+            at_line_start = False
+            i = m.end()
+            continue
+
+        pending_direct_ml = False
+        at_line_start = False
+        i += 1
+
+    return "".join(no_all), "".join(no_comments), ml_spans, ml_files
+
+
+def _mask_isabelle(text: str) -> tuple[str, str]:
+    """Return two equal-length copies of ``text`` preserving all newlines.
+
+    ``no_all`` blanks comments, double-quoted strings and cartouches.
+    ``no_comments`` blanks comments and cartouches but keeps double-quoted
+    strings intact so quoted theorem names can still be matched.
+    """
+    no_all, no_comments, _, _ = _scan_isabelle_lex(text)
+    return no_all, no_comments
 
 
 def strip_isabelle_comments_and_strings(text: str) -> str:
@@ -198,13 +442,16 @@ def strip_isabelle_comments_and_strings(text: str) -> str:
     return _mask_isabelle(text)[0]
 
 
-def _line_number(text: str, pos: int) -> int:
-    return text.count("\n", 0, pos) + 1
-
-
-def scan_theory(path: Path, rel_path: str) -> tuple[list[Finding], list[Finding], list[TheoremDecl]]:
+def scan_theory_full(
+    path: Path,
+    rel_path: str,
+    *,
+    theories_root: Path | None = None,
+    root: Path | None = None,
+) -> tuple[list[Finding], list[Finding], list[TheoremDecl], list[str]]:
+    """Scan a theory file, its embedded ML blocks, and any referenced ML_file targets."""
     raw = path.read_text(encoding="utf-8")
-    code, code_with_strings = _mask_isabelle(raw)
+    code, code_with_strings, ml_spans, ml_files = _scan_isabelle_lex(raw)
 
     sorries = [
         Finding(rel_path, _line_number(code, m.start()), m.group(1))
@@ -214,6 +461,43 @@ def scan_theory(path: Path, rel_path: str) -> tuple[list[Finding], list[Finding]
         Finding(rel_path, _line_number(code, m.start()), m.group(1))
         for m in _FORBIDDEN_RE.finditer(code)
     ]
+    ml_errors: list[str] = []
+
+    for inner_start, inner_text in ml_spans:
+        cleaned = _strip_sml_comments(inner_text)
+        for m in _ML_FORBIDDEN_RE.finditer(cleaned):
+            axioms.append(Finding(rel_path, _line_number(raw, inner_start + m.start()), m.group(1)))
+
+    base_dir = (theories_root or path.parent).resolve()
+    root_resolved = root.resolve() if root is not None else None
+    seen_ml_files: set[Path] = set()
+    for line_no, target in ml_files:
+        resolved = (path.parent / target).resolve()
+        try:
+            resolved.relative_to(base_dir)
+        except ValueError:
+            ml_errors.append(
+                f"{rel_path}:{line_no}: ML_file path {target!r} escapes theories directory"
+            )
+            continue
+        if not resolved.is_file():
+            ml_errors.append(f"{rel_path}:{line_no}: ML_file target {target!r} not found")
+            continue
+        if resolved in seen_ml_files:
+            continue
+        seen_ml_files.add(resolved)
+        if root_resolved is not None:
+            try:
+                ml_rel = str(resolved.relative_to(root_resolved))
+            except ValueError:
+                ml_rel = str(resolved.relative_to(base_dir))
+        else:
+            ml_rel = str(resolved.relative_to(base_dir))
+        ml_text = _strip_sml_comments(resolved.read_text(encoding="utf-8"))
+        for m in _ML_FORBIDDEN_RE.finditer(ml_text):
+            axioms.append(Finding(ml_rel, _line_number(ml_text, m.start()), m.group(1)))
+
+    axioms.sort(key=lambda f: (f.file, f.line, f.token))
 
     cmd_starts = [m.start() for m in _TOP_LEVEL_CMD_RE.finditer(code)]
     decls: list[TheoremDecl] = []
@@ -228,6 +512,11 @@ def scan_theory(path: Path, rel_path: str) -> tuple[list[Finding], list[Finding]
         has_sorry = bool(_SORRY_RE.search(code[start:end]))
         decls.append(TheoremDecl(name, rel_path, _line_number(code, start), has_sorry))
 
+    return sorries, axioms, decls, ml_errors
+
+
+def scan_theory(path: Path, rel_path: str) -> tuple[list[Finding], list[Finding], list[TheoremDecl]]:
+    sorries, axioms, decls, _ = scan_theory_full(path, rel_path)
     return sorries, axioms, decls
 
 
@@ -259,9 +548,12 @@ def audit(plan: dict | None = None, root: Path = ROOT) -> AuditResult:
         for thy in sorted(theories_dir.rglob("*.thy")):
             rel = str(thy.relative_to(root))
             result.theory_files.append(rel)
-            sorries, axioms, decls = scan_theory(thy, rel)
+            sorries, axioms, decls, ml_errors = scan_theory_full(
+                thy, rel, theories_root=theories_dir, root=root
+            )
             result.sorries.extend(sorries)
             result.axioms.extend(axioms)
+            result.errors.extend(ml_errors)
             theory_key = thy.stem
             result.theorems_found.setdefault(theory_key, []).extend(decls)
 

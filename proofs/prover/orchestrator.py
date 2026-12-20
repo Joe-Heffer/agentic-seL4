@@ -147,11 +147,15 @@ def _audit_theory_source(theory_name: str, theory_source: str) -> list[str]:
     with tempfile.TemporaryDirectory(prefix="agentic_audit_") as tmp:
         thy_path = Path(tmp) / f"{theory_name}.thy"
         thy_path.write_text(theory_source, encoding="utf-8")
-        sorries, axioms, _ = proof_audit.scan_theory(thy_path, f"{theory_name}.thy")
+        sorries, axioms, _, ml_errors = proof_audit.scan_theory_full(
+            thy_path, f"{theory_name}.thy", theories_root=Path(tmp)
+        )
         for s in sorries:
             errors.append(f"audit: forbidden placeholder {s.token!r} at line {s.line}")
         for a in axioms:
             errors.append(f"audit: forbidden token {a.token!r} at line {a.line}")
+        for err in ml_errors:
+            errors.append(f"audit: {err}")
     return errors
 
 
