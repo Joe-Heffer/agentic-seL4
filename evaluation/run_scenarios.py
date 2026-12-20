@@ -154,6 +154,8 @@ class ModelBackend:
             return "allowed", v, ""
         except Denied as e:
             return "denied", None, str(e)
+        finally:
+            m.assert_invariants()
 
     def leaks(self) -> list:
         return self.m.leaks()

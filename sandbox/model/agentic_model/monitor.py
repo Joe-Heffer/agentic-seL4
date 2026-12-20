@@ -271,8 +271,17 @@ class Monitor:
         via_cap, via_obj = self._use(holder, via, "grant", ("tool",))
         if via_obj.server != to:
             raise Denied(f"{via_obj.name} does not lead to {to}")
-        self.add_pd(to)
-        return self._new_cap(to, cap.obj, cap.rights, cap.badge, cap_id)
+        self._check_flow(holder, via_obj)
+        target_obj = self.objects[cap.obj]
+        recipient = self.add_pd(to)
+        if cap.rights & {"write", "call"} and not target_obj.admits(recipient.taint):
+            raise Denied(f"{to} is tainted with {_fmt(recipient.taint)}; {target_obj.name} does not admit it")
+        new_cap = self._new_cap(to, cap.obj, cap.rights, cap.badge, cap_id)
+        if target_obj.kind == "buffer" and cap.rights & {"read", "write"}:
+            target_obj.mapped.add(to)
+        if "read" in cap.rights:
+            self._taint(to, target_obj.label)
+        return new_cap
 
     # Tool servers
 
@@ -333,6 +342,93 @@ class Monitor:
 
     def holder_caps(self, holder: str) -> list[Capability]:
         return [c for c in self.caps.values() if c.holder == holder]
+
+    def check_invariants(self) -> list[str]:
+        """Verify invariants I2 to I5 and buffer mapping consistency."""
+        violations: list[str] = []
+
+        # Helper: return the derivation chain root (original) and top-level
+        # monitor-issued ancestor (direct child of the original), or None if broken.
+        def lineage(cap_id: int) -> tuple[int, int | None] | None:
+            seen: set[int] = set()
+            cur = cap_id
+            prev: int | None = None
+            while True:
+                if cur in seen or cur not in self.caps:
+                    return None
+                seen.add(cur)
+                c = self.caps[cur]
+                if c.parent is None:
+                    return (cur, prev)
+                prev = cur
+                cur = c.parent
+
+        subtrees: dict[tuple[str, int], set[int]] = {}
+        for cap in self.caps.values():
+            if cap.holder == MONITOR:
+                continue
+            orig_id = self.originals.get(cap.obj)
+            lin = lineage(cap.id)
+            # I2: every non-monitor capability descends from its object's original.
+            if orig_id is None or lin is None or lin[0] != orig_id:
+                violations.append(
+                    f"I2: capability {cap.id} ({cap.holder} -> {cap.obj}) "
+                    "does not descend from monitor original"
+                )
+            elif cap.badge is not None:
+                # I3: track top-level monitor-issued subtree per (object, badge).
+                subtrees.setdefault((cap.obj, cap.badge), set()).add(lin[1])
+
+            # I4: derived capabilities never hold more rights than their parent.
+            if cap.parent is not None and cap.parent in self.caps:
+                parent = self.caps[cap.parent]
+                if not cap.rights <= parent.rights:
+                    violations.append(
+                        f"I4: capability {cap.id} has rights {sorted(cap.rights)} "
+                        f"wider than parent {parent.id} {sorted(parent.rights)}"
+                    )
+
+            # I5: write/call capabilities must satisfy target clearance.
+            o = self.objects.get(cap.obj)
+            if o is not None and cap.rights & {"write", "call"}:
+                pd = self.pds.get(cap.holder)
+                taint = pd.taint if pd is not None else frozenset()
+                if not o.admits(taint):
+                    violations.append(
+                        f"I5: {cap.holder} (taint {_fmt(taint)}) holds "
+                        f"{sorted(cap.rights & {'write', 'call'})} on {cap.obj} "
+                        "violating clearance"
+                    )
+
+        for (obj_name, badge), roots in subtrees.items():
+            if len(roots) > 1:
+                violations.append(
+                    f"I3: badge {badge} on {obj_name} is shared across distinct "
+                    f"derivation subtrees {sorted(roots)}"
+                )
+
+        # Buffer mapping consistency: every mapped domain other than the monitor
+        # or buffer server must hold a live read/write capability to the buffer.
+        for o in self.objects.values():
+            if o.kind != "buffer":
+                continue
+            for pd_name in sorted(o.mapped):
+                if pd_name in (MONITOR, o.server):
+                    continue
+                if not any(
+                    c.holder == pd_name and c.obj == o.name and (c.rights & {"read", "write"})
+                    for c in self.caps.values()
+                ):
+                    violations.append(
+                        f"mapping: {pd_name} still has {o.name} mapped without read/write capability"
+                    )
+
+        return violations
+
+    def assert_invariants(self) -> None:
+        violations = self.check_invariants()
+        if violations:
+            raise AssertionError("monitor invariant violation(s):\n" + "\n".join(violations))
 
     # ------------------------------------------------------------------
     # Internals
@@ -446,12 +542,17 @@ class Monitor:
                 o.label = o.base_label
                 self.events.append(f"zero {o.name}")
         if o.kind in ("tool", "sanitiser") and removed & {"write", "call"} and cap.badge is not None:
-            if any(c.obj == o.name and c.badge == cap.badge and c.rights & removed
-                   for c in self.caps.values()):
-                return
             before = len(o.queue), len(o.inflight)
-            o.queue[:] = [m for m in o.queue if m[0] != cap.badge]
-            o.inflight[:] = [m for m in o.inflight if m[0] != cap.badge]
+            if "write" in removed and not any(
+                c.obj == o.name and c.badge == cap.badge and "write" in c.rights
+                for c in self.caps.values()
+            ):
+                o.queue[:] = [m for m in o.queue if m[0] != cap.badge]
+            if "call" in removed and not any(
+                c.obj == o.name and c.badge == cap.badge and "call" in c.rights
+                for c in self.caps.values()
+            ):
+                o.inflight[:] = [m for m in o.inflight if m[0] != cap.badge]
             if (len(o.queue), len(o.inflight)) != before:
                 self.events.append(f"drain badge {cap.badge} on {o.name}")
 

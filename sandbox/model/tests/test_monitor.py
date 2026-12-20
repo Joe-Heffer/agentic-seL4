@@ -188,5 +188,81 @@ class TaintAndDeclassify(unittest.TestCase):
             m.mint("agent", "redact", {"call"}, badge=9)
 
 
+class TransferAndInvariants(unittest.TestCase):
+    def test_narrow_call_aborts_inflight_but_keeps_queue(self):
+        m = system()
+        cap = m.mint("agent", "fs", {"call", "write"}, badge=5)
+        m.send("agent", cap, "queued")
+        m.call("agent", cap, "inflight", hold=True)
+        m.narrow(cap, {"write"})
+        self.assertTrue(m.check("no_inflight", pd="agent", obj="fs"))
+        self.assertFalse(m.check("queue_clear", pd="agent", obj="fs"))
+        m.assert_invariants()
+
+    def test_narrow_write_drains_queue_but_keeps_inflight(self):
+        m = system()
+        cap = m.mint("agent", "fs", {"call", "write"}, badge=6)
+        m.send("agent", cap, "queued")
+        m.call("agent", cap, "inflight", hold=True)
+        m.narrow(cap, {"call"})
+        self.assertTrue(m.check("queue_clear", pd="agent", obj="fs"))
+        self.assertFalse(m.check("no_inflight", pd="agent", obj="fs"))
+        m.assert_invariants()
+
+    def test_transfer_checks_via_flow_and_recipient_clearance(self):
+        m = system()
+        m.add_object(Obj("ext_pipe", "tool", server="helper", external=True))
+        notes = m.grant("agent", "notes", {"read"})
+        # Grant-only capability survives tainting, so transfer must enforce _check_flow directly.
+        ext_via = m.mint("agent", "ext_pipe", {"grant"}, badge=1)
+        m.taint("agent", {"credentials"})
+        with self.assertRaises(Denied):
+            m.transfer("agent", notes, ext_via, "helper")
+
+        m2 = system()
+        m2.add_object(Obj("pipe", "tool", server="helper"))
+        web = m2.mint("agent", "web", {"call"}, badge=2)
+        via = m2.mint("agent", "pipe", {"call", "grant"}, badge=1)
+        m2.taint("helper", {"credentials"})
+        with self.assertRaises(Denied):
+            m2.transfer("agent", web, via, "helper")
+        m2.assert_invariants()
+
+    def test_transfer_maps_buffer_and_taints_recipient_on_read(self):
+        m = system()
+        m.add_object(Obj("pipe", "tool", server="helper"))
+        via = m.mint("agent", "pipe", {"call", "grant"}, badge=1)
+        shm = m.grant("agent", "shm", {"read", "write"})
+        m.transfer("agent", shm, via, "helper")
+        self.assertIn("helper", m.objects["shm"].mapped)
+
+        secrets = m.grant("agent", "secrets", {"read"})
+        m.transfer("agent", secrets, via, "helper")
+        self.assertTrue(m.check("tainted", pd="helper", labels={"credentials"}))
+        m.assert_invariants()
+
+    def test_invariants_hold_across_all_operations(self):
+        m = system()
+        m.add_object(Obj("pipe", "tool", server="helper"))
+        m.assert_invariants()
+        buf = m.grant("agent", "shm", {"read", "write"})
+        m.assert_invariants()
+        fs = m.mint("agent", "fs", {"call", "write"}, badge=1)
+        m.assert_invariants()
+        m.copy("agent", buf, {"read"})
+        m.assert_invariants()
+        via = m.mint("agent", "pipe", {"call", "grant"}, badge=2)
+        m.transfer("agent", buf, via, "helper")
+        m.assert_invariants()
+        m.narrow(fs, {"write"})
+        m.assert_invariants()
+        m.taint("agent", {"credentials"})
+        m.assert_invariants()
+        m.declassify("agent", "redact", badge=3)
+        m.assert_invariants()
+        m.revoke(buf)
+        m.assert_invariants()
+
+
 if __name__ == "__main__":
     unittest.main()
