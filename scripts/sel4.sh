@@ -107,6 +107,11 @@ require_tut() {
     esac
 }
 
+# Reject anything left over after a command's own arguments.
+no_more_args() {
+    [ $# -eq 0 ] || die "unexpected argument: $1"
+}
+
 tut_dir() { echo "$SEL4_WORKSPACE/$1"; }
 build_dir() { echo "$SEL4_WORKSPACE/$1_build"; }
 overlay_dir() { echo "$OVERLAY_ROOT/$1"; }
@@ -162,11 +167,13 @@ ensure_init() {
 # ---------------------------------------------------------------------------
 
 cmd_shell() {
+    no_more_args "$@"
     cd "$REPO_ROOT"
     exec bash
 }
 
 cmd_fetch() {
+    no_more_args "$@"
     mkdir -p "$SEL4_WORKSPACE"
     cd "$SEL4_WORKSPACE"
     if [ ! -d .repo/manifests ]; then
@@ -205,6 +212,8 @@ cmd_init() {
 cmd_build() {
     local tut="${1:-}"
     require_tut "$tut"
+    shift
+    no_more_args "$@"
     require_fetched
     ensure_init "$tut"
     sync_overlay "$tut"
@@ -212,8 +221,12 @@ cmd_build() {
 }
 
 cmd_simulate() {
-    cmd_build "$1"
-    cd "$(build_dir "$1")"
+    local tut="${1:-}"
+    require_tut "$tut"
+    shift
+    no_more_args "$@"
+    cmd_build "$tut"
+    cd "$(build_dir "$tut")"
     ./simulate
 }
 
@@ -249,6 +262,8 @@ cmd_check() {
 cmd_test_solution() {
     local tut="${1:-}" log_file status
     require_tut "$tut"
+    shift
+    no_more_args "$@"
     require_fetched
     cd "$SEL4_WORKSPACE"
     log_file="$(mktemp)"
@@ -266,6 +281,7 @@ cmd_test_solution() {
 }
 
 cmd_clean() {
+    if [ $# -gt 1 ]; then die "unexpected argument: $2"; fi
     if [ -n "${1:-}" ]; then
         require_tut "$1"
         rm -rf "$(tut_dir "$1")" "$(build_dir "$1")"

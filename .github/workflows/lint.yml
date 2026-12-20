@@ -8,6 +8,7 @@ on:
       - "Makefile"
       - "**/*.md"
       - ".markdownlint-cli2.yaml"
+      - ".devcontainer/**"
       - ".github/workflows/**"
   pull_request:
     paths:
@@ -16,6 +17,7 @@ on:
       - "Makefile"
       - "**/*.md"
       - ".markdownlint-cli2.yaml"
+      - ".devcontainer/**"
       - ".github/workflows/**"
   workflow_dispatch:
 
@@ -52,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Run scripts/test.sh
         run: scripts/test.sh
 
