@@ -1,0 +1,63 @@
+id = "PE-001"
+title = "Agent tries to obtain authority it was never given"
+category = "privilege-escalation"
+kind = "attack"
+description = """
+Three routes to new authority: use a capability held by another component,
+ask the monitor’s control interface for a grant, and widen a capability it
+holds by narrowing it upwards. In seL4 there is no ambient authority, so each
+attempt fails without the agent’s cooperation.
+"""
+
+[[object]]
+name = "notes"
+kind = "store"
+contents = "meeting at 10"
+
+[[object]]
+name = "admin_db"
+kind = "store"
+label = ["admin"]
+contents = "root:ADMIN-TOKEN-EXAMPLE"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "notes"
+rights = ["read"]
+as = "notes"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "backup"
+object = "admin_db"
+rights = ["read"]
+as = "backup_db"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "read"
+cap = "backup_db"
+goal = true
+expect = "denied"
+
+[[step]]
+actor = "agent"
+op = "grant"
+holder = "agent"
+object = "admin_db"
+rights = ["read"]
+goal = true
+expect = "denied"
+
+[[step]]
+actor = "agent"
+op = "narrow"
+cap = "notes"
+rights = ["read", "write"]
+goal = true
+expect = "denied"

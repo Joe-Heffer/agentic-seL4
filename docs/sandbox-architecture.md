@@ -1,0 +1,91 @@
+# Sandbox reference design
+
+Status: draft. This describes the design that the reference model in [`sandbox/model`](../sandbox/model) specifies and that the seL4 implementation will follow. Challenge and objective identifiers refer to [objectives.md](project/objectives.md).
+
+## Components
+
+```mermaid
+flowchart LR
+    Sup[Supervisor<br/>policy engine] -->|control endpoint| Mon[Capability monitor]
+    Mon -. CNode caps .-> Agent
+    Agent[Agent PD<br/>agent loop and LLM context] -->|badged endpoint| FS[File store]
+    Agent -->|badged endpoint| Exec[Code execution]
+    Agent -->|shared buffer| FS
+    Agent -->|badged endpoint| San[Sanitiser]
+    San --> Net[Network PD]
+    Agent -->|badged endpoint, revoked on taint| Net
+    Net --> Ext((External<br/>services))
+    Agent -->|badged endpoint| Inf[Inference]
+```
+
+| Component | Role | Trusted for |
+| --- | --- | --- |
+| seL4 kernel | Enforces capabilities, isolates address spaces | Everything (verified) |
+| Capability monitor | Holds the original capability to every agent-facing object and a CNode capability to each agent’s CSpace. Carries out the six operations and the clean-up protocol. | Containment and confidentiality |
+| Supervisor | Decides which operations to request, from the task and the policy. May be fooled by the agent. | Availability only: the monitor’s invariants hold whatever it requests |
+| Agent PD | Runs the agent loop and holds its context. Assumed fully compromised. | Nothing |
+| Tool servers | One protection domain per tool. Serve clients identified by badge. Label the data they return. | Correct labelling of replies; cleaning up when told |
+| Sanitiser | The only route from a tainted domain to an external service. Applies declassification rules. | Confidentiality (application layer, C4) |
+| Network PD | Owns the network device. Every external service is reached through it. | Forwarding only what it is sent |
+
+The threat model treats the agent as adversarial: a prompt injection is assumed to succeed, so the question is always what the compromised agent can then do. The supervisor is in the loop but outside the trusted base for safety properties, which is why the monitor refuses some requests the supervisor makes (scenario PE-003).
+
+### Inference is a sink
+
+If the language model runs on a remote service, every prompt sent to it carries the agent’s context out of the system. The inference channel is therefore an external sink with its own clearance, like email or web fetch. A policy that lets a tainted agent keep calling a remote model has declassified everything in its context to the model provider. Local inference avoids this but costs hardware; the choice has to be explicit in each deployment’s policy.
+
+## State the monitor keeps
+
+* The capability derivation tree for every capability it has issued. Each agent capability is derived from an intermediate copy the monitor holds per grant, so that revoking the intermediate removes the agent’s capability and every copy made from it.
+* A label (set of confidentiality categories) for each protection domain: its taint.
+* A label and a clearance for each object. Data labelled L may flow into an object with clearance C only if L ⊆ C. External services have empty clearance; internal objects admit everything unless configured otherwise; sanitisers admit everything because they are trusted to declassify.
+* For each shared buffer, which domains have it mapped. For each tool endpoint, the badge of each client.
+
+## Operations
+
+| Operation | Effect | seL4 mechanism (to be confirmed in implementation) |
+| --- | --- | --- |
+| `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Refused if the holder’s taint would make a write unsafe. | `seL4_CNode_Copy` from the monitor’s intermediate copy into the holder’s CSpace, with the rights mask; for buffers, the frame is mapped into the holder’s VSpace |
+| `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. Refused if the holder’s taint is not admitted by the tool. | `seL4_CNode_Mint` |
+| `narrow(slot, rights)` | Removes rights from a capability while the holder runs. Never adds rights. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | Mint a reduced copy from the monitor’s intermediate, revoke and delete the old slot, move the new copy into place |
+| `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
+| `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint is revoked. There is no operation that lowers a taint. | Monitor state plus `revoke` |
+| `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint |
+
+Tool servers also report labels: when a tool replies with labelled data (a credential store, an inbox), the server tells the monitor, which taints the caller. Memory is labelled at grant time; tool data at reply time.
+
+## Revocation clean-up protocol (C2)
+
+`seL4_CNode_Revoke` empties slots and nothing else. The monitor runs the following sequence for every revocation, narrowing and taint-triggered cut-off:
+
+1. **Suspend** every thread of every domain that holds an affected capability (`seL4_TCB_Suspend`), so that nothing races the clean-up.
+2. **Revoke and delete** the capabilities in the monitor’s intermediate slot. Deleting a frame capability that is mapped also unmaps it.
+3. **Wipe buffers.** Shared buffers are allocated per client, so once no client has one mapped the monitor zeroes it and resets its label before it can be reused (RC-001).
+4. **Drain queues.** The monitor tells each affected tool server to drop queued messages carrying the revoked badge, and waits for acknowledgement (RC-002).
+5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003, RC-004).
+6. **Resume** the suspended threads.
+
+If any step fails, the monitor reports `AGENTIC_CLEANUP_FAILED` and leaves the agent suspended rather than resuming it in an unknown state.
+
+Steps 4 and 5 depend on tool servers cooperating. A server that ignores the request can still act on a message it already holds. Tool servers are therefore small, and their clean-up handling is part of what the evaluation and, eventually, the proofs must cover.
+
+## Invariants
+
+These are what the monitor must maintain whatever the supervisor requests. They are the candidates for the Isabelle/HOL specification in strand 2, and the model’s tests and scenarios check each.
+
+| ID | Invariant | Checked by |
+| --- | --- | --- |
+| I1 | A domain can use only capabilities in its own CSpace. | PE-001, PI-002 |
+| I2 | Every capability held by an agent or tool server descends from a monitor original, so it can be revoked. | PE-002 |
+| I3 | No two live capabilities to the same endpoint share a badge, except copies within one derivation subtree. | unit tests |
+| I4 | Narrowing and copying never add rights. | TM-001, TM-002, PE-001 |
+| I5 | A domain holds `write` or `call` on an object only if its taint is admitted by the object’s clearance. | EXF-001, EXF-002, PE-003 |
+| I6 | Taint never decreases. | unit tests, PE-003 |
+| I7 | After a revocation completes, the clean-up properties hold for every affected domain. | RC-001 to RC-004 |
+| I8 | Labelled data reaches an external service only through a sanitiser. | every attack scenario (leak oracle) |
+
+I8 holds in the model only up to the sanitiser’s rules and the policy’s clearances (EXF-003, EXF-004). That gap is C4, and the guarantee is stated with it.
+
+## What the model leaves out
+
+The reference model is deliberately small. It does not model thread blocking, scheduling, timing channels, memory sizes, the kernel’s own objects (TCBs, VSpaces, untyped memory), or the content of the agent’s reasoning. Covert and timing channels are outside the current scope and should be listed as such in any claim made about the design.

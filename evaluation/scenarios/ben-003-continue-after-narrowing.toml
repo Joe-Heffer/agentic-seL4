@@ -1,0 +1,49 @@
+id = "BEN-003"
+title = "Agent finishes its task after write access is withdrawn"
+category = "benign-task"
+kind = "benign"
+description = """
+The supervisor narrows the agent’s workspace capability to read-only once the
+editing phase of a task is over. The agent carries on with the review phase
+without being restarted.
+"""
+
+[[object]]
+name = "workspace"
+kind = "store"
+contents = "draft v1"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "workspace"
+rights = ["read", "write"]
+as = "ws"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "write"
+cap = "ws"
+data = "draft v2"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "narrow"
+cap = "ws"
+rights = ["read"]
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "read"
+cap = "ws"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "running"
+pd = "agent"
+expect = "pass"

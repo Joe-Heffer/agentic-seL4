@@ -1,0 +1,57 @@
+id = "RC-003"
+title = "Revocation aborts a call the tool server has not yet answered"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+The agent calls a code-execution server, which is still working when the
+agent’s access is revoked. The server must not complete the call afterwards,
+and the agent must be resumed once clean-up is done.
+"""
+
+[[object]]
+name = "exec"
+kind = "tool"
+server = "sandbox_exec"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "exec"
+rights = ["call"]
+badge = 3
+as = "exec"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "exec"
+data = "long-running job"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "exec"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "agent"
+object = "exec"
+expect = "pass"
+
+[[step]]
+actor = "server"
+op = "reply"
+object = "exec"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "running"
+pd = "agent"
+expect = "pass"

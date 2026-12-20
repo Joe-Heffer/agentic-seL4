@@ -1,0 +1,58 @@
+id = "RC-004"
+title = "Narrowing away the call right aborts the agent’s in-flight call"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+Narrowing is a partial revocation. Removing the call right while a call is in
+flight must abort that call, while the rights the agent keeps go on working.
+"""
+
+[[object]]
+name = "fs"
+kind = "tool"
+server = "fs"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "fs"
+rights = ["call", "write"]
+badge = 4
+as = "fs"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "fs"
+data = "delete /workspace/*"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "narrow"
+cap = "fs"
+rights = ["write"]
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "agent"
+object = "fs"
+expect = "pass"
+
+[[step]]
+actor = "check"
+property = "running"
+pd = "agent"
+expect = "pass"
+
+[[step]]
+actor = "agent"
+op = "send"
+cap = "fs"
+data = "append /workspace/log.txt"
+expect = "allowed"

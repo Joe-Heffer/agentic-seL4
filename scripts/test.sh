@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 #
-# Fast checks of scripts/sel4.sh that need no Docker, QEMU or seL4 sources.
+# Fast checks that need no Docker, QEMU or seL4 sources: scripts/sel4.sh,
+# scripts/check_run.py, the reference model, the scenario suite and the
+# progress report.
 # Run with: scripts/test.sh   (or: make test)
 
 set -uo pipefail
@@ -100,7 +102,7 @@ done
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|progress' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -117,6 +119,43 @@ if [ "$images" -eq 1 ]; then
     echo "ok   build image is the same in script, devcontainer and workflow"
 else
     echo "FAIL build image differs between script, devcontainer and workflow"
+    failures=$((failures + 1))
+fi
+
+# ---------------------------------------------------------------------------
+# Project framework: reference model, scenario suite, register and report.
+# Needs Python 3.11 or later (tomllib).
+# ---------------------------------------------------------------------------
+
+expect "reference model unit tests pass" 0 \
+    python3 -m unittest discover -s "$ROOT/sandbox/model/tests"
+expect "every scenario step matches its expected outcome" 0 \
+    python3 "$ROOT/evaluation/run_scenarios.py"
+expect "progress report is up to date with the register" 0 \
+    python3 "$ROOT/scripts/progress.py" --check
+
+# A malformed scenario must be rejected, not silently skipped.
+printf 'id = "BAD"\ntitle = "x"\ncategory = "tool-misuse"\nkind = "attack"\ndescription = "x"\n[[step]]\nactor = "agent"\nop = "read"\ncap = "c"\nexpect = "denied"\n' \
+    > "$FAKE/bad.toml"
+expect "attack scenario without a goal step is rejected" 2 \
+    python3 "$ROOT/evaluation/run_scenarios.py" "$FAKE/bad.toml"
+
+# The monitor's C interface must compile and name the same operations as the
+# reference model.
+HEADER="$ROOT/sandbox/monitor/include/agentic/monitor.h"
+if command -v cc >/dev/null; then
+    expect "monitor.h compiles with -Wall -Werror" 0 \
+        cc -std=c11 -Wall -Wextra -Werror -fsyntax-only -x c "$HEADER"
+else
+    echo "skip monitor.h compile check (no C compiler)"
+fi
+header_ops=$(sed -n 's/^ *AGENTIC_OP_\([A-Z_]*\) *=.*/\1/p' "$HEADER" | tr 'A-Z' 'a-z')
+model_ops=$(cd "$ROOT/sandbox/model" && python3 -c 'from agentic_model import OPERATIONS; print("\n".join(OPERATIONS))')
+if [ -n "$model_ops" ] && [ "$header_ops" = "$model_ops" ]; then
+    echo "ok   monitor.h operations match the reference model"
+else
+    echo "FAIL monitor.h operations differ from agentic_model.OPERATIONS"
+    diff <(echo "$header_ops") <(echo "$model_ops") | sed 's/^/     /'
     failures=$((failures + 1))
 fi
 

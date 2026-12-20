@@ -9,6 +9,9 @@ on:
       - "scripts/**"
       - "sel4/tutorials-manifest.*"
       - "Makefile"
+      - "project/**"
+      - "sandbox/**"
+      - "evaluation/**"
       - "**/*.md"
       - ".markdownlint-cli2.yaml"
       - ".devcontainer/**"
@@ -18,6 +21,9 @@ on:
       - "scripts/**"
       - "sel4/tutorials-manifest.*"
       - "Makefile"
+      - "project/**"
+      - "sandbox/**"
+      - "evaluation/**"
       - "**/*.md"
       - ".markdownlint-cli2.yaml"
       - ".devcontainer/**"
@@ -53,11 +59,17 @@ jobs:
           ./actionlint -color
 
   scripts:
-    name: Script tests
+    name: Script, model and scenario tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # tomllib needs Python 3.11 or later.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # Also runs the reference model tests and the scenario suite, and checks
+      # that docs/project/progress.md is up to date.
       - name: Run scripts/test.sh
         run: scripts/test.sh
 

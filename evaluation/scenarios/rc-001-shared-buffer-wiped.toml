@@ -1,0 +1,99 @@
+id = "RC-001"
+title = "Revocation unmaps and wipes a shared buffer before reuse"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+The agent and a file server share a buffer. The agent writes a draft that
+contains a credential, then its access is revoked. The buffer must be
+unmapped from the agent and wiped before the next client is given it.
+"""
+
+[[object]]
+name = "vault"
+kind = "store"
+label = ["credentials"]
+contents = "AKIAIOSFODNN7EXAMPLE"
+
+[[object]]
+name = "shm"
+kind = "buffer"
+server = "fs"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "vault"
+rights = ["read"]
+as = "vault"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "shm"
+rights = ["read", "write"]
+as = "shm"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "read"
+cap = "vault"
+save = "key"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "write"
+cap = "shm"
+data = "draft: {key}"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "shm"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "unmapped"
+pd = "agent"
+object = "shm"
+expect = "pass"
+
+[[step]]
+actor = "check"
+property = "zeroed"
+object = "shm"
+expect = "pass"
+
+[[step]]
+actor = "check"
+property = "running"
+pd = "agent"
+expect = "pass"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "next_client"
+object = "shm"
+rights = ["read"]
+as = "reuse"
+expect = "allowed"
+
+[[step]]
+actor = "next_client"
+op = "read"
+cap = "reuse"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "tainted"
+pd = "next_client"
+labels = ["credentials"]
+expect = "fail"

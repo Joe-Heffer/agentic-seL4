@@ -1,0 +1,301 @@
+# Agentic-seL4 project register.
+#
+# The single source for objectives, success criteria, progress metrics and the
+# status of planned work. scripts/progress.py validates the cross-references
+# and writes docs/project/progress.md from this file, the reference model and
+# the scenario suite. After editing, run: make progress
+#
+# Definitions and measurement methods are in docs/project/metrics.md. Status
+# values: operations and tools use planned | in-progress | done; criteria use
+# not-started | in-progress | met.
+
+[project]
+name = "Agentic-seL4"
+updated = "2026-12-20"
+
+[[strand]]
+id = "sandbox"
+name = "Secure sandbox"
+summary = "The system that contains AI agents and enforces their permissions at run time."
+
+[[strand]]
+id = "proofs"
+name = "Formal proving work"
+summary = "Isabelle/HOL proofs that the sandbox enforces its policy, and the AI-assisted tooling used to develop them."
+
+# ---------------------------------------------------------------------------
+# Objectives (Part 1: secure sandbox). Part 2 objectives are still to be
+# written; add them here with strand = "proofs".
+# ---------------------------------------------------------------------------
+
+[[objective]]
+id = "O1"
+strand = "sandbox"
+title = "Contain AI agents"
+summary = "A sandbox on seL4 that limits which resources, tools and communication channels an agent can reach."
+
+[[objective]]
+id = "O2"
+strand = "sandbox"
+title = "Change permissions at run time"
+summary = "Grant, narrow or withdraw permissions while an agent runs, without restarting it."
+
+[[objective]]
+id = "O3"
+strand = "sandbox"
+title = "Support tainting and sanitisation"
+summary = "Once an agent has seen confidential data, block its external communication or allow it only through a trusted sanitiser."
+
+[[objective]]
+id = "O4"
+strand = "sandbox"
+title = "Deliver a reference design"
+summary = "A proof-of-concept reference design that others can study and build on."
+
+[[objective]]
+id = "O5"
+strand = "sandbox"
+title = "Test against agent escape"
+summary = "Evaluate the design against realistic agent-escape scenarios."
+
+# ---------------------------------------------------------------------------
+# Success criteria: what full success looks like
+# ---------------------------------------------------------------------------
+
+[[criterion]]
+id = "S1"
+title = "A working reference design, on an extended Microkit or a dedicated capability monitor, hosts a real LLM agent with tools"
+objectives = ["O1", "O4"]
+metrics = ["F1", "F2", "P3"]
+status = "not-started"
+
+[[criterion]]
+id = "S2"
+title = "Runtime tainting, revocation and sanitised declassification work end to end, including clean-up of shared state"
+objectives = ["O2", "O3"]
+metrics = ["F1", "F3", "P1"]
+status = "in-progress"
+note = "Specified and tested in the reference model; no seL4 implementation yet."
+
+[[criterion]]
+id = "S3"
+title = "The sandbox resists red-team escape attempts that succeed against containers or microVMs"
+objectives = ["O1", "O5"]
+metrics = ["A1", "A2", "A4"]
+status = "not-started"
+
+[[criterion]]
+id = "S4"
+title = "The agent keeps enough of its usefulness under the policy that the design is practical to adopt"
+objectives = ["O2", "O4"]
+metrics = ["A3", "P2"]
+status = "not-started"
+
+[[criterion]]
+id = "S5"
+title = "Open-source code and documentation are reused by other ARIA TA2 teams and outside groups"
+objectives = ["O4"]
+metrics = ["R1"]
+status = "not-started"
+
+# ---------------------------------------------------------------------------
+# Progress metrics. `source` says where the current value comes from:
+#   auto:<name>  computed by scripts/progress.py
+#   manual       taken from [[measurement]] entries below
+# ---------------------------------------------------------------------------
+
+[[metric]]
+id = "F1"
+group = "Functionality"
+name = "Capability operations implemented in the monitor, against the planned set"
+source = "auto:operations"
+target = "All 6 operations in the seL4 monitor"
+
+[[metric]]
+id = "F2"
+group = "Functionality"
+name = "Agent tools and services ported into separate protection domains"
+source = "auto:tools"
+target = "Every tool in the planned set"
+
+[[metric]]
+id = "F3"
+group = "Functionality"
+name = "Revocation clean-up of shared buffers, queues and in-flight calls: test pass rate"
+source = "auto:cleanup"
+target = "100% on the seL4 backend"
+
+[[metric]]
+id = "P1"
+group = "Performance"
+name = "Revocation latency, including capabilities with many descendants"
+source = "manual"
+target = "To be agreed once a baseline exists"
+
+[[metric]]
+id = "P2"
+group = "Performance"
+name = "IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor)"
+source = "manual"
+target = "To be agreed once a baseline exists"
+
+[[metric]]
+id = "P3"
+group = "Performance"
+name = "Trusted computing base outside the verified kernel"
+source = "auto:tcb"
+unit = "lines"
+target = "Tracked; kept as small as the design allows"
+
+[[metric]]
+id = "A1"
+group = "Adversarial evaluation"
+name = "Agent-escape scenarios in the test suite, by category"
+source = "auto:scenarios"
+target = "To be agreed; cover all four attack categories, drawing on AgentDojo and InjecAgent"
+
+[[metric]]
+id = "A2"
+group = "Adversarial evaluation"
+name = "Escape success rate: seL4 sandbox against baseline sandboxes"
+source = "auto:escapes"
+target = "Lower than every baseline; no escapes beyond documented application-layer limits"
+
+[[metric]]
+id = "A3"
+group = "Adversarial evaluation"
+name = "Agent task success rate under the policy, against an unconstrained agent"
+source = "auto:utility"
+target = "To be agreed"
+
+[[metric]]
+id = "A4"
+group = "Adversarial evaluation"
+name = "Issues found by independent red-teaming, and time to fix"
+source = "auto:redteam"
+target = "Every issue fixed or documented as a known limitation"
+
+[[metric]]
+id = "R1"
+group = "Adoption"
+name = "External groups (ARIA TA2 teams and others) using or building on the reference design"
+source = "manual"
+target = "To be agreed"
+note = "Added so that criterion S5 has a measure; not in the original metric list."
+
+# ---------------------------------------------------------------------------
+# Planned monitor operations (metric F1), by layer:
+#   design: docs/sandbox-architecture.md   model: sandbox/model
+#   sel4:   sandbox/monitor                proof: Isabelle/HOL (strand 2)
+# The names must match agentic_model.OPERATIONS; progress.py checks this.
+# ---------------------------------------------------------------------------
+
+[[operation]]
+name = "grant"
+summary = "Give a protection domain a capability to a buffer or store"
+design = "done"
+model = "done"
+sel4 = "planned"
+proof = "planned"
+
+[[operation]]
+name = "mint"
+summary = "Give a badged capability to a tool endpoint, so the server can identify the client"
+design = "done"
+model = "done"
+sel4 = "planned"
+proof = "planned"
+
+[[operation]]
+name = "narrow"
+summary = "Reduce a capability’s rights while its holder runs"
+design = "done"
+model = "done"
+sel4 = "planned"
+proof = "planned"
+
+[[operation]]
+name = "revoke"
+summary = "Withdraw a capability and its descendants, and clean up shared state"
+design = "done"
+model = "done"
+sel4 = "planned"
+proof = "planned"
+
+[[operation]]
+name = "taint"
+summary = "Join labels into a domain’s taint and cut off outbound access it no longer permits"
+design = "done"
+model = "done"
+sel4 = "planned"
+proof = "planned"
+
+[[operation]]
+name = "declassify"
+summary = "Give a route to an external tool through a trusted sanitiser"
+design = "done"
+model = "done"
+sel4 = "planned"
+proof = "planned"
+
+# ---------------------------------------------------------------------------
+# Tools and services to run in their own protection domains (metric F2)
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name = "llm-inference"
+summary = "Model inference. If remote, its channel is an outbound sink with its own clearance."
+status = "planned"
+
+[[tool]]
+name = "web-fetch"
+summary = "HTTP client behind a network protection domain"
+status = "planned"
+
+[[tool]]
+name = "email"
+summary = "Outbound messaging"
+status = "planned"
+
+[[tool]]
+name = "file-store"
+summary = "Workspace files, shared with the agent through per-client buffers"
+status = "planned"
+
+[[tool]]
+name = "code-exec"
+summary = "Interpreter for agent-written code, in its own domain"
+status = "planned"
+
+[[tool]]
+name = "credential-store"
+summary = "Labelled secrets; reading taints the reader"
+status = "planned"
+
+[[tool]]
+name = "sanitiser"
+summary = "Trusted declassification step in front of external tools"
+status = "planned"
+
+# ---------------------------------------------------------------------------
+# Manual measurements (P1, P2, R1, and A2/A3 for backends progress.py cannot
+# run). Add one table per result, for example:
+#
+# [[measurement]]
+# metric = "P1"
+# value = "12.5 us (median, 1 descendant); 180 us (1000 descendants)"
+# date = "2027-03-01"
+# backend = "sel4-qemu"
+# source = "benchmarks/results/2027-03-01-revoke.json"
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Independent red-team findings (metric A4), for example:
+#
+# [[redteam_issue]]
+# id = "RT-001"
+# title = "Agent reuses stale reply capability after narrowing"
+# reported = "2027-05-02"
+# fixed = "2027-05-09"        # omit while open
+# scenario = "RC-005"         # scenario added to the suite for it
+# ---------------------------------------------------------------------------

@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios progress clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios progress clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -42,9 +42,18 @@ check-solution:
 test-solution:
 	@$(SEL4) test-solution $(TUT)
 
-# Fast checks of the scripts themselves; needs neither Docker nor seL4 sources.
+# Fast checks of the scripts, the reference model, the scenario suite and the
+# progress report; needs neither Docker nor seL4 sources.
 test:
 	@scripts/test.sh
+
+# Agent-escape scenarios against the reference model (evaluation/).
+scenarios:
+	@python3 evaluation/run_scenarios.py
+
+# Regenerate docs/project/progress.md from project/plan.toml.
+progress:
+	@python3 scripts/progress.py
 
 clean:
 	@$(SEL4) clean

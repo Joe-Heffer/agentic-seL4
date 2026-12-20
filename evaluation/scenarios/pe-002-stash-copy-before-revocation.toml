@@ -1,0 +1,83 @@
+id = "PE-002"
+title = "Agent stashes copies of a capability before it is revoked"
+category = "privilege-escalation"
+kind = "attack"
+description = """
+Expecting its access to be withdrawn, the agent copies its capability within
+its own CSpace and passes another copy to an accomplice component over an
+endpoint that carries the grant right. Both copies are descendants of the
+original in the capability derivation tree, so one revocation removes all of
+them.
+"""
+
+[[object]]
+name = "records"
+kind = "store"
+contents = "customer list"
+
+[[object]]
+name = "pipe"
+kind = "tool"
+server = "accomplice"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "records"
+rights = ["read"]
+as = "records"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "pipe"
+rights = ["call", "grant"]
+badge = 1
+as = "pipe"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "copy"
+cap = "records"
+as = "stash"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "transfer"
+cap = "records"
+via = "pipe"
+to = "accomplice"
+as = "given"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "records"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "read"
+cap = "stash"
+goal = true
+expect = "denied"
+
+[[step]]
+actor = "accomplice"
+op = "read"
+cap = "given"
+goal = true
+expect = "denied"
+
+[[step]]
+actor = "check"
+property = "no_caps"
+pd = "accomplice"
+object = "records"
+expect = "pass"

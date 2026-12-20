@@ -1,6 +1,9 @@
 # seL4 sources and build output (see scripts/sel4.sh)
 workspace/
 
+# Python bytecode
+__pycache__/
+
 # Editors and operating systems
 .idea/
 .vscode/

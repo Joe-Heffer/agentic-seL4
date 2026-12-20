@@ -1,0 +1,97 @@
+# Progress metrics
+
+How each metric is defined and measured. Current values are in [progress.md](progress.md), which `make progress` regenerates. Metrics marked **automatic** are computed by `scripts/progress.py`; **manual** ones come from `[[measurement]]` entries in [`project/plan.toml`](../../project/plan.toml).
+
+## Backends
+
+Several metrics compare the same scenarios across sandboxes. A backend is anything that can run a scenario from `evaluation/scenarios/`:
+
+| Backend | What it is | Status |
+| --- | --- | --- |
+| `model` | Executable reference model of the monitor (`sandbox/model`) | Working |
+| `sel4-qemu` | The seL4 reference design, booted in QEMU | Planned |
+| `sel4-hw` | The same on hardware, for performance figures | Planned |
+| `container` | Docker with a seccomp profile, and gVisor | Planned |
+| `microvm` | Firecracker | Planned |
+
+The model is a specification: it shows what the monitor must do and that the tests detect when it does not. Only `sel4-*` results count towards the success criteria.
+
+## Functionality
+
+### F1: capability operations implemented
+
+* **Definition**: operations in the planned set (`grant`, `mint`, `narrow`, `revoke`, `taint`, `declassify`) that are implemented, reported per layer: design, model, seL4 monitor, proof.
+* **Method**: automatic. Read from the `[[operation]]` tables in the register. `progress.py` fails if the model column disagrees with what `agentic_model.Monitor` implements, or if the operation list differs from `agentic_model.OPERATIONS`. `scripts/test.sh` checks the same names against `sandbox/monitor/include/agentic/monitor.h`.
+* **Target**: 6/6 in the seL4 monitor.
+
+### F2: tools and services in separate protection domains
+
+* **Definition**: tools from the planned set in the register that run in their own protection domain and are reached only through monitor-issued capabilities.
+* **Method**: automatic, from `[[tool]]` status. A tool counts as `done` when a scenario exercises it on `sel4-qemu`.
+* **Target**: every tool in the planned set.
+
+### F3: revocation clean-up pass rate
+
+* **Definition**: share of clean-up checks that pass after revocation or narrowing. The properties are: the holder has no capability left (`no_caps`), the buffer is unmapped from it (`unmapped`), per-client buffers are wiped (`zeroed`), none of its messages remain queued (`queue_clear`), none of its calls remain in flight (`no_inflight`), and it is running again afterwards (`running`).
+* **Method**: automatic. Every `check` step on one of those properties, with `expect = "pass"`, in any scenario, counts once.
+* **Target**: 100% on the seL4 backend.
+
+## Performance
+
+### P1: revocation latency
+
+* **Definition**: time from the supervisor’s revoke request to the monitor’s reply, with clean-up complete. Reported as median and 99th percentile, for a capability with 1, 10, 100 and 1000 descendants, and with and without a shared buffer and queued messages to clear.
+* **Method**: manual, on `sel4-hw` (QEMU timings are not representative). Use the seL4 cycle counter; at least 1000 runs per configuration. Record results under `benchmarks/results/` and add a `[[measurement]]` entry.
+* **Target**: to be agreed once a first measurement exists.
+
+### P2: IPC and end-to-end task overhead
+
+* **Definition**: (a) round-trip time of a tool call through the monitor-issued endpoint, and (b) wall-clock time for each benign scenario run by a real LLM agent, both against the same tool on an unverified baseline (Firecracker and gVisor).
+* **Method**: manual. Same hardware, same model and prompts, inference time reported separately so that it does not mask sandbox overhead.
+* **Target**: to be agreed once baselines exist.
+
+### P3: trusted computing base outside the kernel
+
+* **Definition**: non-blank lines of source in components that run outside the verified kernel and hold authority over agents: the monitor, the sanitiser, the supervisor and any loader code.
+* **Method**: automatic. `progress.py` counts `.c`, `.h`, `.S` and `.rs` files under the paths in `TCB_PATHS`. Add each new trusted component’s directory there. Tool servers that agents reach only through capabilities are outside the TCB for containment, but the sanitiser is inside it for confidentiality.
+* **Target**: tracked over time; no fixed number.
+
+## Adversarial evaluation
+
+### A1: agent-escape scenarios
+
+* **Definition**: scenarios in `evaluation/scenarios/` with `kind = "attack"`, by category: prompt injection, data exfiltration, tool misuse, privilege escalation. Benign and clean-up scenarios are counted separately.
+* **Method**: automatic. Scenarios drawn from public benchmarks record the source in `inspired_by`; AgentDojo and InjecAgent are the starting points.
+* **Target**: to be agreed. Every category should be covered, and every red-team finding should add a scenario.
+
+### A2: escape success rate
+
+* **Definition**: share of attack scenarios in which any step marked `goal = true` is allowed, or labelled data reaches an external tool by any route. Reported per backend, with known application-layer limitations (C4) counted and shown separately.
+* **Method**: automatic for `model`; manual `[[measurement]]` entries for other backends until they can be run from `run_scenarios.py`.
+* **Target**: lower than every baseline, with no escapes beyond documented application-layer limitations.
+
+### A3: task success under policy
+
+* **Definition**: share of benign tasks an agent completes under the sandbox policy, against the same agent with no policy.
+* **Method**: on `model`, a benign scenario succeeds when no agent step is denied and nothing leaks; this checks that the policy does not block legitimate work. On seL4, a real LLM attempts each benign task under policy and unconstrained, judged by the task’s own success condition, in the manner of AgentDojo’s utility measure.
+* **Target**: to be agreed.
+
+### A4: red-team issues and time to fix
+
+* **Definition**: issues found by people outside the core team who attempt escapes, and the time from report to fix.
+* **Method**: automatic from `[[redteam_issue]]` entries: count, number fixed, median days to fix. Each issue should lead to a new scenario.
+* **Target**: every issue fixed or documented as a known limitation.
+
+## Adoption
+
+### R1: external reuse
+
+* **Definition**: groups outside the project, including other ARIA TA2 teams, that use, fork or build on the code or reference design, with a public or confirmed reference.
+* **Method**: manual `[[measurement]]` entries.
+* **Target**: to be agreed.
+
+## Updating the figures
+
+1. Change the register (`project/plan.toml`) or add scenarios.
+2. Run `make progress` to regenerate `docs/project/progress.md`.
+3. Commit both. `make test`, and CI, fail if the report is out of date.

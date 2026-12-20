@@ -2,9 +2,26 @@
 
 A sandbox for exploring safeguarded AI agents in environments based on the seL4 microkernel.
 
-The first strand of work is the official [seL4 tutorials](https://github.com/seL4/sel4-tutorials), starting with **capabilities** and **IPC**, built and booted in QEMU.
+Agentic-seL4 extends seL4 so that AI agents can be given capabilities and permissions that are both secure and formally verified. The work has two strands: the **secure sandbox** that contains agents and enforces their permissions at run time, and the **formal proving work** in Isabelle/HOL. This repository holds:
 
-## How it runs
+* the project framework: [objectives and success criteria](docs/project/objectives.md), [progress metrics](docs/project/metrics.md) and a generated [progress report](docs/project/progress.md), all driven by the register in [`project/plan.toml`](project/plan.toml);
+* the [sandbox reference design](docs/sandbox-architecture.md) and an executable [reference model](sandbox/) of the capability monitor;
+* an [agent-escape scenario suite](evaluation/) covering prompt injection, data exfiltration, tool misuse, privilege escalation and revocation clean-up;
+* tooling for the official [seL4 tutorials](https://github.com/seL4/sel4-tutorials), starting with **capabilities** and **IPC**, built and booted in QEMU.
+
+## Project framework
+
+```sh
+make test        # scripts, reference model, scenarios, and that the progress report is current
+make scenarios   # run the agent-escape scenarios against the reference model
+make progress    # regenerate docs/project/progress.md after changing the register or scenarios
+```
+
+These need Python 3.11 or later and nothing else: no Docker or seL4 sources. See [docs/project/README.md](docs/project/README.md) for how objectives, criteria, metrics and the report fit together.
+
+## seL4 tutorials
+
+### How it runs
 
 Everything runs inside the official seL4 build image, `trustworthysystems/camkes` (cross-compilers, CMake, Ninja, QEMU, `repo`, capDL tool). Sources are fetched from a pinned manifest into `workspace/`, which is not committed. The manifest is vendored from upstream under its own BSD-2-Clause header; the rest of the repository is under the licence in `LICENSE`. See [docs/running-sel4.md](docs/running-sel4.md) for the reasoning.
 
@@ -12,7 +29,7 @@ Everything runs inside the official seL4 build image, `trustworthysystems/camkes
 * **Docker locally**: `make` targets wrap `docker run`.
 * **Dev container or Codespaces**: `.devcontainer/` uses the same image.
 
-## Quick start
+### Quick start
 
 ```sh
 make fetch                      # download the pinned seL4 sources (once)
@@ -29,7 +46,7 @@ Other targets:
 * `make solution TUT=ipc` puts the official solution in `workspace/ipc/`. Your copy is not touched.
 * `make test-solution TUT=ipc` runs the upstream test of the official solution.
 * `make shell` opens a shell in the build container.
-* `make test` runs quick script checks, including that the Makefile and `sel4.sh` offer the same commands. No Docker or seL4 sources needed.
+* `make test` runs the quick checks listed under [Project framework](#project-framework), including that the Makefile and `sel4.sh` offer the same commands.
 
 `scripts/sel4.sh help` lists every command. Set `SEL4_PLAT=zynq7000` for 32-bit Arm instead of x86-64 (`pc99`).
 
@@ -40,10 +57,18 @@ Other targets:
 | `sel4/tutorials-manifest.xml` | Pinned `repo` manifest for the tutorial sources |
 | `scripts/sel4.sh` | Fetch, generate, build, simulate and check |
 | `scripts/check_run.py` | Boots a built tutorial and decides pass or fail (stricter than upstream’s `check`) |
-| `scripts/test.sh` | Fast checks of `sel4.sh` and `check_run.py` |
+| `scripts/test.sh` | Fast checks of the scripts, reference model, scenarios and progress report |
+| `scripts/progress.py` | Validates the register and writes the progress report |
+| `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |
+| `sandbox/` | Reference model of the capability monitor, and the monitor’s C interface |
+| `evaluation/` | Agent-escape scenarios and their runner |
+| `benchmarks/` | Performance measurements (P1, P2); empty so far |
+| `proofs/` | Formal proving strand; objectives to be written |
 | `tutorials/<name>/` | Your solutions, copied over the generated tutorial before each build |
-| `docs/` | Notes on running seL4 and on capabilities |
-| `.github/workflows/` | seL4 smoke test, Markdown and script linting, Dependabot auto-merge |
+| `docs/project/` | Objectives, metrics and the generated progress report |
+| `docs/decisions/` | Architecture decision records |
+| `docs/` | Sandbox design, notes on running seL4 and on capabilities |
+| `.github/workflows/` | seL4 smoke test, linting and framework tests, Dependabot auto-merge |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
 
 ## Notes
