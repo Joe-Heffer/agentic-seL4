@@ -4,8 +4,8 @@ Each directory here holds your work on one seL4 tutorial: the C sources you edit
 
 * `make init TUT=<name>` creates `tutorials/<name>/` from the tutorial’s starting state if it does not exist yet.
 * Edit the files here, not in `workspace/`, which is disposable.
-* `make check TUT=<name>` passes once the program prints the tutorial’s final completion text.
-* CI runs the same check for `capabilities` and `ipc` once their directory contains a `.c` or `.h` file. Until then it checks that the unmodified starting code builds and prints the expected starting output. Add other tutorials to the matrix in `.github/workflows/sel4-tutorials.yml`.
+* `make check TUT=<name>` passes once the program prints the tutorial’s final completion text and nothing in the output signals an error: no unhandled fault, failed assertion, `ZF_LOGF` or other `ZF_LOG` message from your code, before or for a few seconds after the completion text. Kernel debug messages such as `<<seL4(CPU 0) ...>>` are allowed, because correct solutions print some.
+* CI does not check your solutions; it only smoke-tests the toolchain and scripts.
 
 Other files, such as notes in Markdown, can sit alongside the sources and are ignored by the build.
 

@@ -8,7 +8,7 @@ The first strand of work is the official [seL4 tutorials](https://github.com/seL
 
 Everything runs inside the official seL4 build image, `trustworthysystems/camkes` (cross-compilers, CMake, Ninja, QEMU, `repo`, capDL tool). Sources are fetched from a pinned manifest into `workspace/`, which is not committed. The manifest is vendored from upstream under its own BSD-2-Clause header; the rest of the repository is under the licence in `LICENSE`. See [docs/running-sel4.md](docs/running-sel4.md) for the reasoning.
 
-* **GitHub Actions** (`sel4-tutorials.yml`) runs on pull requests, and on pushes to `main`, that touch the scripts, manifest, `tutorials/` (other than Markdown), `Makefile` or the workflow itself. It can also be started by hand. Compiler output is cached with ccache between runs. For each tutorial it builds and boots the official solution, then your solution from `tutorials/<name>/` (or the starting code if you have not started).
+* **GitHub Actions** (`sel4-smoke.yml`) runs a smoke test on pull requests, and on pushes to `main`, that touch the scripts, manifest, `Makefile` or the workflow itself. It can also be started by hand. It fetches the pinned sources, then builds the official `capabilities` solution and boots it in QEMU. Compiler output is cached with ccache between runs. It does not check your solutions in `tutorials/`; run `make check TUT=<name>` locally for that.
 * **Docker locally**: `make` targets wrap `docker run`.
 * **Dev container or Codespaces**: `.devcontainer/` uses the same image.
 
@@ -24,7 +24,8 @@ make check TUT=capabilities     # build, boot and compare against the expected o
 
 Other targets:
 
-* `make check-start TUT=ipc` checks the unmodified starting code.
+* `make check-start TUT=ipc` checks the unmodified starting code, which is meant to fail, so only its expected output is compared.
+* `make check-solution TUT=ipc` runs the strict check against the official solution.
 * `make solution TUT=ipc` puts the official solution in `workspace/ipc/`. Your copy is not touched.
 * `make test-solution TUT=ipc` runs the upstream test of the official solution.
 * `make shell` opens a shell in the build container.
@@ -38,10 +39,11 @@ Other targets:
 | --- | --- |
 | `sel4/tutorials-manifest.xml` | Pinned `repo` manifest for the tutorial sources |
 | `scripts/sel4.sh` | Fetch, generate, build, simulate and check |
-| `scripts/test.sh` | Fast checks of `sel4.sh` |
+| `scripts/check_run.py` | Boots a built tutorial and decides pass or fail (stricter than upstream’s `check`) |
+| `scripts/test.sh` | Fast checks of `sel4.sh` and `check_run.py` |
 | `tutorials/<name>/` | Your solutions, copied over the generated tutorial before each build |
 | `docs/` | Notes on running seL4 and on capabilities |
-| `.github/workflows/` | Tutorial builds, Markdown and script linting, Dependabot auto-merge |
+| `.github/workflows/` | seL4 smoke test, Markdown and script linting, Dependabot auto-merge |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
 
 ## Notes

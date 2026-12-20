@@ -38,6 +38,50 @@ expect "simulate without a tutorial name fails cleanly" 1 "$SEL4" simulate
 expect "extra build argument is rejected" 1 "$SEL4" build capabilities extra
 expect "extra clean argument is rejected" 1 "$SEL4" clean capabilities extra
 expect "invalid clean name is rejected" 1 "$SEL4" clean ../evil
+expect "conflicting check options are rejected" 1 "$SEL4" check capabilities --start --fresh
+expect "check --solution without sources fails cleanly" 1 "$SEL4" check capabilities --solution
+expect "check --fresh with no work in tutorials/ is skipped" 0 "$SEL4" check no-such-tutorial --fresh
+
+# check_run.py against fake build directories: each `simulate` prints canned
+# output (modelled on real tutorial runs) and then hangs, as QEMU does.
+CHECK="$ROOT/scripts/check_run.py"
+FAKE="$(mktemp -d)"
+trap 'rm -rf "$FAKE"' EXIT
+KMSG='\033[0m<<seL4(CPU 0) [decodeCNodeInvocation/106 T0x1 "rootserver" @401397]: CNode Copy/Mint/Move/Mutate: Source slot invalid or empty.>>\033[0m\n'
+
+# fake_build <name> <output, with printf %b escapes>
+fake_build() {
+    local dir="$FAKE/$1_build"
+    mkdir -p "$dir"
+    cat > "$dir/check" <<'EOF'
+def main():
+    finish_completion_text = """The CNode is [0-9]+ bytes in size
+Suspending current thread"""
+    start_completion_text = """Failed to set priority"""
+EOF
+    printf '%b' "$2" > "$dir/out.txt"
+    printf '%s\n' 'import sys, time' 'sys.stdout.write(open("out.txt").read())' \
+        'sys.stdout.flush()' 'time.sleep(60)' > "$dir/simulate"
+}
+
+fake_build pass "Booting\nThe CNode is 4096 bytes in size\n$KMSG${KMSG}Suspending current thread\n"
+fake_build late_log "The CNode is 4096 bytes in size\nSuspending current thread\nmain@main.c:56 Failed to suspend current thread\n"
+fake_build late_assert "The CNode is 4096 bytes in size\nSuspending current thread\nAssertion failed: error == 0 (main.c: main: 40)\n"
+fake_build cond "${KMSG}main@main.c:31 [Cond failed: error]\n\tFailed to set priority\n"
+fake_build fault "The CNode is 4096 bytes in size\nCaught cap fault in send phase at address 0\nwhile trying to handle:\nvm fault on data at address 0 with status 0x4\nin thread 0xffffff80083ab400 \"rootserver\" at address 0x401397\nWith stack:\n"
+# As the official ipc solution ends: a thread returns from its entry function.
+fake_build thread_exit "The CNode is 4096 bytes in size\nSuspending current thread\nCaught cap fault in send phase at address 0\nwhile trying to handle:\nvm fault on data at address 0 with status 0x4\nin thread 0xffffff80083ab400 \"tcb_client_1\" at address 0\nWith stack:\n0x41cee8: 0x4076cd\n"
+fake_build silent "Booting\n"
+
+run_fake() { python3 "$CHECK" "$FAKE/$1_build" --timeout 3 --settle 1 "${@:2}"; }
+expect "check passes expected output with kernel debug messages" 0 run_fake pass
+expect "check fails on a fatal log after the expected output" 1 run_fake late_log
+expect "check fails on an assertion after the expected output" 1 run_fake late_assert
+expect "check fails on ZF_LOGF_IF" 1 run_fake cond
+expect "check fails on an unhandled fault" 1 run_fake fault
+expect "check allows a thread returning to address 0" 0 run_fake thread_exit
+expect "check fails when the expected output never appears" 1 run_fake silent
+expect "check --start accepts the failing starting state" 0 run_fake cond --start
 
 # Errors must come from die(), not from bash itself (e.g. "unbound variable").
 for args in "simulate" "build" "check" "init" "test-solution" "clean ../evil"; do
@@ -53,9 +97,10 @@ for args in "simulate" "build" "check" "init" "test-solution" "clean ../evil"; d
 done
 
 # Every command sel4.sh accepts should have a Make target, and vice versa
-# (allowing for the solution, check-start and test targets that add options).
+# (allowing for the solution, check-start, check-solution and test targets
+# that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|test' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -67,7 +112,7 @@ fi
 # The container image must be named identically everywhere it is used.
 images=$(grep -rhoE 'trustworthysystems/[a-z0-9]+(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]+)' \
     "$ROOT/scripts/sel4.sh" "$ROOT/.devcontainer/devcontainer.json" \
-    "$ROOT/.github/workflows/sel4-tutorials.yml" | sort -u | wc -l)
+    "$ROOT/.github/workflows/sel4-smoke.yml" | sort -u | wc -l)
 if [ "$images" -eq 1 ]; then
     echo "ok   build image is the same in script, devcontainer and workflow"
 else

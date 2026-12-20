@@ -1,4 +1,4 @@
-name: seL4 tutorials
+name: seL4 smoke test
 
 # Pushes run only on main: a branch with a pull request is already covered by
 # the pull_request event, so running on both would build everything twice.
@@ -8,18 +8,14 @@ on:
     paths:
       - "scripts/**"
       - "sel4/**"
-      - "tutorials/**"
-      - "!tutorials/**/*.md"
       - "Makefile"
-      - ".github/workflows/sel4-tutorials.yml"
+      - ".github/workflows/sel4-smoke.yml"
   pull_request:
     paths:
       - "scripts/**"
       - "sel4/**"
-      - "tutorials/**"
-      - "!tutorials/**/*.md"
       - "Makefile"
-      - ".github/workflows/sel4-tutorials.yml"
+      - ".github/workflows/sel4-smoke.yml"
   workflow_dispatch:
 
 permissions:
@@ -30,29 +26,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tutorial:
-    name: ${{ matrix.tutorial }} (${{ matrix.plat }})
+  smoke:
+    name: Build and boot (pc99)
     runs-on: ubuntu-latest
     # Official seL4 build image: cross toolchains, CMake/Ninja, QEMU, repo,
     # Python dependencies and the capDL tool. QEMU runs without KVM.
     container: trustworthysystems/camkes:latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        tutorial: [capabilities, ipc]
-        plat: [pc99]
+    timeout-minutes: 60
     env:
       SEL4_NATIVE: "1"
-      SEL4_PLAT: ${{ matrix.plat }}
+      SEL4_PLAT: pc99
       # seL4's CMake files do not enable ccache themselves; CMake picks these
-      # up when each build directory is configured. Most of each build is the
+      # up when the build directory is configured. Most of the build is the
       # kernel and libraries, which do not change between runs.
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_MAXSIZE: 500M
-      # test.py builds in a randomly named directory, so hash paths relative to
-      # the checkout and leave the working directory out of the hash.
+      # Hash paths relative to the checkout and leave the working directory
+      # out of the hash, so a cache from another build directory still hits.
       CCACHE_NOHASHDIR: "1"
     steps:
       - uses: actions/checkout@v7
@@ -65,15 +56,13 @@ jobs:
           echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
       # Caches are immutable, so save under a new key each run and restore the
-      # most recent one for this tutorial, falling back to any on the platform.
+      # most recent one.
       - name: Cache compiler output
         uses: actions/cache@v6
         with:
           path: workspace/.ccache
-          key: ccache-${{ matrix.plat }}-${{ matrix.tutorial }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-${{ matrix.plat }}-${{ matrix.tutorial }}-
-            ccache-${{ matrix.plat }}-
+          key: ccache-pc99-${{ github.run_id }}
+          restore-keys: ccache-pc99-
 
       - name: Cache seL4 source objects
         uses: actions/cache@v6
@@ -84,11 +73,10 @@ jobs:
       - name: Fetch pinned seL4 sources
         run: scripts/sel4.sh fetch
 
-      - name: Official solution builds and runs in QEMU
-        run: scripts/sel4.sh test-solution ${{ matrix.tutorial }}
-
-      - name: My solution in tutorials/${{ matrix.tutorial }}
-        run: scripts/sel4.sh check ${{ matrix.tutorial }} --fresh
+      # Generates one tutorial, builds it, boots it in QEMU and matches the
+      # expected output. Confirms the toolchain, sources and scripts work.
+      - name: Official capabilities solution builds and boots
+        run: scripts/sel4.sh check capabilities --solution
 
       - name: ccache statistics
         if: always()
