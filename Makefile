@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start test-solution clean
+.PHONY: help shell fetch init solution build simulate check check-start test-solution test clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start test-solution clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start test-solution test clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -38,6 +38,10 @@ check-start:
 
 test-solution:
 	@$(SEL4) test-solution $(TUT)
+
+# Fast checks of the scripts themselves; needs neither Docker nor seL4 sources.
+test:
+	@scripts/test.sh
 
 clean:
 	@$(SEL4) clean

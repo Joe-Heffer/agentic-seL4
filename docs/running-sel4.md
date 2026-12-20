@@ -32,4 +32,11 @@ The seL4 project publishes Docker images with all of this from [seL4-CAmkES-L4v-
 
 ## Pinning the image
 
-The workflow and scripts use `trustworthysystems/camkes:latest`. If an image update breaks a build, pin it by digest, for example `trustworthysystems/camkes@sha256:…`, in `.github/workflows/sel4-tutorials.yml`, `.devcontainer/devcontainer.json` and the `SEL4_IMAGE` default in `scripts/sel4.sh`.
+The workflow and scripts use `trustworthysystems/camkes:latest`, so the manifest pins the sources but not the toolchain. If an image update breaks a build, pin it by digest, for example `trustworthysystems/camkes@sha256:…`, in `.github/workflows/sel4-tutorials.yml`, `.devcontainer/devcontainer.json` and the `SEL4_IMAGE` default in `scripts/sel4.sh`. `scripts/test.sh` fails if the three disagree.
+
+## Known limits
+
+* `fetch` runs `repo init` against upstream `master` to obtain the remote definitions, then switches to the vendored manifest. It needs network access to GitHub, and every project is still pinned.
+* Only `.c` and `.h` files in `tutorials/<name>/` are copied over the generated tutorial. Later tutorials that need CAmkES or capDL files will need the pattern in `list_sources` widened.
+* `zynq7000` can be selected with `SEL4_PLAT` but is not in the CI matrix, so it is untested.
+* The tutorial list lives in the workflow matrix and in `tutorials/README.md`; keep them in step.

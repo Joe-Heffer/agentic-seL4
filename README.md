@@ -6,7 +6,7 @@ The first strand of work is the official [seL4 tutorials](https://github.com/seL
 
 ## How seL4 runs in this repository
 
-Everything runs inside the official seL4 build image, `trustworthysystems/camkes`, which has the cross-compilers, CMake, Ninja, QEMU, Google’s `repo` tool and the capDL tool. The seL4 sources are fetched from a pinned manifest into `workspace/`, which is not committed.
+Everything runs inside the official seL4 build image, `trustworthysystems/camkes`, which has the cross-compilers, CMake, Ninja, QEMU, Google’s `repo` tool and the capDL tool. The seL4 sources are fetched from a pinned manifest into `workspace/`, which is not committed. The manifest is vendored from upstream under its own BSD-2-Clause header; the rest of the repository is under the licence in `LICENSE`.
 
 There are three ways to use it. See [docs/running-sel4.md](docs/running-sel4.md) for the reasoning.
 
@@ -29,6 +29,7 @@ Other useful targets:
 * `make solution TUT=ipc` puts the official solution in `workspace/ipc/` for reference. Your copy in `tutorials/ipc/` is not touched.
 * `make test-solution TUT=ipc` runs the upstream test of the official solution.
 * `make shell` opens a shell in the build container.
+* `make test` runs quick checks of the scripts. They need no Docker or seL4 sources.
 
 `scripts/sel4.sh help` lists every command. Set `SEL4_PLAT=zynq7000` to target 32-bit Arm instead of x86-64 (`pc99`).
 
@@ -38,11 +39,12 @@ Other useful targets:
 | --- | --- |
 | `sel4/tutorials-manifest.xml` | Pinned `repo` manifest for the tutorial sources |
 | `scripts/sel4.sh` | Fetch, generate, build, simulate and check |
+| `scripts/test.sh` | Fast checks of `sel4.sh` that need no Docker |
 | `tutorials/<name>/` | Your tutorial solutions, copied over the generated tutorial before each build |
 | `docs/` | Notes on running seL4 and on capabilities |
 | `workspace/` | Downloaded sources and build output (ignored by git) |
 
 ## Notes
 
-* On Linux the container runs as root, so files in `workspace/` are owned by root. Use `make clean` or `scripts/sel4.sh shell` to remove them.
+* The container runs as root, but `scripts/sel4.sh` hands `workspace/` and `tutorials/` back to your user when each command ends. If a run is killed part-way, some files may stay root-owned; `make clean` removes the generated ones.
 * The image is amd64 only. On Apple Silicon it runs under emulation and builds are slow; GitHub Actions or Codespaces may be quicker.

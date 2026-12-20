@@ -61,23 +61,35 @@ run_in_docker() {
         --hostname sel4 \
         -v "$REPO_ROOT:/host" -w /host \
         -e SEL4_NATIVE=1 -e SEL4_PLAT \
+        -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
         "$SEL4_IMAGE" bash /host/scripts/sel4.sh "$@"
 }
 
 # The image's install scripts put PATH (for `repo`) and STACK_ROOT (for the
-# capDL tool) in /root/.bashrc. Load the exports without sourcing the whole
-# file, which may expect an interactive shell.
+# capDL tool) in /root/.bashrc. Load only those two exports, without sourcing
+# the whole file, which may expect an interactive shell.
 load_image_env() {
-    local rc
+    local rc line
     for rc in /root/.bashrc /etc/bash.bashrc; do
-        if [ -r "$rc" ]; then
-            eval "$(grep -E '^export ' "$rc" || true)"
-        fi
+        [ -r "$rc" ] || continue
+        while IFS= read -r line; do
+            case "$line" in
+                'export PATH='* | 'export STACK_ROOT='*) eval "$line" ;;
+            esac
+        done < "$rc"
     done
     # repo refuses to run without a git identity.
     git config --global user.name >/dev/null 2>&1 || git config --global user.name "agentic-seL4"
     git config --global user.email >/dev/null 2>&1 || git config --global user.email "agentic-sel4@localhost"
     git config --global color.ui >/dev/null 2>&1 || git config --global color.ui false
+}
+
+# Inside Docker we run as root, so generated files would be owned by root on
+# the host. Hand them back to the invoking user when the command ends.
+restore_ownership() {
+    if [ -n "${HOST_UID:-}" ] && [ "$HOST_UID" != 0 ]; then
+        chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" "$SEL4_WORKSPACE" "$OVERLAY_ROOT" 2>/dev/null || true
+    fi
 }
 
 # ---------------------------------------------------------------------------
@@ -91,7 +103,7 @@ require_fetched() {
 require_tut() {
     [ -n "${1:-}" ] || die "missing tutorial name (e.g. capabilities, ipc)"
     case "$1" in
-        */* | .* ) die "invalid tutorial name: $1" ;;
+        */* | .* | *[!A-Za-z0-9_-]*) die "invalid tutorial name: $1" ;;
     esac
 }
 
@@ -202,7 +214,7 @@ cmd_build() {
 cmd_simulate() {
     cmd_build "$1"
     cd "$(build_dir "$1")"
-    exec ./simulate
+    ./simulate
 }
 
 cmd_check() {
@@ -259,10 +271,14 @@ cmd_clean() {
         rm -rf "$(tut_dir "$1")" "$(build_dir "$1")"
     else
         # Keep the downloaded sources, remove everything generated.
-        find "$SEL4_WORKSPACE" -mindepth 1 -maxdepth 1 \
-            -name '*_build' -exec rm -rf {} +
+        [ -d "$SEL4_WORKSPACE" ] || return 0
+        local d
         for d in "$SEL4_WORKSPACE"/*/; do
-            [ -f "$d/.tute_config" ] && rm -rf "$d"
+            [ -d "$d" ] || continue
+            case "$d" in
+                *_build/) rm -rf "${d:?}" ;;
+                *) [ -f "${d}.tute_config" ] && rm -rf "${d:?}" ;;
+            esac
         done
     fi
     return 0
@@ -280,6 +296,7 @@ main() {
         run_in_docker "$@"
     fi
     load_image_env
+    trap restore_ownership EXIT
     shift
     "cmd_${cmd//-/_}" "$@"
 }
