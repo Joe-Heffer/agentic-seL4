@@ -2,7 +2,19 @@ name: seL4 tutorials
 
 on:
   push:
+    paths:
+      - "scripts/**"
+      - "sel4/**"
+      - "tutorials/**"
+      - "Makefile"
+      - ".github/workflows/sel4-tutorials.yml"
   pull_request:
+    paths:
+      - "scripts/**"
+      - "sel4/**"
+      - "tutorials/**"
+      - "Makefile"
+      - ".github/workflows/sel4-tutorials.yml"
   workflow_dispatch:
 
 permissions:

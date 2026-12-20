@@ -2,7 +2,21 @@ name: Lint
 
 on:
   push:
+    paths:
+      - "scripts/**"
+      - "sel4/tutorials-manifest.xml"
+      - "Makefile"
+      - "**/*.md"
+      - ".markdownlint-cli2.yaml"
+      - ".github/workflows/**"
   pull_request:
+    paths:
+      - "scripts/**"
+      - "sel4/tutorials-manifest.xml"
+      - "Makefile"
+      - "**/*.md"
+      - ".markdownlint-cli2.yaml"
+      - ".github/workflows/**"
   workflow_dispatch:
 
 permissions:
