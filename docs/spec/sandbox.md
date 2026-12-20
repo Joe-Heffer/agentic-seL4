@@ -1,6 +1,14 @@
-# Sandbox reference design
+# Sandbox specification
 
-Status: draft. This describes the design that the reference model in [`sandbox/model`](../sandbox/model) specifies and that the seL4 implementation will follow. Challenge and objective identifiers refer to [objectives.md](project/objectives.md).
+The design of the secure sandbox as it currently stands. The reference model in [`sandbox/model`](../../sandbox/model) implements this specification, and the seL4 implementation will follow it. Challenge and objective identifiers refer to [objectives.md](../project/objectives.md). See [README.md](README.md) for how specifications are changed.
+
+## Platform (C1)
+
+Microkit and CAmkES fix the capability distribution at build time and do not let one protection domain create, narrow or revoke capabilities in another while the system runs. The sandbox therefore uses a **dedicated capability monitor built on the seL4 API**: a component started with authority over the agent and tool domains (from a capDL specification or a custom root task) that carries out the operations below with `seL4_CNode_*` calls.
+
+This needs no changes to existing tools, maps one to one onto the reference model, and gives the monitor full control of the derivation tree, including the per-grant intermediate copies that revocation relies on. The cost is more custom code in the trusted base (metric P3) and a design that is less familiar to teams using Microkit, which matters for reuse (S5).
+
+The control interface in [`monitor.h`](../../sandbox/monitor/include/agentic/monitor.h) is kept independent of the platform, so that the operations, tests and scenarios carry over if the platform changes. An **extended Microkit**, in which a designated protection domain receives CNode capabilities to others and the system description declares which objects it may hand out, is the expected route to adoption once the operations are stable. CAmkES with a privileged component is not pursued: it is heavier, and new seL4 systems increasingly use Microkit.
 
 ## Components
 
@@ -85,6 +93,13 @@ These are what the monitor must maintain whatever the supervisor requests. They 
 | I8 | Labelled data reaches an external service only through a sanitiser. | every attack scenario (leak oracle) |
 
 I8 holds in the model only up to the sanitiser’s rules and the policy’s clearances (EXF-003, EXF-004). That gap is C4, and the guarantee is stated with it.
+
+## Open questions
+
+* Does the current Microkit release, or its roadmap, support dynamic capability management that would change the platform choice above?
+* How should the seL4 mechanisms in the operations table be confirmed against the reference manual, particularly for `narrow` (reduced copy, then revoke and move) and for reply objects under the MCS kernel?
+* Which tool servers need to report labels on replies, and how is a server’s labelling checked?
+* Should a remote inference service be allowed for tainted agents under any policy, or only local inference?
 
 ## What the model leaves out
 

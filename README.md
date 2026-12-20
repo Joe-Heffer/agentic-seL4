@@ -5,7 +5,7 @@ A sandbox for exploring safeguarded AI agents in environments based on the seL4 
 Agentic-seL4 extends seL4 so that AI agents can be given capabilities and permissions that are both secure and formally verified. The work has two strands: the **secure sandbox** that contains agents and enforces their permissions at run time, and the **formal proving work** in Isabelle/HOL. This repository holds:
 
 * the project framework: [objectives and success criteria](docs/project/objectives.md), [progress metrics](docs/project/metrics.md) and a generated [progress report](docs/project/progress.md), all driven by the register in [`project/plan.toml`](project/plan.toml);
-* the [sandbox reference design](docs/sandbox-architecture.md) and an executable [reference model](sandbox/) of the capability monitor;
+* the [sandbox specification](docs/spec/sandbox.md) and an executable [reference model](sandbox/) of the capability monitor;
 * an [agent-escape scenario suite](evaluation/) covering prompt injection, data exfiltration, tool misuse, privilege escalation and revocation clean-up;
 * tooling for the official [seL4 tutorials](https://github.com/seL4/sel4-tutorials), starting with **capabilities** and **IPC**, built and booted in QEMU.
 
@@ -66,8 +66,8 @@ Other targets:
 | `proofs/` | Formal proving strand; objectives to be written |
 | `tutorials/<name>/` | Your solutions, copied over the generated tutorial before each build |
 | `docs/project/` | Objectives, metrics and the generated progress report |
-| `docs/decisions/` | Architecture decision records |
-| `docs/` | Sandbox design, notes on running seL4 and on capabilities |
+| `docs/spec/` | Specifications of the sandbox design, changed alongside the code |
+| `docs/` | Notes on running seL4 and on capabilities |
 | `.github/workflows/` | seL4 smoke test, linting and framework tests, Dependabot auto-merge |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
 

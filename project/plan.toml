@@ -185,7 +185,7 @@ note = "Added so that criterion S5 has a measure; not in the original metric lis
 
 # ---------------------------------------------------------------------------
 # Planned monitor operations (metric F1), by layer:
-#   design: docs/sandbox-architecture.md   model: sandbox/model
+#   design: docs/spec/sandbox.md           model: sandbox/model
 #   sel4:   sandbox/monitor                proof: Isabelle/HOL (strand 2)
 # The names must match agentic_model.OPERATIONS; progress.py checks this.
 # ---------------------------------------------------------------------------
