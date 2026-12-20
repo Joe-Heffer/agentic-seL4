@@ -156,6 +156,40 @@ else
     failures=$((failures + 1))
 fi
 
+# Snakemake HPC workflow files, aggregator unit tests and offline mock pipeline.
+for hpc_file in \
+    "$ROOT/hpc/workflow/Snakefile" \
+    "$ROOT/hpc/workflow/config.yaml" \
+    "$ROOT/hpc/profiles/local-mock/config.yaml" \
+    "$ROOT/hpc/profiles/stanage/config.yaml"; do
+    if [ -f "$hpc_file" ]; then
+        printf 'ok   present: %s\n' "${hpc_file#"$ROOT"/}"
+    else
+        printf 'FAIL missing: %s\n' "${hpc_file#"$ROOT"/}"
+        failures=$((failures + 1))
+    fi
+done
+expect "HPC workflow aggregator unit tests pass" 0 \
+    python3 -m unittest discover -s "$ROOT/hpc/workflow/tests"
+expect "mock heap build writes build_summary.json" 0 \
+    env BUILD_MOCK=1 OUT_DIR="$FAKE/heaps" bash "$ROOT/hpc/stanage/build_heaps.sbatch"
+expect "mock prover eval writes summary.json" 0 \
+    env PROVER_MOCK=1 OUT_DIR="$FAKE/eval/dev_suite/mock-baseline" bash "$ROOT/hpc/stanage/prover_eval_cpu.sbatch"
+expect "report aggregator succeeds on mock output" 0 \
+    python3 "$ROOT/hpc/workflow/scripts/aggregate_reports.py" \
+    --output-md "$FAKE/comparison.md" \
+    --output-json "$FAKE/comparison.json" \
+    "$FAKE/eval/dev_suite/mock-baseline/summary.json"
+if [ -s "$FAKE/heaps/build_summary.json" ] \
+    && [ -s "$FAKE/eval/dev_suite/mock-baseline/summary.json" ] \
+    && [ -s "$FAKE/comparison.md" ] \
+    && [ -s "$FAKE/comparison.json" ]; then
+    echo "ok   offline mock HPC pipeline produced non-empty outputs"
+else
+    echo "FAIL offline mock HPC pipeline missing expected outputs"
+    failures=$((failures + 1))
+fi
+
 # ---------------------------------------------------------------------------
 # Project framework: reference model, scenario suite, register and report.
 # Needs Python 3.11 or later (tomllib).

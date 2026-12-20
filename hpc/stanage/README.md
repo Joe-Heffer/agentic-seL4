@@ -20,6 +20,10 @@ All pinned versions (`Isabelle2025-2`, AFP `2025-2`, `l4v` and `seL4` commits) l
 * **`$TMPDIR` (node-local XFS temporary store)**: holds per-worker Isabelle runtime state, scratch `.thy` snippets and caches; deleted automatically by Slurm when the job ends. Node totals: ~837 GB (CPU / large / very large memory), ~2.6 TB (A100), ~0.9 TB (H100), ~1.8 TB (H100 NVL).
 * **Data classification**: Stanage filestores are not encrypted at rest. Do not store or process restricted or sensitive data, prompts, or secrets on Stanage.
 
+## Orchestrated sweeps (Snakemake)
+
+For multi-model or multi-suite experiments with automatic dependency tracking, partial resume and cross-run comparison tables, use the Snakemake workflow in [`../README.md`](../README.md) (`hpc/workflow/Snakefile` + `hpc/profiles/stanage/`). It calls the same `.sbatch` scripts below with deterministic `OUT_DIR` paths.
+
 ## Step-by-step workflow
 
 ### 1. Stage containers and sources in an interactive worker allocation

@@ -1,0 +1,8 @@
+# Local offline smoke-test profile (no Slurm, Apptainer or LLM API required).
+cores: 2
+rerun-incomplete: true
+printshellcmds: true
+config:
+  - mock=true
+  - output_dir=workspace/hpc-runs/local-mock
+  - fastdata_dir=workspace/hpc-fastdata

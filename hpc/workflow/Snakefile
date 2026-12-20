@@ -1,0 +1,283 @@
+import glob
+import os
+import shlex
+
+from snakemake.utils import min_version
+
+min_version("8.0")
+
+configfile: "hpc/workflow/config.yaml"
+
+REPO_ROOT = os.path.abspath(os.path.join(workflow.basedir, "..", ".."))
+OUT = str(config.get("output_dir", "workspace/hpc-runs/default")).rstrip("/")
+FASTDATA = str(config.get("fastdata_dir", "") or "").strip()
+GLOBAL_MOCK = bool(config.get("mock", False))
+BUILD_AFP = bool(config.get("build_afp", False))
+ISABELLE_SESSION = str(config.get("isabelle_session", "Agentic_seL4"))
+CPU_PARTITION = str(config.get("cpu_partition", "sheffield"))
+
+SUITES = dict(config.get("suites", {}))
+MODELS = dict(config.get("models", {}))
+HEAPS_CFG = dict(config.get("heaps", {}))
+
+if not SUITES:
+    raise ValueError("config['suites'] must define at least one benchmark suite")
+if not MODELS:
+    raise ValueError("config['models'] must define at least one model entry")
+
+# Stanage per-GPU CPU/RAM recommendations to avoid stranding GPU resources
+# (see hpc/stanage/README.md).
+GPU_PRESETS = {
+    "a100": {"cpus": 8, "mem_mb": 83968},
+    "h100": {"cpus": 12, "mem_mb": 83968},
+    "h100nvl": {"cpus": 12, "mem_mb": 98304},
+}
+
+THEORY_FILES = sorted(glob.glob(os.path.join(REPO_ROOT, "proofs", "theories", "*.thy"))) + [
+    os.path.join(REPO_ROOT, "proofs", "theories", "ROOT")
+]
+
+
+def _effective_backend(model_key: str) -> str:
+    if GLOBAL_MOCK:
+        return "mock"
+    entry = MODELS[model_key]
+    backend = str(entry.get("backend", "mock")).lower()
+    if backend not in ("mock", "api", "vllm"):
+        raise ValueError(
+            f"models.{model_key}.backend must be 'mock', 'api' or 'vllm', got {backend!r}"
+        )
+    return backend
+
+
+def _fastdata_env() -> dict[str, str]:
+    if not FASTDATA:
+        return {}
+    fastdata = FASTDATA.rstrip("/")
+    parent = os.path.dirname(fastdata) or fastdata
+    return {
+        "STANAGE_PARSCRATCH_USER": parent,
+        "STANAGE_FASTDATA": fastdata,
+    }
+
+
+def _env_prefix(env_vars: dict[str, str]) -> str:
+    return " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env_vars.items())
+
+
+def _heaps_env(out_dir: str) -> str:
+    env_vars = {
+        "REPO_ROOT": REPO_ROOT,
+        "OUT_DIR": out_dir,
+        "BUILD_AFP": "1" if BUILD_AFP else "0",
+        "BUILD_MOCK": "1" if GLOBAL_MOCK else "0",
+    }
+    env_vars.update(_fastdata_env())
+    return _env_prefix(env_vars)
+
+
+def _gpu_preset(model_key: str) -> dict[str, int]:
+    gpu_type = str(MODELS[model_key].get("gpu_type", "a100")).lower()
+    if gpu_type not in GPU_PRESETS:
+        raise ValueError(
+            f"models.{model_key}.gpu_type must be one of {sorted(GPU_PRESETS)}, got {gpu_type!r}"
+        )
+    return GPU_PRESETS[gpu_type]
+
+
+def _eval_threads(wildcards) -> int:
+    entry = MODELS[wildcards.model]
+    if "cpus_per_task" in entry:
+        return int(entry["cpus_per_task"])
+    if _effective_backend(wildcards.model) == "vllm":
+        return _gpu_preset(wildcards.model)["cpus"]
+    return 16
+
+
+def _eval_mem_mb(wildcards) -> int:
+    entry = MODELS[wildcards.model]
+    if "mem_mb" in entry:
+        return int(entry["mem_mb"])
+    if _effective_backend(wildcards.model) == "vllm":
+        return _gpu_preset(wildcards.model)["mem_mb"]
+    return 65536
+
+
+def _eval_runtime(wildcards) -> int:
+    entry = MODELS[wildcards.model]
+    if "runtime" in entry:
+        return int(entry["runtime"])
+    return 360 if _effective_backend(wildcards.model) == "vllm" else 240
+
+
+def _eval_slurm_partition(wildcards) -> str:
+    if _effective_backend(wildcards.model) == "vllm":
+        return "gpu"
+    return CPU_PARTITION
+
+
+def _eval_slurm_extra(wildcards) -> str:
+    if _effective_backend(wildcards.model) == "vllm":
+        gpu_type = str(MODELS[wildcards.model].get("gpu_type", "a100")).lower()
+        return f"--qos=gpu --gres=gpu:{gpu_type}:1"
+    return ""
+
+
+def _eval_command(wildcards, suite_path: str, out_dir: str) -> str:
+    backend = _effective_backend(wildcards.model)
+    entry = MODELS[wildcards.model]
+    env_vars = {
+        "REPO_ROOT": REPO_ROOT,
+        "OUT_DIR": out_dir,
+        "SUITE": suite_path,
+        "ISABELLE_SESSION": str(entry.get("isabelle_session", ISABELLE_SESSION)),
+        "NUM_WORKERS": str(entry.get("num_workers", 4)),
+    }
+    env_vars.update(_fastdata_env())
+
+    if backend == "mock":
+        env_vars["PROVER_MOCK"] = "1"
+        script = os.path.join(REPO_ROOT, "hpc", "stanage", "prover_eval_cpu.sbatch")
+    elif backend == "api":
+        env_vars["PROVER_MOCK"] = "0"
+        env_vars["LLM_MODEL"] = str(entry.get("llm_model", ""))
+        if "base_url" in entry:
+            env_vars["LLM_BASE_URL"] = str(entry["base_url"])
+        if "api_key_env" in entry:
+            env_vars["LLM_API_KEY_ENV"] = str(entry["api_key_env"])
+        if "input_cost" in entry:
+            env_vars["LLM_INPUT_COST"] = str(entry["input_cost"])
+        if "output_cost" in entry:
+            env_vars["LLM_OUTPUT_COST"] = str(entry["output_cost"])
+        script = os.path.join(REPO_ROOT, "hpc", "stanage", "prover_eval_cpu.sbatch")
+    else:
+        env_vars["LLM_MODEL"] = str(entry.get("llm_model", ""))
+        if "vllm_max_model_len" in entry:
+            env_vars["VLLM_MAX_MODEL_LEN"] = str(entry["vllm_max_model_len"])
+        if "vllm_extra_args" in entry:
+            env_vars["VLLM_EXTRA_ARGS"] = str(entry["vllm_extra_args"])
+        script = os.path.join(REPO_ROOT, "hpc", "stanage", "prover_eval_gpu.sbatch")
+
+    return f"{_env_prefix(env_vars)} bash {shlex.quote(script)}"
+
+
+def _suite_path(wildcards) -> str:
+    path = str(SUITES[wildcards.suite])
+    if os.path.isabs(path):
+        return path
+    return os.path.join(REPO_ROOT, path)
+
+
+wildcard_constraints:
+    suite="[A-Za-z0-9._-]+",
+    model="[A-Za-z0-9._-]+",
+
+
+rule all:
+    input:
+        f"{OUT}/reports/comparison.md",
+        f"{OUT}/reports/comparison.json",
+        expand(
+            f"{OUT}/eval/{{suite}}/{{model}}/report.md",
+            suite=list(SUITES.keys()),
+            model=list(MODELS.keys()),
+        ),
+
+
+rule audit_proofs:
+    localrule: True
+    input:
+        theories=THEORY_FILES,
+        auditor=os.path.join(REPO_ROOT, "proofs", "audit.py"),
+    output:
+        stamp=f"{OUT}/audit/audit.ok",
+    log:
+        f"{OUT}/logs/audit_proofs.log",
+    shell:
+        """
+        mkdir -p "$(dirname {output.stamp:q})" "$(dirname {log:q})"
+        python3 {input.auditor:q} > {log:q} 2>&1
+        date -u +"%Y-%m-%dT%H:%M:%SZ" > {output.stamp:q}
+        """
+
+
+rule build_heaps:
+    input:
+        audit=f"{OUT}/audit/audit.ok",
+        theories=THEORY_FILES,
+        script=os.path.join(REPO_ROOT, "hpc", "stanage", "build_heaps.sbatch"),
+    output:
+        summary=f"{OUT}/heaps/build_summary.json",
+        manifest=f"{OUT}/heaps/run_manifest.json",
+    log:
+        f"{OUT}/logs/build_heaps.log",
+    threads: int(HEAPS_CFG.get("cpus_per_task", 16))
+    resources:
+        mem_mb=int(HEAPS_CFG.get("mem_mb", 65536)),
+        runtime=int(HEAPS_CFG.get("runtime", 120)),
+        slurm_partition=CPU_PARTITION,
+    params:
+        env_cmd=lambda wc, output: _heaps_env(os.path.dirname(output.summary)),
+    shell:
+        """
+        mkdir -p "$(dirname {output.summary:q})" "$(dirname {log:q})"
+        {params.env_cmd} bash {input.script:q} > {log:q} 2>&1
+        """
+
+
+rule eval_prover:
+    input:
+        heaps=f"{OUT}/heaps/build_summary.json",
+        suite=_suite_path,
+    output:
+        summary=f"{OUT}/eval/{{suite}}/{{model}}/summary.json",
+        manifest=f"{OUT}/eval/{{suite}}/{{model}}/run_manifest.json",
+    log:
+        f"{OUT}/logs/eval_{{suite}}_{{model}}.log",
+    threads: _eval_threads
+    resources:
+        mem_mb=_eval_mem_mb,
+        runtime=_eval_runtime,
+        slurm_partition=_eval_slurm_partition,
+        slurm_extra=_eval_slurm_extra,
+    params:
+        cmd=lambda wc, input, output: _eval_command(
+            wc, input.suite, os.path.dirname(output.summary)
+        ),
+    shell:
+        """
+        mkdir -p "$(dirname {output.summary:q})" "$(dirname {log:q})"
+        {params.cmd} > {log:q} 2>&1
+        """
+
+
+rule report_single:
+    localrule: True
+    input:
+        summary=f"{OUT}/eval/{{suite}}/{{model}}/summary.json",
+    output:
+        report=f"{OUT}/eval/{{suite}}/{{model}}/report.md",
+    shell:
+        """
+        mkdir -p "$(dirname {output.report:q})"
+        PYTHONPATH={REPO_ROOT:q} python3 -m proofs.prover report {input.summary:q} > {output.report:q}
+        """
+
+
+rule aggregate_reports:
+    localrule: True
+    input:
+        summaries=expand(
+            f"{OUT}/eval/{{suite}}/{{model}}/summary.json",
+            suite=list(SUITES.keys()),
+            model=list(MODELS.keys()),
+        ),
+        script=os.path.join(REPO_ROOT, "hpc", "workflow", "scripts", "aggregate_reports.py"),
+    output:
+        md=f"{OUT}/reports/comparison.md",
+        json=f"{OUT}/reports/comparison.json",
+    shell:
+        """
+        mkdir -p "$(dirname {output.md:q})"
+        python3 {input.script:q} --output-md {output.md:q} --output-json {output.json:q} {input.summaries:q}
+        """

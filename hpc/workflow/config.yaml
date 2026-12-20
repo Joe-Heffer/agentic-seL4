@@ -1,0 +1,61 @@
+# Default configuration for the agentic-seL4 Snakemake HPC workflow.
+# Override any key on the command line with `--config key=value`, or via a
+# profile in `hpc/profiles/`.
+
+mock: false
+build_afp: false
+isabelle_session: "Agentic_seL4"
+
+# Run outputs (audits, heap stamp, per-run summaries, comparison reports).
+output_dir: "workspace/hpc-runs/default"
+
+# Optional Lustre fastdata root (leave empty to use env.sh's Stanage default
+# `/mnt/parscratch/users/$USER/agentic-sel4`).
+fastdata_dir: ""
+
+# Slurm CPU partition override (GPU jobs always target `gpu` with `--qos=gpu`).
+cpu_partition: "sheffield"
+
+# Frozen benchmark suites to evaluate: <suite_key>: <path to TOML>.
+suites:
+  dev_suite: "benchmarks/proving/dev_suite.toml"
+
+# Resources for `build_heaps`. For heavy l4v builds raise cpus_per_task/mem_mb/runtime.
+heaps:
+  cpus_per_task: 16
+  mem_mb: 65536
+  runtime: 120
+
+# Models to evaluate: <model_key>: { backend: mock | api | vllm, ... }.
+# Only `mock-baseline` is enabled by default so dry runs and local smoke tests
+# work without API keys, GPUs or pre-staged model weights.
+models:
+  mock-baseline:
+    backend: "mock"
+    num_workers: 4
+    cpus_per_task: 2
+    mem_mb: 4096
+    runtime: 30
+
+  # Example OpenAI-compatible API endpoint (runs on a CPU node):
+  # gpt-api:
+  #   backend: "api"
+  #   llm_model: "my-prover-model"
+  #   base_url: "https://api.example.com/v1"
+  #   api_key_env: "OPENAI_API_KEY"
+  #   input_cost: 0.0
+  #   output_cost: 0.0
+  #   num_workers: 8
+  #   cpus_per_task: 16
+  #   mem_mb: 65536
+  #   runtime: 240
+
+  # Example offline Stanage GPU model via vLLM (`gpu_type`: a100 | h100 | h100nvl):
+  # qwen-coder-7b:
+  #   backend: "vllm"
+  #   llm_model: "Qwen/Qwen2.5-Coder-7B-Instruct"
+  #   gpu_type: "a100"
+  #   num_workers: 4
+  #   vllm_max_model_len: 8192
+  #   vllm_extra_args: ""
+  #   runtime: 360

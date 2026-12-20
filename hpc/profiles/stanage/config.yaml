@@ -1,0 +1,12 @@
+# University of Sheffield Stanage HPC Slurm profile.
+# Respects the 12-GPU concurrent limit per user; GPU rules override partition
+# and QoS/GRES per model `gpu_type` (a100, h100, h100nvl).
+executor: slurm
+jobs: 12
+rerun-incomplete: true
+keep-going: true
+latency-wait: 60
+printshellcmds: true
+default-resources:
+  - mem_mb=65536
+  - runtime=120

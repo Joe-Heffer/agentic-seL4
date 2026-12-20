@@ -14,6 +14,9 @@
 # To also pre-build AFP Bounded_Deducibility_Security (requires 00_setup.sh --with-afp):
 #   BUILD_AFP=1 sbatch hpc/stanage/build_heaps.sbatch
 
+# To run an offline audit-only smoke test without Apptainer or /mnt/parscratch:
+#   BUILD_MOCK=1 OUT_DIR=workspace/heaps sbatch hpc/stanage/build_heaps.sbatch
+
 set -euo pipefail
 export SLURM_EXPORT_ENV=ALL
 
@@ -21,15 +24,31 @@ REPO_ROOT="${REPO_ROOT:-${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=hpc/stanage/env.sh
 source "${REPO_ROOT}/hpc/stanage/env.sh"
 
-stanage_ensure_fastdata
+BUILD_MOCK="${BUILD_MOCK:-0}"
+JOB_ID="${SLURM_JOB_ID:-local-$(date +%Y%m%dT%H%M%S)}"
+OUT_DIR_EXPLICIT="${OUT_DIR:+1}"
+OUT_DIR="${OUT_DIR:-${STANAGE_RESULTS_DIR}/heaps-${JOB_ID}}"
+
+if [ "$BUILD_MOCK" != "1" ] || [ -z "$OUT_DIR_EXPLICIT" ]; then
+    stanage_ensure_fastdata
+fi
 stanage_ensure_python
+
+mkdir -p "$OUT_DIR"
+
+if [ "$BUILD_MOCK" = "1" ]; then
+    printf 'step running static proof audit (mock heap build)\n'
+    python3 "${REPO_ROOT}/proofs/audit.py"
+    THREADS="${SLURM_CPUS_PER_TASK:-4}"
+    printf '{\n  "job_id": "%s",\n  "elapsed_s": 0,\n  "threads": %s,\n  "build_afp": %s,\n  "mock": true\n}\n' \
+        "$JOB_ID" "$THREADS" "${BUILD_AFP:-0}" > "${OUT_DIR}/build_summary.json"
+    STANAGE_SKIP_SIF_HASH=1 stanage_record_manifest "$REPO_ROOT" "$OUT_DIR"
+    printf 'ok   mock heap summary and run_manifest.json written to %s\n' "$OUT_DIR"
+    exit 0
+fi
 
 command -v apptainer >/dev/null 2>&1 || stanage_die "apptainer not found on PATH"
 [ -f "$ISABELLE_SIF" ] || stanage_die "Isabelle SIF not found at $ISABELLE_SIF (run hpc/stanage/00_setup.sh first)"
-
-JOB_ID="${SLURM_JOB_ID:-local-$(date +%Y%m%dT%H%M%S)}"
-OUT_DIR="${STANAGE_RESULTS_DIR}/heaps-${JOB_ID}"
-mkdir -p "$OUT_DIR"
 
 BASE_TMP="${TMPDIR:-${STANAGE_FASTDATA}/tmp}"
 mkdir -p "$BASE_TMP"

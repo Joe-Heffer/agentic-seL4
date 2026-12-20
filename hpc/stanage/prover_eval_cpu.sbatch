@@ -24,14 +24,20 @@ REPO_ROOT="${REPO_ROOT:-${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=hpc/stanage/env.sh
 source "${REPO_ROOT}/hpc/stanage/env.sh"
 
-stanage_ensure_fastdata
+PROVER_MOCK="${PROVER_MOCK:-0}"
+JOB_ID="${SLURM_JOB_ID:-local-$(date +%Y%m%dT%H%M%S)}"
+OUT_DIR_EXPLICIT="${OUT_DIR:+1}"
+OUT_DIR="${OUT_DIR:-${STANAGE_RESULTS_DIR}/prover-cpu-${JOB_ID}}"
+
+if [ "$PROVER_MOCK" != "1" ] || [ -z "$OUT_DIR_EXPLICIT" ]; then
+    stanage_ensure_fastdata
+fi
 stanage_ensure_python
 
 SUITE="${SUITE:-benchmarks/proving/dev_suite.toml}"
 NUM_WORKERS="${NUM_WORKERS:-4}"
 BASE_PORT="${BASE_PORT:-19100}"
 ISABELLE_SESSION="${ISABELLE_SESSION:-Agentic_seL4}"
-PROVER_MOCK="${PROVER_MOCK:-0}"
 WORKER_WAIT_S="${WORKER_WAIT_S:-180}"
 LLM_BASE_URL="${LLM_BASE_URL:-https://api.openai.com/v1}"
 LLM_MODEL="${LLM_MODEL:-}"
@@ -39,8 +45,6 @@ LLM_API_KEY_ENV="${LLM_API_KEY_ENV:-OPENAI_API_KEY}"
 LLM_INPUT_COST="${LLM_INPUT_COST:-0.0}"
 LLM_OUTPUT_COST="${LLM_OUTPUT_COST:-0.0}"
 
-JOB_ID="${SLURM_JOB_ID:-local-$(date +%Y%m%dT%H%M%S)}"
-OUT_DIR="${STANAGE_RESULTS_DIR}/prover-cpu-${JOB_ID}"
 mkdir -p "$OUT_DIR"
 
 WORKER_PIDS=()

@@ -51,7 +51,7 @@ command -v apptainer >/dev/null 2>&1 || stanage_die "apptainer not found on PATH
 [ -f "$VLLM_SIF" ] || stanage_die "vLLM SIF not found at $VLLM_SIF (run hpc/stanage/00_setup.sh --with-vllm first)"
 
 JOB_ID="${SLURM_JOB_ID:-local-$(date +%Y%m%dT%H%M%S)}"
-OUT_DIR="${STANAGE_RESULTS_DIR}/prover-gpu-${JOB_ID}"
+OUT_DIR="${OUT_DIR:-${STANAGE_RESULTS_DIR}/prover-gpu-${JOB_ID}}"
 mkdir -p "$OUT_DIR"
 
 BASE_TMP="${TMPDIR:-${STANAGE_FASTDATA}/tmp}"

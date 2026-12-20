@@ -1,0 +1,4 @@
+# Optional dependencies for orchestrating HPC workflows with Snakemake.
+# Core repository code and `make test` remain Python 3.11+ standard-library only.
+snakemake>=8.0
+snakemake-executor-plugin-slurm>=0.7
