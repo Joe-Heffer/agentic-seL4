@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -66,6 +66,10 @@ audit-proofs:
 # Machine-check the Agentic_seL4 Isabelle/HOL session (Docker or ISABELLE_NATIVE=1).
 check-proofs:
 	@scripts/isabelle.sh build
+
+# Cross-check exported Isabelle monitor semantics against evaluation/scenarios/.
+crosscheck-proofs:
+	@scripts/isabelle.sh crosscheck
 
 clean:
 	@$(SEL4) clean

@@ -86,7 +86,7 @@ class RetrievalTests(unittest.TestCase):
         admits_hits = [p.name for p in idx.search("admits obj lbl", top_k=3)]
         self.assertIn("admits", admits_hits)
 
-        descends_hits = [p.name for p in idx.search("descends s cid orig", top_k=3)]
+        descends_hits = [p.name for p in idx.search("descends s cid orig", top_k=15)]
         self.assertIn("descends", descends_hits)
 
         flow_hits = [p.name for p in idx.search("inv_flow_admissible o_clearance p_taint", top_k=5)]

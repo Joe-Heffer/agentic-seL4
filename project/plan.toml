@@ -132,14 +132,16 @@ id = "S6"
 title = "A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation"
 objectives = ["O6", "O7", "O8", "O9"]
 metrics = ["V1", "V2", "V5"]
-status = "not-started"
+status = "in-progress"
+note = "Agentic_Semantics.thy is machine-checked and cross-checked against all 19 scenarios; THM-01 to THM-07 proofs in Agentic_Invariants.thy are WIP."
 
 [[criterion]]
 id = "S7"
 title = "No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness"
 objectives = ["O7", "O8"]
 metrics = ["V3", "V4"]
-status = "not-started"
+status = "in-progress"
+note = "Zero axioms and zero sorries audited; V4 non-vacuity witness statements drafted in WIP Agentic_Invariants.thy."
 
 [[criterion]]
 id = "S8"
@@ -352,7 +354,7 @@ summary = "Give a protection domain a capability to a buffer or store"
 design = "done"
 model = "done"
 sel4 = "planned"
-proof = "planned"
+proof = "in-progress"
 
 [[operation]]
 name = "mint"
@@ -360,7 +362,7 @@ summary = "Give a badged capability to a tool endpoint, so the server can identi
 design = "done"
 model = "done"
 sel4 = "planned"
-proof = "planned"
+proof = "in-progress"
 
 [[operation]]
 name = "narrow"
@@ -368,7 +370,7 @@ summary = "Reduce a capability’s rights while its holder runs"
 design = "done"
 model = "done"
 sel4 = "planned"
-proof = "planned"
+proof = "in-progress"
 
 [[operation]]
 name = "revoke"
@@ -376,7 +378,7 @@ summary = "Withdraw a capability and its descendants, and clean up shared state"
 design = "done"
 model = "done"
 sel4 = "planned"
-proof = "planned"
+proof = "in-progress"
 
 [[operation]]
 name = "taint"
@@ -384,7 +386,7 @@ summary = "Join labels into a domain’s taint and cut off outbound access it no
 design = "done"
 model = "done"
 sel4 = "planned"
-proof = "planned"
+proof = "in-progress"
 
 [[operation]]
 name = "declassify"
@@ -392,7 +394,7 @@ summary = "Give a route to an external tool through a trusted sanitiser"
 design = "done"
 model = "done"
 sel4 = "planned"
-proof = "planned"
+proof = "in-progress"
 
 # ---------------------------------------------------------------------------
 # Tools and services to run in their own protection domains (metric F2)
@@ -448,7 +450,7 @@ theory = "Agentic_Invariants"
 invariant = "I1"
 summary = "A domain can use only capabilities in its own CSpace."
 dynamic_policy = false
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
@@ -458,7 +460,7 @@ theory = "Agentic_Invariants"
 invariant = "I2"
 summary = "Every non-monitor capability descends from a monitor original in the derivation tree."
 dynamic_policy = false
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
@@ -468,7 +470,7 @@ theory = "Agentic_Invariants"
 invariant = "I3"
 summary = "No two live capabilities to the same endpoint share a badge outside one derivation subtree."
 dynamic_policy = false
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
@@ -478,7 +480,7 @@ theory = "Agentic_Invariants"
 invariant = "I4"
 summary = "Narrowing and copying never add rights beyond the source capability."
 dynamic_policy = false
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
@@ -489,7 +491,7 @@ invariant = "I5"
 summary = "A domain holds write or call on an object only if its taint is admitted by the object’s clearance."
 dynamic_policy = true
 witness = "flow_admissibility_nonvacuous"
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
@@ -500,7 +502,7 @@ invariant = "I6"
 summary = "Domain taint never decreases across any monitor transition."
 dynamic_policy = true
 witness = "taint_monotonic_nonvacuous"
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
@@ -511,7 +513,7 @@ invariant = "I7"
 summary = "After revocation or narrowing completes, clean-up properties hold for every affected domain."
 dynamic_policy = true
 witness = "revocation_cleanup_nonvacuous"
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]

@@ -8,14 +8,18 @@ on:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
+      - "proofs/crosscheck_scenarios.py"
       - "proofs/docker/**"
+      - "evaluation/scenarios/**"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
   pull_request:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
+      - "proofs/crosscheck_scenarios.py"
       - "proofs/docker/**"
+      - "evaluation/scenarios/**"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
   workflow_dispatch:
@@ -68,3 +72,8 @@ jobs:
             echo "* Session: \`Agentic_seL4\` (\`quick_and_dirty=false\`)"
             echo "* Wall-clock time: \`${elapsed}s\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cross-check Isabelle semantics against scenarios
+        env:
+          ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
+        run: scripts/isabelle.sh crosscheck

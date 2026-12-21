@@ -4,13 +4,15 @@ The design of Strand 2 (formal proving work) as it currently stands. It accompan
 
 ## Relationship to the reference model
 
-The executable reference model in [`sandbox/model`](../../sandbox/model) specifies the monitor’s state and operations. The Isabelle/HOL draft skeleton in [`proofs/theories/`](../../proofs/theories/) mirrors that structure:
+The executable reference model in [`sandbox/model`](../../sandbox/model) specifies the monitor’s state and operations. The Isabelle/HOL theories in [`proofs/theories/`](../../proofs/theories/) mirror that structure:
 
 * `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
-* `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
-* Once transitions are formalised in Isabelle, the scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) can cross-check the abstract specification against both the Python reference model and the seL4 implementation.
+* `Agentic_Semantics.thy` defines the executable operational semantics (`init_state`, `add_object`, `ensure_pd`, `exec_action`, `step`, `steps`, `wf_state`, and scenario check predicates) covering all 6 monitor operations, 6 domain actions, and 2 server actions.
+* `Agentic_Export.thy` exports the executable semantics to SML (`Agentic_Monitor`) using pure `HOL/Main` helpers without extra session dependencies.
+* `Agentic_Invariants.thy` states invariants I1 to I7, theorems `THM-01` to `THM-07`, and the corresponding V4 non-vacuity witnesses; its proofs remain work in progress outside the default `ROOT` session.
+* [`proofs/crosscheck_scenarios.py`](../../proofs/crosscheck_scenarios.py) runs the exported SML semantics under Poly/ML and cross-checks every step outcome and external leak pair against the Python reference model across all 19 scenarios in [`evaluation/scenarios/`](../../evaluation/scenarios/).
 
-The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
+The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, cross-checked against the scenario suite via `make crosscheck-proofs`, and statically audited by `proofs/audit.py`.
 
 ## Dynamic policy model (C5)
 

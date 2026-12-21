@@ -44,8 +44,8 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
-| V1 | Lemmas and theorems proved against those planned | 0/11 proved (0 stated) | All planned theorems proved in Isabelle/HOL |
-| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 2 theory file(s) | 0 |
+| V1 | Lemmas and theorems proved against those planned | 0/11 proved (7 stated) | All planned theorems proved in Isabelle/HOL |
+| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 4 theory file(s) | 0 |
 | V3 | Axioms added | 0 (target: 0) | 0 |
 | V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 0/7 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
 | V5 | Proof check time in continuous integration | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) (2026-12-20) | Tracked; kept practical for CI |
@@ -71,8 +71,8 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | S3 | The sandbox resists red-team escape attempts that succeed against containers or microVMs | O1, O5 | A1, A2, A4 | not-started |
 | S4 | The agent keeps enough of its usefulness under the policy that the design is practical to adopt | O2, O4 | A3, P2 | not-started |
 | S5 | Open-source code and documentation are reused by other ARIA TA2 teams and outside groups | O4 | R1 | not-started |
-| S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation | O6, O7, O8, O9 | V1, V2, V5 | not-started |
-| S7 | No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness | O7, O8 | V3, V4 | not-started |
+| S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation | O6, O7, O8, O9 | V1, V2, V5 | in-progress: Agentic_Semantics.thy is machine-checked and cross-checked against all 19 scenarios; THM-01 to THM-07 proofs in Agentic_Invariants.thy are WIP. |
+| S7 | No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness | O7, O8 | V3, V4 | in-progress: Zero axioms and zero sorries audited; V4 non-vacuity witness statements drafted in WIP Agentic_Invariants.thy. |
 | S8 | Proofs are merged into, or maintained alongside, upstream l4v | O9 | V6 | not-started |
 | S9 | Clear evidence that AI assistance reduced the human effort needed for the proofs | O10 | AI1, AI2, AI3, AI4, AI5, AI6 | not-started |
 | S10 | Open-source proof tooling and benchmarks are adopted by the wider Isabelle and seL4 communities | O10 | R2 | not-started |
@@ -103,12 +103,12 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | Operation | Purpose | Design | Model | seL4 | Proof |
 | --- | --- | --- | --- | --- | --- |
-| `grant` | Give a protection domain a capability to a buffer or store | done | done | planned | planned |
-| `mint` | Give a badged capability to a tool endpoint, so the server can identify the client | done | done | planned | planned |
-| `narrow` | Reduce a capability’s rights while its holder runs | done | done | planned | planned |
-| `revoke` | Withdraw a capability and its descendants, and clean up shared state | done | done | planned | planned |
-| `taint` | Join labels into a domain’s taint and cut off outbound access it no longer permits | done | done | planned | planned |
-| `declassify` | Give a route to an external tool through a trusted sanitiser | done | done | planned | planned |
+| `grant` | Give a protection domain a capability to a buffer or store | done | done | planned | in-progress |
+| `mint` | Give a badged capability to a tool endpoint, so the server can identify the client | done | done | planned | in-progress |
+| `narrow` | Reduce a capability’s rights while its holder runs | done | done | planned | in-progress |
+| `revoke` | Withdraw a capability and its descendants, and clean up shared state | done | done | planned | in-progress |
+| `taint` | Join labels into a domain’s taint and cut off outbound access it no longer permits | done | done | planned | in-progress |
+| `declassify` | Give a route to an external tool through a trusted sanitiser | done | done | planned | in-progress |
 
 ## Tools and services (F2)
 
@@ -126,13 +126,13 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Theorem | Theory | Invariant | Status | Proved by | Witness |
 | --- | --- | --- | --- | --- | --- | --- |
-| THM-01 | `cspace_confinement` | `Agentic_Invariants` | I1 | planned | none | n/a |
-| THM-02 | `cdt_revocability` | `Agentic_Invariants` | I2 | planned | none | n/a |
-| THM-03 | `badge_uniqueness` | `Agentic_Invariants` | I3 | planned | none | n/a |
-| THM-04 | `rights_monotonic` | `Agentic_Invariants` | I4 | planned | none | n/a |
-| THM-05 | `flow_admissibility` | `Agentic_Invariants` | I5 | planned | none | `flow_admissibility_nonvacuous` |
-| THM-06 | `taint_monotonic` | `Agentic_Invariants` | I6 | planned | none | `taint_monotonic_nonvacuous` |
-| THM-07 | `revocation_cleanup` | `Agentic_Invariants` | I7 | planned | none | `revocation_cleanup_nonvacuous` |
+| THM-01 | `cspace_confinement` | `Agentic_Invariants` | I1 | stated | none | n/a |
+| THM-02 | `cdt_revocability` | `Agentic_Invariants` | I2 | stated | none | n/a |
+| THM-03 | `badge_uniqueness` | `Agentic_Invariants` | I3 | stated | none | n/a |
+| THM-04 | `rights_monotonic` | `Agentic_Invariants` | I4 | stated | none | n/a |
+| THM-05 | `flow_admissibility` | `Agentic_Invariants` | I5 | stated | none | `flow_admissibility_nonvacuous` |
+| THM-06 | `taint_monotonic` | `Agentic_Invariants` | I6 | stated | none | `taint_monotonic_nonvacuous` |
+| THM-07 | `revocation_cleanup` | `Agentic_Invariants` | I7 | stated | none | `revocation_cleanup_nonvacuous` |
 | THM-08 | `sanitised_declassification` | `Agentic_Declassification` | I8 | planned | none | `sanitised_declassification_nonvacuous` |
 | THM-09 | `dynamic_confidentiality` | `Agentic_Confidentiality` | I5-I8 | planned | none | `dynamic_confidentiality_nonvacuous` |
 | THM-10 | `revocation_no_covert_channel` | `Agentic_Confidentiality` | I7 | planned | none | `revocation_no_covert_channel_nonvacuous` |
