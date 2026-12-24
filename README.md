@@ -30,7 +30,7 @@ flowchart LR
 
 ```sh
 make test          # scripts, reference model, scenarios, proof auditor and progress report
-make audit-proofs  # check Isabelle theories for axioms, sorries, witnesses and AI provenance
+make audit-proofs  # check Isabelle theories for axioms, sorries, witnesses, changed statements and AI provenance
 make scenarios     # run the agent-escape scenarios against the reference model
 make progress      # regenerate docs/project/progress.md after changing the register or scenarios
 ```

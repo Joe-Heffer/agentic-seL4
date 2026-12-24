@@ -8,6 +8,8 @@ on:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
+      - "proofs/planted.py"
+      - "proofs/planted_errors.toml"
       - "proofs/docker/**"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
@@ -15,6 +17,8 @@ on:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
+      - "proofs/planted.py"
+      - "proofs/planted_errors.toml"
       - "proofs/docker/**"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
@@ -68,3 +72,17 @@ jobs:
             echo "* Session: \`Agentic_seL4\` (\`quick_and_dirty=false\`)"
             echo "* Wall-clock time: \`${elapsed}s\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  planted:
+    name: Catch planted errors (Isabelle2025-2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Plant errors in the theories and check that a proof fails
+        run: scripts/isabelle.sh planted

@@ -21,6 +21,7 @@ Usage: scripts/isabelle.sh <command>
 
 Commands:
   build   Build and check the ${ISABELLE_SESSION} Isabelle/HOL session (quick_and_dirty=false)
+  planted Plant each error in proofs/planted_errors.toml and check that a proof fails
   help    Show this help message
 
 Environment:
@@ -63,6 +64,44 @@ cmd_build() {
     printf 'isabelle: %s built cleanly in %ss\n' "$ISABELLE_SESSION" "$elapsed_s"
 }
 
+# Every session but the baseline is expected to fail, so the build's exit status
+# is ignored and planted.py decides from the log. No cache is used: a cached
+# session would not appear in the log. One thread per session makes Isabelle stop
+# at the first broken proof, so the lemma that catches an error is always the same.
+cmd_planted() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for planted: $*"
+    fi
+
+    local dir
+    dir="$(mktemp -d)"
+    # shellcheck disable=SC2064 # expand now: dir is local
+    trap "rm -rf '$dir'" EXIT
+    python3 "$ROOT/proofs/planted.py" prepare "$dir/theories"
+    chmod -R a+rX "$dir"
+
+    printf 'isabelle: building the planted errors (about a minute on four cores)\n'
+    if [ "${ISABELLE_NATIVE:-0}" = "1" ]; then
+        command -v isabelle >/dev/null 2>&1 ||
+            die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"
+        isabelle build -f -j 4 -o threads=1 -o quick_and_dirty=false -D "$dir/theories" \
+            >"$dir/build.log" 2>&1 || true
+    else
+        command -v docker >/dev/null 2>&1 ||
+            die "docker not found on PATH (install Docker or set ISABELLE_NATIVE=1)"
+        docker run --rm --entrypoint /home/isabelle/Isabelle/bin/isabelle \
+            -v "$dir/theories:/planted:ro" "$ISABELLE_IMAGE" \
+            build -j 4 -o threads=1 -o quick_and_dirty=false -D /planted \
+            >"$dir/build.log" 2>&1 || true
+    fi
+
+    if ! python3 "$ROOT/proofs/planted.py" judge "$dir/theories" "$dir/build.log"; then
+        printf '\nLast lines of the build log:\n' >&2
+        tail -n 40 "$dir/build.log" >&2
+        return 1
+    fi
+}
+
 main() {
     if [ "$#" -eq 0 ]; then
         usage
@@ -75,6 +114,9 @@ main() {
     case "$cmd" in
         build)
             cmd_build "$@"
+            ;;
+        planted)
+            cmd_planted "$@"
             ;;
         help | -h | --help)
             usage

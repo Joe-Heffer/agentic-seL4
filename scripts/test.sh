@@ -121,7 +121,7 @@ expect "unreadable SEL4_CA_BUNDLE is rejected" 1 docker_args SEL4_CA_BUNDLE="$FA
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|evaluate|progress|audit-proofs|check-proofs|agents' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|evaluate|progress|audit-proofs|check-proofs|check-planted|statements|agents' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -264,6 +264,8 @@ expect "proof auditor unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/proofs/tests"
 expect "proof audit passes" 0 \
     python3 "$ROOT/proofs/audit.py"
+expect "every planted model error is caught" 0 \
+    python3 "$ROOT/proofs/planted.py" model
 
 # A malformed scenario must be rejected, not silently skipped.
 printf 'id = "BAD"\ntitle = "x"\ncategory = "tool-misuse"\nkind = "attack"\ndescription = "x"\n[[step]]\nactor = "agent"\nop = "read"\ncap = "c"\nexpect = "denied"\n' \

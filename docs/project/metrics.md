@@ -103,7 +103,7 @@ The model backends are specifications and comparative reference points: they sho
 ### V1: lemmas and theorems proved
 
 * **Definition**: planned theorems in `project/plan.toml` (`[[theorem]]` entries) marked `proved` against the total planned, with `stated` reported separately.
-* **Method**: automatic. `scripts/progress.py` reads `[[theorem]]` entries and `proofs/audit.py` verifies that each `stated` or `proved` theorem exists in `proofs/theories/<theory>.thy` (and contains no `sorry` or `oops` when `proved`).
+* **Method**: automatic. `scripts/progress.py` reads `[[theorem]]` entries and `proofs/audit.py` verifies that each `stated` or `proved` theorem exists in `proofs/theories/<theory>.thy` (and contains no `sorry` or `oops` when `proved`). A `proved` theorem must also be built by `proofs/theories/ROOT`, restated in `Agentic_Checks.thy`, match its snapshot in `proofs/statements/`, and have a counterexample for each hypothesis.
 * **Target**: all planned theorems proved in Isabelle/HOL.
 
 ### V2: remaining `sorry` placeholders

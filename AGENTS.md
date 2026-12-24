@@ -7,7 +7,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 `agentic-seL4` explores safeguarded AI agents on the seL4 microkernel across two strands:
 
 * **Strand 1 (Secure sandbox):** Capability monitor specification (`docs/spec/sandbox.md`), Python reference model (`sandbox/model/`), C control interface (`sandbox/monitor/include/agentic/monitor.h`), and agent-escape evaluation suite (`evaluation/`).
-* **Strand 2 (Formal proving):** Isabelle/HOL specification and theories (`docs/spec/proofs.md`, `proofs/theories/`), static proof auditor (`proofs/audit.py`), provenance records (`proofs/provenance/`), and AI-assisted proof orchestrator (`proofs/prover/`).
+* **Strand 2 (Formal proving):** Isabelle/HOL specification and theories (`docs/spec/proofs.md`, `proofs/theories/`), static proof auditor (`proofs/audit.py`), provenance records (`proofs/provenance/`), planted errors (`proofs/planted_errors.toml`), and AI-assisted proof orchestrator (`proofs/prover/`).
 * **seL4 tutorials tooling:** Pinned manifest (`sel4/tutorials-manifest.xml`), Docker/QEMU wrapper (`scripts/sel4.sh`, `Makefile`), and tutorial solutions (`tutorials/`).
 
 ## Repository layout
@@ -108,6 +108,8 @@ Timings, disk use and background are in [`docs/running-sel4.md`](docs/running-se
 * **Operation names in 3-way sync:** `agentic_model.OPERATIONS` (`sandbox/model`), `AGENTIC_OP_*` (`sandbox/monitor/include/agentic/monitor.h`), and `[[operation]]` entries in `project/plan.toml` must match identically. `monitor.h` must compile cleanly under `cc -std=c11 -Wall -Wextra -Werror -fsyntax-only`.
 * **CLI, Makefile, and image sync:** `scripts/sel4.sh` commands must match `Makefile` `.PHONY` targets, and the `trustworthysystems/camkes` image reference must be identical across `scripts/sel4.sh`, `.devcontainer/devcontainer.json`, and `.github/workflows/sel4-smoke.yml`.
 * **Proof hygiene and provenance:** Never introduce axioms or leave `sorry`/`oops` in proved theorems. Any theorem with `proved_by = "ai-assisted"` or `"ai-auto"` in `project/plan.toml` requires a valid TOML record in `proofs/provenance/` (validated by `make audit-proofs`).
+* **Statements do not change unnoticed:** A proved theorem must be built by `proofs/theories/ROOT`, restated in `Agentic_Checks.thy`, and have a counterexample for each hypothesis. If `proofs/statements/` goes stale, run `make statements` and point out the difference for human review; never regenerate it silently.
+* **Planted errors are caught:** `proofs/planted_errors.toml` replaces exact text in the theories and `monitor.py`. Update it when that text changes, and run `make check-planted` (needs Isabelle).
 * **Pinned manifest:** Every project in `sel4/tutorials-manifest.xml` must be pinned to a commit SHA and validate against `sel4/tutorials-manifest.rng` via `xmllint`.
 * **Acknowledge earlier work:** Ground new features in existing research where possible. Record the closest earlier work, and what differs, in `docs/related-work.md` in the same PR. Look up every citation; never cite from memory.
 * **Specs stay in step:** Update `docs/spec/` in the same PR when design or behaviour changes. Write specs in the present tense; explain *why* a design changed in the commit message and PR description.

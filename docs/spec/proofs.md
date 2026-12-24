@@ -81,10 +81,31 @@ Strict non-interference forbids any flow from labelled data to external services
 
 Isabelle’s kernel rejects unsound proof steps, but it cannot detect a misleading specification, an unintended assumption, or a vacuous theorem (for example, an invariant implication whose premise is unsatisfiable). This risk grows sharply when proofs are generated or assisted by AI.
 
-The repository enforces two safeguards:
+The repository enforces these safeguards:
 
 * **Zero new axioms (V3)**: `proofs/audit.py` scans every `.thy` file (outside nested `(* ... *)` comments, strings and documentation cartouches) for `axiomatization`, `oracle`, `quick_and_dirty` and `Skip_Proof`. It also scans embedded ML blocks (`ML`, `ML_prf`, `ML_val`, `ML_command`, `setup`, `local_setup`, `declaration`, `tactic`, `raw_tactic`, `method_setup`, `attribute_setup`, `simproc_setup`, translations, `oracle`) and referenced `ML_file` / `SML_file` targets (stripping nested SML comments while keeping string literals visible) for `Skip_Proof`, `quick_and_dirty`, `add_oracle`, `add_axiom`, `cheat_tac` and `oracle`, and fails on missing or escaping `ML_file` paths.
 * **Non-vacuity witnesses (V4)**: every `[[theorem]]` marked `dynamic_policy = true` in `project/plan.toml` must declare a `witness` lemma. When the theorem is marked `proved`, `audit.py` requires the witness lemma to exist in the same theory and contain no `sorry` or `oops`.
+* **Proofs are built**: a theorem marked `proved` must be in a theory that `proofs/theories/ROOT` builds, directly or through an import. `ROOT` may not set options that let a build pass without checking every proof (`quick_and_dirty`, `skip_proofs`, `condition`).
+* **Statements are fixed**: see [below](#keeping-statements-and-definitions-fixed).
+* **Hypotheses are needed**: each `assumes` of a proved theorem is listed under `[theorem.hypotheses]` in `project/plan.toml` with a proved lemma that drops it, keeps the others and shows the conclusion fail. For `THM-12` these are `label_upgrade_leaks`, `flow_ok_needed` and `low_equiv_needed`. The auditor matches the list against the statement, so adding a hypothesis means supplying a counterexample. It also rejects hypotheses written as an implication, or hidden in a locale.
+* **Planted errors are caught**: see [below](#planted-errors).
+
+### Keeping statements and definitions fixed
+
+An AI prover that cannot prove a statement may weaken it, or a definition it uses, and every proof can still pass. Two checks make such a change visible:
+
+* `Agentic_Checks.thy` restates each proved theorem and its witness in full, and proves each `check_<name>` from the original alone with `fact`. The session fails if the original gains an assumption or loses part of its conclusion. An ML block then fails if any of these theorems, or the counterexamples, depends on an oracle anywhere in its derivation, which includes `sorry`.
+* `proofs/statements/<id>.txt` holds the text of the theorem, its witness and every project definition they depend on. The audit fails when it is out of date. `make statements` rewrites it, so a change in meaning appears as a diff in the pull request.
+
+An agent can edit the restatement and regenerate the snapshot. The checks do not prevent that. They ensure that a reviewer sees it, and a person must read any difference in `proofs/statements/`.
+
+### Planted errors
+
+`proofs/planted_errors.toml` lists deliberate errors, such as a taint that does not cut off outbound rights, an object that admits every label, or an extra assumption in `THM-12`. `make check-planted` applies each to a copy and requires a named lemma, scenario or unit test to fail. It also requires the unchanged sources to pass. If an error is not caught, nothing in the proofs or tests depends on that part of the definition.
+
+* Errors in the Python reference model are run by `make test`. Errors in the theories need Isabelle and run in `.github/workflows/isabelle.yml`.
+* A caught error shows that a proof depends on the definition. It does not show that the theorem became false, since a proof can fail for a statement that is still true.
+* The list is chosen by hand and covers only the errors on it. Add one for each new transition, and for each definition that a new theorem’s meaning rests on.
 
 ## AI-assisted proving and provenance (O10, S9)
 

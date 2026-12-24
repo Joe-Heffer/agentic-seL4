@@ -11,6 +11,25 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import audit  # noqa: E402
+import statements  # noqa: E402
+
+
+def _root_file(theories: list[str]) -> str:
+    return "session Agentic_seL4 = HOL +\n  options [timeout = 300]\n  theories\n    " + "\n    ".join(theories) + "\n"
+
+
+def _checks(*names: str, theory: str = "T") -> str:
+    """An Agentic_Checks theory covering ``names``, all of which state True."""
+    lemmas = "".join(f'lemma check_{n}: "True"\n  by (fact {n})\n' for n in names)
+    listed = " ".join(f"check_{n}" for n in names)
+    return f"theory Agentic_Checks imports {theory} begin\n{lemmas}ML \\<open> val x = @{{thms {listed}}} \\<close>\nend\n"
+
+
+def _write_statements(root: Path, plan: dict) -> None:
+    out = root / "proofs" / "statements"
+    out.mkdir(parents=True, exist_ok=True)
+    for name, text in statements.expected(plan, statements.Theories(root / "proofs" / "theories")).items():
+        (out / name).write_text(text, encoding="utf-8")
 
 
 def _make_tree(root: Path, theories: dict[str, str], provenance: dict[str, str] | None = None) -> None:
@@ -18,6 +37,9 @@ def _make_tree(root: Path, theories: dict[str, str], provenance: dict[str, str] 
     thy_dir.mkdir(parents=True, exist_ok=True)
     for name, body in theories.items():
         (thy_dir / name).write_text(body, encoding="utf-8")
+    names = [n.removesuffix(".thy") for n in theories]
+    if "ROOT" not in theories:
+        (thy_dir / "ROOT").write_text(_root_file(names), encoding="utf-8")
     if provenance:
         prov_dir = root / "proofs" / "provenance"
         prov_dir.mkdir(parents=True, exist_ok=True)
@@ -258,7 +280,8 @@ class TheoremAndWitnessTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _make_tree(root, {"T.thy": src_ok})
+            _make_tree(root, {"T.thy": src_ok, "Agentic_Checks.thy": _checks("dyn", "dyn_nv")})
+            _write_statements(root, plan)
             res = audit.audit(plan, root)
             self.assertTrue(res.ok)
             self.assertEqual(res.errors, [])
@@ -292,7 +315,10 @@ class ProvenanceTests(unittest.TestCase):
         thm_with_prov = dict(base_thm, provenance="proofs/provenance/thm-02.toml")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _make_tree(root, {"T.thy": src}, {"thm-02.toml": valid_prov})
+            _make_tree(
+                root, {"T.thy": src, "Agentic_Checks.thy": _checks("ai_thm")}, {"thm-02.toml": valid_prov}
+            )
+            _write_statements(root, {"theorem": [thm_with_prov]})
             res = audit.audit({"theorem": [thm_with_prov]}, root)
             self.assertTrue(res.ok)
             self.assertEqual(res.errors, [])
@@ -305,6 +331,141 @@ class ProvenanceTests(unittest.TestCase):
             self.assertFalse(res.ok)
             self.assertTrue(any("TOML date" in e for e in res.errors))
             self.assertTrue(any("records theorem" in e for e in res.errors))
+
+
+class MeaningTests(unittest.TestCase):
+    """Checks on what a proved theorem says and whether Isabelle builds it."""
+
+    SRC = (
+        "theory T imports Main begin\n"
+        'definition small :: "nat \\<Rightarrow> bool" where "small n \\<equiv> n < 5"\n'
+        'definition unused :: "nat" where "unused \\<equiv> 1"\n'
+        'lemma main:\n  assumes "small n"\n  shows "n < 9"\n  using assms by (simp add: small_def)\n'
+        'lemma small_needed: "\\<not> (9::nat) < 9" by simp\n'
+        "end\n"
+    )
+    CHECKS = (
+        "theory Agentic_Checks imports T begin\n"
+        'lemma check_main:\n  assumes "small n"\n  shows "n < 9"\n  by (fact main[OF assms])\n'
+        "ML \\<open> val x = @{thms check_main small_needed} \\<close>\n"
+        "end\n"
+    )
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.theorem = {
+            "id": "THM-01", "name": "main", "theory": "T", "dynamic_policy": False,
+            "status": "proved", "proved_by": "human", "hypotheses": {"small n": "small_needed"},
+        }  # fmt: skip
+        self.plan = {"theorem": [self.theorem]}
+        _make_tree(self.root, {"T.thy": self.SRC, "Agentic_Checks.thy": self.CHECKS})
+        _write_statements(self.root, self.plan)
+
+    def edit(self, name: str, old: str, new: str) -> None:
+        path = self.root / "proofs" / "theories" / name
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    def assertError(self, part: str) -> None:
+        errors = audit.audit(self.plan, self.root).errors
+        self.assertTrue(any(part in e for e in errors), f"{part!r} not in {errors}")
+
+    def test_accepts_a_theorem_that_meets_every_rule(self):
+        self.assertEqual(audit.audit(self.plan, self.root).errors, [])
+
+    def test_theorem_outside_the_session(self):
+        self.edit("ROOT", "    T\n", "")
+        self.edit("Agentic_Checks.thy", "imports T", "imports Main")
+        self.assertError("T.thy is not built")
+
+    def test_theory_built_through_an_import(self):
+        self.edit("ROOT", "    T\n", "")
+        self.assertEqual(audit.audit(self.plan, self.root).errors, [])
+
+    def test_commented_out_theory_is_not_built(self):
+        self.edit("ROOT", "    Agentic_Checks", "    (* Agentic_Checks *)")
+        self.assertError("Agentic_Checks.thy is not built")
+
+    def test_root_options_that_skip_proofs(self):
+        for option in ("quick_and_dirty", "skip_proofs", 'condition = "X"'):
+            with self.subTest(option):
+                self.edit("ROOT", "[timeout = 300]", f"[timeout = 300, {option}]")
+                self.assertError("must not set")
+                self.edit("ROOT", f"[timeout = 300, {option}]", "[timeout = 300]")
+
+    def test_root_must_define_the_session(self):
+        self.edit("ROOT", "session Agentic_seL4", "session Other")
+        self.assertError("does not define session")
+
+    def test_statement_change_makes_the_snapshot_stale(self):
+        self.edit("T.thy", "n < 9", "n < 99")
+        self.assertError("thm-01.txt is out of date")
+
+    def test_definition_change_makes_the_snapshot_stale(self):
+        self.edit("T.thy", "n < 5", "False")
+        self.assertError("thm-01.txt is out of date")
+
+    def test_unrelated_changes_leave_the_snapshot_alone(self):
+        self.edit("T.thy", "equiv> 1", "equiv> 2")
+        self.edit("T.thy", "by (simp add: small_def)", "unfolding small_def by simp")
+        self.assertEqual(audit.audit(self.plan, self.root).errors, [])
+
+    def test_leftover_snapshot(self):
+        (self.root / "proofs" / "statements" / "thm-99.txt").write_text("old", encoding="utf-8")
+        self.assertError("thm-99.txt is out of date")
+
+    def test_missing_restatement(self):
+        self.edit("Agentic_Checks.thy", "lemma check_main:", "lemma other:")
+        self.assertError("has no lemma check_main")
+
+    def test_restatement_must_use_the_original(self):
+        self.edit("Agentic_Checks.thy", "by (fact main[OF assms])", "using assms by (simp add: small_def)")
+        self.assertError("must be proved by (fact main")
+
+    def test_restatement_must_be_in_the_oracle_check(self):
+        self.edit("Agentic_Checks.thy", "@{thms check_main small_needed}", "@{thms small_needed} (* check_main *)")
+        self.assertError("check_main is missing from the oracle check")
+
+    def test_every_hypothesis_needs_a_counterexample(self):
+        self.theorem["hypotheses"] = {}
+        self.assertError("no counterexample registered for hypothesis 'small n'")
+        self.theorem["hypotheses"] = {"small n": "absent"}
+        self.assertError("counterexample 'absent' not found")
+        self.theorem["hypotheses"] = {"small n": "small_needed", "large n": "small_needed"}
+        self.assertError("registered hypothesis 'large n' is not in the statement")
+
+    def test_hypotheses_cannot_be_hidden(self):
+        self.edit("T.thy", 'shows "n < 9"', 'shows "n > 1 \\<Longrightarrow> n < 9"')
+        self.assertError("write every hypothesis under 'assumes'")
+        self.edit("T.thy", 'shows "n > 1 \\<Longrightarrow> n < 9"', 'shows "n < 9" if "n > 1"')
+        self.assertError("write every hypothesis under 'assumes'")
+        self.edit("T.thy", 'shows "n < 9" if "n > 1"', 'shows "n < 9"')
+        self.edit("T.thy", "lemma main:", "lemma (in order) main:")
+        self.assertError("outside locale order")
+
+
+class SnapshotTests(unittest.TestCase):
+    def test_fields_constructors_and_notation_are_followed(self):
+        src = (
+            "theory T imports Main begin\n"
+            'record st = f_x :: nat\n  f_y :: "nat set"\n'
+            "datatype col = Red | Blue nat\n"
+            "datatype other = Green\n"
+            'notation plus (infixl "+++" 60)\n\n'
+            'lemma a: "f_x s = 1 \\<or> c = Blue 1" sorry\n'
+            "end\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            _make_tree(Path(tmp), {"T.thy": src})
+            theories = statements.Theories(Path(tmp) / "proofs" / "theories")
+        text = statements.render(theories, {"id": "THM-01", "name": "a", "theory": "T"})
+        self.assertIn("record st", text)
+        self.assertIn("datatype col", text)
+        self.assertIn("notation plus", text)
+        self.assertNotIn("Green", text)
 
 
 if __name__ == "__main__":

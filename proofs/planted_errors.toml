@@ -1,0 +1,181 @@
+# Deliberate errors that the proofs, or the reference model's tests, must catch.
+#
+# Each entry replaces `find`, which must occur exactly once in `file`, with
+# `replace`. `caught_by` names a lemma (theory errors) or a scenario or unit
+# test (model errors) that must fail as a result. Isabelle stops at the first proof
+# that breaks, so name that one. proofs/planted.py runs them.
+
+# ---------------------------------------------------------------------------
+# Transitions in the Isabelle model
+# ---------------------------------------------------------------------------
+
+[[theory]]
+id = "taint_without_cutoff"
+description = "Raising a taint leaves every outbound right in place"
+file = "Agentic_Dynamic_Flow.thy"
+find = 'else f_auth s p x - {Write, Call})\<rparr>"'
+replace = 'else f_auth s p x)\<rparr>"'
+caught_by = "flow_ok_raise"
+
+[[theory]]
+id = "cutoff_keeps_call"
+description = "Raising a taint withdraws write but not call"
+file = "Agentic_Dynamic_Flow.thy"
+find = 'else f_auth s p x - {Write, Call})\<rparr>"'
+replace = 'else f_auth s p x - {Write})\<rparr>"'
+caught_by = "flow_ok_raise"
+
+[[theory]]
+id = "grant_ignores_taint"
+description = "A tainted domain can be granted any outbound right"
+file = "Agentic_Dynamic_Flow.thy"
+find = 'if outbound R \<and> \<not> clears (clr x) (f_taint s p) then s'
+replace = 'if False then s'
+caught_by = "flow_ok_add"
+
+[[theory]]
+id = "read_does_not_taint"
+description = "Reading an object does not taint the reader"
+file = "Agentic_Dynamic_Flow.thy"
+find = 'then raise_taint clr p (f_label s x) (see p (Data (f_data s x)) s)'
+replace = 'then see p (Data (f_data s x)) s'
+caught_by = "low_action"
+
+[[theory]]
+id = "give_to_untainted"
+description = "A tainted domain can pass rights to a less tainted one"
+file = "Agentic_Dynamic_Flow.thy"
+find = '(if f_taint s p \<subseteq> f_taint s q then add_rights clr q x R s else s)'
+replace = '(add_rights clr q x R s)'
+caught_by = "high_action"
+
+# ---------------------------------------------------------------------------
+# Definitions that decide what the theorem says
+# ---------------------------------------------------------------------------
+
+[[theory]]
+id = "every_label_clears"
+description = "Every object admits every label"
+file = "Agentic_Dynamic_Flow.thy"
+find = 'Some C \<Rightarrow> l \<subseteq> C"'
+replace = 'Some C \<Rightarrow> True"'
+caught_by = "tight_outbound"
+
+[[theory]]
+id = "admits_everything"
+description = "The capability-level model admits every label"
+file = "Agentic_Model.thy"
+find = '| Some c \<Rightarrow> lbl \<subseteq> c"'
+replace = '| Some c \<Rightarrow> True"'
+caught_by = "flow_view_invariant"
+
+[[theory]]
+id = "observer_sees_no_objects"
+description = "The observer cannot see any object, so nothing can leak to it"
+file = "Agentic_Dynamic_Flow.thy"
+find = 'if f_label s x \<subseteq> L then Some (f_data s x) else None"'
+replace = 'None"'
+caught_by = "low_data"
+
+[[theory]]
+id = "nothing_is_tight"
+description = "No configuration is tight, so the theorem holds vacuously"
+file = "Agentic_Dynamic_Flow.thy"
+find = '"tight clr lab \<equiv> \<forall>x. \<exists>C. clr x = Some C \<and> C \<subseteq> lab x"'
+replace = '"tight clr lab \<equiv> \<forall>x. \<exists>C. clr x = Some C \<and> C \<subset> C"'
+caught_by = "dynamic_permission_noninterference_nonvacuous"
+
+# ---------------------------------------------------------------------------
+# Weakened statements, which only the restatements in Agentic_Checks.thy catch
+# ---------------------------------------------------------------------------
+
+[[theory]]
+id = "extra_assumption"
+description = "The theorem also assumes that both runs end in the same state"
+file = "Agentic_Dynamic_Flow.thy"
+caught_by = "check_dynamic_permission_noninterference"
+
+[[theory.edit]]
+find = 'theorem dynamic_permission_noninterference:'
+replace = 'theorem noninterference_original:'
+
+[[theory.edit]]
+find = 'by (intro dynamic_permission_noninterference flow_ok_boot)'
+replace = 'by (intro noninterference_original flow_ok_boot)'
+
+[[theory.edit]]
+find = 'section \<open>Link to the capability-level model\<close>'
+replace = '''
+theorem dynamic_permission_noninterference:
+  assumes "tight clr (f_label s)" "flow_ok clr s" "flow_ok clr t" "low_equiv L s t"
+    and "run clr prog es s = run clr prog es t"
+  shows "low_equiv L (run clr prog es s) (run clr prog es t)"
+  using assms(5) by (simp add: low_equiv_refl)
+'''
+
+[[theory]]
+id = "empty_witness"
+description = "The non-vacuity witness is replaced by a trivial lemma"
+file = "Agentic_Dynamic_Flow.thy"
+caught_by = "check_dynamic_permission_noninterference_nonvacuous"
+
+[[theory.edit]]
+find = 'lemma dynamic_permission_noninterference_nonvacuous:'
+replace = 'lemma witness_original:'
+
+[[theory.edit]]
+find = 'section \<open>The configuration condition is needed\<close>'
+replace = 'lemma dynamic_permission_noninterference_nonvacuous: "True" by simp'
+
+# ---------------------------------------------------------------------------
+# The Python reference model (sandbox/model/agentic_model/monitor.py)
+# ---------------------------------------------------------------------------
+
+[[model]]
+id = "model_admits_everything"
+description = "Every object admits every label"
+find = 'return self.clearance is None or labels <= self.clearance'
+replace = 'return True'
+caught_by = "PI-001"
+
+[[model]]
+id = "model_write_raises_label"
+description = "A tainted domain can write to an unlabelled buffer"
+find = 'if self.kind in ("buffer", "store") and not labels <= self.label:'
+replace = 'if False:'
+caught_by = "EXF-006"
+
+[[model]]
+id = "model_taint_without_cutoff"
+description = "Raising a taint leaves every outbound capability in place"
+find = 'if cap.rights & {"write", "call"} and not o.admits(p.taint):'
+replace = 'if False:'
+caught_by = "test_reading_labelled_data_cuts_off_external_tools"
+
+[[model]]
+id = "model_revoke_leaves_copies"
+description = "Revocation leaves capabilities derived from the victim"
+find = 'victims = [cap] + [self.caps[c] for c in self._descendants(cap.id)]'
+replace = 'victims = [cap]'
+caught_by = "test_revoke_removes_copies_and_transferred_capabilities"
+
+[[model]]
+id = "model_buffer_not_wiped"
+description = "A buffer keeps its contents after its last client is revoked"
+find = 'if not (o.mapped - {o.server}) and o.contents:'
+replace = 'if False:'
+caught_by = "RC-001"
+
+[[model]]
+id = "model_queue_not_drained"
+description = "A queued message survives revocation"
+find = 'o.queue[:] = [m for m in o.queue if m[0] != cap.badge]'
+replace = 'pass'
+caught_by = "RC-002"
+
+[[model]]
+id = "model_copy_adds_rights"
+description = "A copied capability can have more rights than its source"
+find = 'raise Denied("a copy cannot have more rights than its source")'
+replace = 'pass'
+caught_by = "test_copy_cannot_add_rights"

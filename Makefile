@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs agents clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs check-planted statements agents clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs agents clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs check-planted statements agents clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -66,6 +66,15 @@ audit-proofs:
 # Machine-check the Agentic_seL4 Isabelle/HOL session (Docker or ISABELLE_NATIVE=1).
 check-proofs:
 	@scripts/isabelle.sh build
+
+# Plant deliberate errors in the model and theories, and check each is caught.
+check-planted:
+	@python3 proofs/planted.py model
+	@scripts/isabelle.sh planted
+
+# Rewrite proofs/statements/ after a theorem or definition changes on purpose.
+statements:
+	@python3 proofs/statements.py
 
 # What the agents working on this project are doing (agentlog/README.md).
 agents:

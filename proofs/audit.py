@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static auditor for Isabelle/HOL theories, theorem status and AI provenance.
 
-Checks three invariants without requiring Isabelle to be installed:
+Checks these invariants without requiring Isabelle to be installed:
 
 1. No trust-bypassing constructs (``axiomatization``, ``oracle``,
    ``quick_and_dirty``, ``Skip_Proof``) appear outside comments, strings or
@@ -11,6 +11,9 @@ Checks three invariants without requiring Isabelle to be installed:
    ``.thy`` files, dynamic-policy proved theorems have a proved non-vacuity
    witness, and AI-generated proofs have a valid provenance TOML record in
    ``proofs/provenance/`` (metric AI5).
+4. Every proved theorem is in a theory that the ``Agentic_seL4`` session builds,
+   is restated in ``Agentic_Checks.thy``, has a counterexample for each of its
+   hypotheses, and matches its snapshot in ``proofs/statements/``.
 
 Usage:
     audit.py [--strict] [--json]
@@ -539,6 +542,88 @@ def validate_provenance_file(path: Path, rel_path: str) -> tuple[dict | None, li
     return data, errors
 
 
+CHECK_THEORY = "Agentic_Checks"
+
+
+def audit_meaning(plan: dict, root: Path) -> list[str]:
+    """Check that the proved theorems are built, and that they say what they should.
+
+    Isabelle cannot do this part: a weakened statement still has a valid proof.
+    """
+    proved = [t for t in plan.get("theorem", []) if t.get("status") == "proved"]
+    if not proved:
+        return []
+    # Imported here because the prover package imports this module.
+    if str(ROOT / "proofs") not in sys.path:
+        sys.path.insert(0, str(ROOT / "proofs"))
+    from prover.extraction import mask_source
+    from statements import Theories, hypotheses, stale
+
+    theories_dir = root / "proofs" / "theories"
+    theories = Theories(theories_dir)
+    errors = list(theories.errors)
+    check_path = theories_dir / f"{CHECK_THEORY}.thy"
+    if check_path.is_file():
+        raw = check_path.read_text(encoding="utf-8")
+        check_source = mask_source(raw)[0]
+        check_ml = "\n".join(_strip_sml_comments(ml) for _, ml in _scan_isabelle_lex(raw)[2])
+    else:
+        check_source = check_ml = ""
+    if CHECK_THEORY not in theories.built:
+        errors.append(f"proofs/theories/{CHECK_THEORY}.thy is not built by proofs/theories/ROOT")
+
+    def oracle_checked(name: str) -> bool:
+        return bool(re.search(rf"@\{{thms\b[^}}]*(?<![\w']){re.escape(name)}(?![\w'])[^}}]*\}}", check_ml))
+
+    for thm in proved:
+        tid, name, theory = thm.get("id", "<unknown>"), thm.get("name", "<unknown>"), thm.get("theory", "")
+        label = f"theorem {tid} ({name})"
+        if theory not in theories.built:
+            errors.append(f"{label}: proofs/theories/{theory}.thy is not built by proofs/theories/ROOT")
+            continue
+        decl = theories.lemma(theory, name)
+        if decl is None:
+            continue  # reported by audit()
+        if decl.locale:
+            errors.append(f"{label}: state it outside locale {decl.locale}, whose assumptions it hides")
+
+        for original in (name, *([thm["witness"]] if thm.get("witness") else [])):
+            check = f"check_{original}"
+            if theories.lemma(CHECK_THEORY, check) is None:
+                errors.append(f"{label}: {CHECK_THEORY}.thy has no lemma {check}")
+            elif not re.search(
+                rf"\b{re.escape(check)}\b(?:(?!\b(?:lemma|theorem)\b).)*?\bby \(fact {re.escape(original)}(?![\w'])",
+                check_source,
+                re.DOTALL,
+            ):
+                errors.append(f"{label}: {check} must be proved by (fact {original}...)")
+            elif not oracle_checked(check):
+                errors.append(f"{label}: {check} is missing from the oracle check in {CHECK_THEORY}.thy")
+
+        assumed = hypotheses(decl.text)
+        if assumed is None:
+            errors.append(f"{label}: write every hypothesis under 'assumes', not with an implication")
+            continue
+        needed = {" ".join(h.split()): lemma for h, lemma in thm.get("hypotheses", {}).items()}
+        for hypothesis in assumed:
+            if hypothesis not in needed:
+                errors.append(f"{label}: no counterexample registered for hypothesis {hypothesis!r}")
+        for hypothesis, lemma in needed.items():
+            if hypothesis not in assumed:
+                errors.append(f"{label}: registered hypothesis {hypothesis!r} is not in the statement")
+            elif theories.lemma(theory, lemma) is None:
+                errors.append(f"{label}: counterexample {lemma!r} not found in {theory}.thy")
+            elif not oracle_checked(lemma):
+                errors.append(f"{label}: {lemma} is missing from the oracle check in {CHECK_THEORY}.thy")
+
+    for name in stale(plan, theories, root):
+        errors.append(
+            f"proofs/statements/{name} is out of date: a theorem or a definition it uses has changed. "
+            "Run 'make statements' and have a person review the difference"
+        )
+    return errors
+
+
 def audit(plan: dict | None = None, root: Path = ROOT) -> AuditResult:
     result = AuditResult()
     theories_dir = root / "proofs" / "theories"
@@ -642,6 +727,7 @@ def audit(plan: dict | None = None, root: Path = ROOT) -> AuditResult:
                         f"{recorded_thm!r}, expected {name!r} or {tid!r}"
                     )
 
+    result.errors.extend(audit_meaning(plan, root))
     return result
 
 

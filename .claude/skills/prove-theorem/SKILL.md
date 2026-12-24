@@ -5,7 +5,7 @@ description: State and prove Isabelle/HOL theorems registered in project/plan.to
 
 # Prove a registered theorem
 
-Workflow for stating and proving a `[[theorem]]` entry in `project/plan.toml`. `proofs/audit.py` matches theorems by name and checks axiom/sorry hygiene, **not** whether a statement matches the specification — semantic fidelity is your responsibility.
+Workflow for stating and proving a `[[theorem]]` entry in `project/plan.toml`. `proofs/audit.py` matches theorems by name and checks axiom/sorry hygiene and that statements do not change unnoticed, **not** whether a statement matches the specification — semantic fidelity is your responsibility.
 
 ## Workflow
 
@@ -34,14 +34,22 @@ Workflow for stating and proving a `[[theorem]]` entry in `project/plan.toml`. `
 
 * If `dynamic_policy = true` in `project/plan.toml`, prove the declared `witness` lemma in the same theory showing a reachable, non-trivial state satisfying the theorem's premises, with no `sorry` or `oops`.
 
-### 5. Verify in Isabelle and with the auditor
+### 5. Show that the statement says enough
+
+* Write every hypothesis under `assumes`. For each, prove a lemma in the same theory that drops it, keeps the others and shows the conclusion fail. List them under `[theorem.hypotheses]` in `project/plan.toml`, keyed by the hypothesis exactly as written. If you cannot find a counterexample, try to prove the theorem without that hypothesis.
+* Restate the theorem and its witness in `proofs/theories/Agentic_Checks.thy` as `check_<name>`, proved with `by (fact <name>...)`. Add them and the counterexamples to the `@{thms ...}` list there.
+* Add errors to `proofs/planted_errors.toml` for each transition and definition the theorem relies on, and run `make check-planted`. If one is not caught, the theorem does not constrain that definition: report it.
+* Run `make statements` once the theorem is marked `proved`. If an existing file in `proofs/statements/` changes, say so and why in the pull request, because a person must review it.
+
+### 6. Verify in Isabelle and with the auditor
 
 ```sh
 make check-proofs   # Isabelle2025-2 session check (quick_and_dirty=false)
-make audit-proofs   # axiom, sorry, non-vacuity and provenance audit
+make check-planted  # every deliberate error is caught
+make audit-proofs   # axiom, sorry, non-vacuity, statement and provenance audit
 ```
 
-### 6. Record provenance and update the register
+### 7. Record provenance and update the register
 
 * If `proved_by` is `"ai-assisted"` or `"ai-auto"`, add `proofs/provenance/<theorem-id>.toml` following `proofs/provenance/README.md` (`theorem`, `model`, `prompt`, `tool_version`, unquoted `date`, plus optional `cost_usd` and `human_minutes`).
 * Update the `[[theorem]]` entry's `status` (`stated` or `proved`) and `proved_by` in `project/plan.toml`.
