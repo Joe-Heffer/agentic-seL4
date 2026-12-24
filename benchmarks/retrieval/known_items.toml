@@ -1,0 +1,249 @@
+# Known-item queries for premise search: each asks for one fact that is known to
+# exist, and the score is the share found in the top 8 results.
+#
+#   python3 -m proofs.prover search-eval
+#
+# W queries describe the fact in words. G queries are goals the fact would help
+# prove, with the variables renamed. They were written from the sources
+# before the search was run on them. Add queries, but do not reword one because
+# it ranks badly.
+
+[[query]]
+id = "W-01"
+source = "l4v"
+text = '''two different programs stay equivalent under bind, equiv_valid_2 composition'''
+session = "Lib"
+theory = "EquivValid"
+name = "equiv_valid_2_bind"
+
+[[query]]
+id = "W-02"
+source = "l4v"
+text = '''gets of a function whose results are related, equiv_valid_rv'''
+session = "Lib"
+theory = "EquivValid"
+name = "gets_evrv"
+
+[[query]]
+id = "W-03"
+source = "l4v"
+text = '''equiv_valid for mapM_x over a list'''
+session = "Lib"
+theory = "EquivValid"
+name = "mapM_x_ev'"
+
+[[query]]
+id = "W-04"
+source = "l4v"
+text = '''lockstep nonleakage implies nonleakage from the initial state'''
+session = "InfoFlow"
+theory = "Noninterference_Base"
+name = "Nonleakage_lockstep_init"
+
+[[query]]
+id = "W-05"
+source = "l4v"
+text = '''confidentiality unwinding condition preserved by refinement'''
+session = "InfoFlow"
+theory = "Noninterference_Base_Refinement"
+name = "confidentiality_u_refinement_closed"
+
+[[query]]
+id = "W-06"
+source = "l4v"
+text = '''integrity is preserved from abstract to concrete system'''
+session = "InfoFlow"
+theory = "Noninterference_Base_Refinement"
+name = "integrity_u_refinement_closed"
+
+[[query]]
+id = "W-07"
+source = "l4v"
+text = '''states equivalent for everything the current subject can read'''
+session = "InfoFlow"
+theory = "InfoFlow"
+name = "reads_equiv"
+
+[[query]]
+id = "W-08"
+source = "l4v"
+text = '''each scheduling domain has exactly one label'''
+session = "InfoFlow"
+theory = "InfoFlow"
+name = "pas_domains_distinct"
+
+[[query]]
+id = "W-09"
+source = "l4v"
+text = '''pas_refined implies the policy is wellformed'''
+session = "Access"
+theory = "Access_AC"
+name = "pas_refined_wellformed"
+
+[[query]]
+id = "W-10"
+source = "l4v"
+text = '''when may a subject change the capability derivation tree'''
+session = "Access"
+theory = "Access"
+name = "cdt_change_allowed"
+
+[[query]]
+id = "W-11"
+source = "l4v"
+text = '''kernel call preserves the domain separation invariant'''
+session = "Access"
+theory = "DomainSepInv"
+name = "call_kernel_domain_sep_inv"
+
+[[query]]
+id = "W-12"
+source = "l4v"
+text = '''data refinement is transitive'''
+session = "Lib"
+theory = "Simulation"
+name = "refinement_trans"
+
+[[query]]
+id = "G-01"
+source = "l4v"
+text = '''equiv_valid I A B (R and K Phi) m'''
+session = "Lib"
+theory = "EquivValid"
+name = "gen_asm_ev'"
+
+[[query]]
+id = "G-02"
+source = "l4v"
+text = '''abs.confidentiality_u_weak \<Longrightarrow> conc.confidentiality_u_weak'''
+session = "InfoFlow"
+theory = "Noninterference_Base_Refinement"
+name = "confidentiality_u_weak_refinement_closed"
+
+[[query]]
+id = "G-03"
+source = "l4v"
+text = '''refl (policyFlows pol)'''
+session = "InfoFlow"
+theory = "Noninterference"
+name = "policyFlows_refl"
+
+[[query]]
+id = "G-04"
+source = "l4v"
+text = '''(a, b) \<in> uwr PSched \<Longrightarrow> cur_domain (internal_state_if a) = cur_domain (internal_state_if b)'''
+session = "InfoFlow"
+theory = "Noninterference"
+name = "uwr_PSched_cur_domain"
+
+[[query]]
+id = "G-05"
+source = "l4v"
+text = '''\<lbrakk> pas_refined pol st; caps_of_state st slot = Some c \<rbrakk> \<Longrightarrow> aag_cap_auth pol (pasObjectAbs pol (fst slot)) c'''
+session = "Access"
+theory = "Access_AC"
+name = "cap_auth_caps_of_state"
+
+[[query]]
+id = "G-06"
+source = "l4v"
+text = '''\<lbrakk> integrity aag X s0 s; is_subject aag p \<rbrakk> \<Longrightarrow> integrity aag X s0 (s\<lparr>kheap := (kheap s)(p \<mapsto> ko)\<rparr>)'''
+session = "Access"
+theory = "Access_AC"
+name = "integrity_update_autarch"
+
+[[query]]
+id = "G-07"
+source = "l4v"
+text = '''\<lbrace>integrity pol X s0 and pas_refined pol\<rbrace> guarded_switch_to thread \<lbrace>\<lambda>rv. integrity pol X s0\<rbrace>'''
+session = "Access"
+theory = "Syscall_AC"
+name = "guarded_switch_to_respects"
+
+[[query]]
+id = "G-08"
+source = "l4v"
+text = '''\<lbrace>\<lambda>s. Q (cur_domain s)\<rbrace> cap_delete slot \<lbrace>\<lambda>_ s. Q (cur_domain s)\<rbrace>'''
+session = "Access"
+theory = "CNode_AC"
+name = "cap_delete_cur_domain"
+
+[[query]]
+id = "G-09"
+source = "l4v"
+text = '''corres_underlying S nf nf2 rel G H (gets f) (return x)'''
+session = "Lib"
+theory = "Corres_UL"
+name = "corres_gets_return_trivial"
+
+[[query]]
+id = "G-10"
+source = "l4v"
+text = '''corres_underlying S nf nf2 r P Q f (g <catch> h)'''
+session = "Lib"
+theory = "Corres_UL"
+name = "corres_symb_exec_catch_r"
+
+[[query]]
+id = "G-11"
+source = "l4v"
+text = '''\<lbrakk> \<lbrace>A\<rbrace> m \<lbrace>B\<rbrace>,-; \<And>r s. B r s \<Longrightarrow> C r s \<rbrakk> \<Longrightarrow> \<lbrace>A\<rbrace> m \<lbrace>C\<rbrace>,-'''
+session = "Monads"
+theory = "Nondet_VCG"
+name = "hoare_strengthen_postE_R"
+
+[[query]]
+id = "G-12"
+source = "l4v"
+text = '''\<lbrace>\<lambda>s. \<forall>y \<in> A. R y s\<rbrace> select A \<lbrace>R\<rbrace>'''
+session = "Monads"
+theory = "Nondet_VCG"
+name = "select_wp"
+
+[[query]]
+id = "W-13"
+source = "afp"
+text = '''an observer cannot distinguish secrets related by the declassification bound'''
+session = "Bounded_Deducibility_Security"
+theory = "Abstract_BD_Security"
+name = "secure"
+
+[[query]]
+id = "W-14"
+source = "afp"
+text = '''unwinding relation proves bounded deducibility security'''
+session = "Bounded_Deducibility_Security"
+theory = "BD_Security_Unwinding"
+name = "unwind_secure"
+
+[[query]]
+id = "W-15"
+source = "afp"
+text = '''the list of secret values is no longer than the trace'''
+session = "Bounded_Deducibility_Security"
+theory = "BD_Security_TS"
+name = "length_V"
+
+[[query]]
+id = "G-13"
+source = "afp"
+text = '''\<lbrakk>secure; validSystemTrace t; TT t; B (V t) w\<rbrakk> \<Longrightarrow> \<exists>u. validSystemTrace u \<and> O u = O t \<and> V u = w'''
+session = "Bounded_Deducibility_Security"
+theory = "Abstract_BD_Security"
+name = "secureE"
+
+[[query]]
+id = "G-14"
+source = "afp"
+text = '''V (xs @ ys) = V xs @ V ys'''
+session = "Bounded_Deducibility_Security"
+theory = "BD_Security_TS"
+name = "V_append"
+
+[[query]]
+id = "G-15"
+source = "afp"
+text = '''O t = [] \<longleftrightarrow> never \<gamma> t'''
+session = "Bounded_Deducibility_Security"
+theory = "BD_Security_TS"
+name = "O_Nil_never"

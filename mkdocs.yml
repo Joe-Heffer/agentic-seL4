@@ -1,0 +1,132 @@
+site_name: agentic-seL4
+site_description: Unofficial personal preparation for the Agentic-seL4 research project. Not the project’s website.
+site_url: https://joe-heffer.github.io/agentic-seL4/
+copyright: Unofficial personal site by Joe Heffer. Not the Agentic-seL4 project’s website.
+
+repo_name: Joe-Heffer/agentic-seL4
+repo_url: https://github.com/Joe-Heffer/agentic-seL4
+edit_uri: edit/main/
+
+# Staged by scripts/build_docs.py from the repository's existing Markdown files.
+docs_dir: .docs-build/src
+site_dir: site
+
+hooks:
+  - docs-site/hooks.py
+
+theme:
+  name: material
+  custom_dir: docs-site/overrides
+  language: en
+  logo: assets/logo.svg
+  favicon: assets/favicon.svg
+  font:
+    text: Inter
+    code: JetBrains Mono
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - toc.follow
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - Learn:
+      - docs/index.md
+      - Project overview: overview.md
+      - Getting started: docs/getting-started.md
+      - Core concepts: docs/concepts.md
+      - Capabilities and the CDT: docs/capabilities-and-cdt.md
+      - Running seL4: docs/running-sel4.md
+      - Tutorials: tutorials/index.md
+  - Sandbox:
+      - sandbox/index.md
+      - Specifications:
+          - docs/spec/index.md
+          - Sandbox specification: docs/spec/sandbox.md
+      - Agent-escape evaluation: evaluation/index.md
+  - Proofs:
+      - proofs/index.md
+      - Formal proving specification: docs/spec/proofs.md
+      - AI prover orchestrator: proofs/prover/index.md
+      - Provenance records: proofs/provenance/index.md
+      - Docker worker pool: proofs/docker/index.md
+      - Proof skeleton: proofs/theories/skeleton/index.md
+      - HPC workflows: hpc/index.md
+      - Stanage HPC: hpc/stanage/index.md
+  - Project:
+      - docs/project/index.md
+      - Objectives and criteria: docs/project/objectives.md
+      - Metrics: docs/project/metrics.md
+      - Progress report: docs/project/progress.md
+      - Agent activity log: agentlog/index.md
+      - Benchmarks: benchmarks/index.md
+  - References:
+      - Related work: docs/related-work.md
+      - External resources: docs/resources.md

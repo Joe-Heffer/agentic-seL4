@@ -1,14 +1,32 @@
 # agentic-seL4
 
-A sandbox for exploring safeguarded AI agents in environments based on the seL4 microkernel.
+> **This is not the official Agentic-seL4 research project repository or website.** I am a collaborator who has not yet started work on the project. This is my own preparation for it. The designs, objectives, plans and progress reports here are mine to learn and experiment with, and do not represent the project or its partners.
 
-Agentic-seL4 extends seL4 so that AI agents can be given capabilities and permissions that are both secure and formally verified. The work has two strands: the **secure sandbox** that contains agents and enforces their permissions at run time, and the **formal proving work** in Isabelle/HOL. This repository holds:
+A sandbox for exploring safeguarded AI agents in environments based on the [seL4 microkernel](https://sel4.systems/).
+
+The Agentic-seL4 research project aims to extend seL4 so that AI agents can be given capabilities and permissions that are both secure and formally verified. It is a collaboration between the Universities of Surrey, Sheffield and Melbourne funded through [ARIA’s Safeguarded AI programme](https://www.aria.org.uk/programme-safeguarded-ai/) ([University of Surrey announcement](https://www.surrey.ac.uk/news/surrey-leads-ps32m-project-collaboration-sheffield-and-melbourne-develop-provably-secure-sandbox-ai), [ARIA introduction video](https://www.youtube.com/watch?v=D-W5iO245EQ)). The work here follows two strands: the **secure sandbox** that contains agents and enforces their permissions at run time, and the **formal proving work** in [Isabelle/HOL](https://isabelle.in.tum.de/). This repository holds:
 
 * the project framework: [objectives and success criteria](docs/project/objectives.md), [progress metrics](docs/project/metrics.md) and a generated [progress report](docs/project/progress.md), all driven by the register in [`project/plan.toml`](project/plan.toml);
 * the [sandbox specification](docs/spec/sandbox.md) and an executable [reference model](sandbox/) of the capability monitor;
 * the [formal proving specification](docs/spec/proofs.md), Isabelle/HOL starter theories and a static proof auditor in [`proofs/`](proofs/);
 * an [agent-escape scenario suite](evaluation/) covering prompt injection, data exfiltration, tool misuse, privilege escalation and revocation clean-up;
-* tooling for the official [seL4 tutorials](https://github.com/seL4/sel4-tutorials), starting with **capabilities** and **IPC**, built and booted in QEMU.
+* tooling for the official [seL4 tutorials](https://github.com/seL4/sel4-tutorials), starting with **capabilities** and **IPC**, built and booted in [QEMU](https://www.qemu.org/).
+
+## Documentation and learning path
+
+New to the project? Read the [documentation site](https://joe-heffer.github.io/agentic-seL4/) on GitHub Pages, or follow the progressive path from simple to complex in the [documentation hub](docs/README.md):
+
+```mermaid
+flowchart LR
+    A["Getting started<br/>(Python-only to seL4)"] --> B["Core concepts<br/>(Threat model &amp; CDT)"]
+    B --> C["Specifications<br/>(Sandbox &amp; proofs)"]
+    C --> D["Subsystems &amp; scale<br/>(Evaluation, prover &amp; HPC)"]
+```
+
+* **Start here:** [Getting started](docs/getting-started.md) — tiered quick start (Python-only checks first, then Docker/QEMU, Isabelle and HPC).
+* **Understand the design:** [Core concepts](docs/concepts.md) and [Capabilities and the CDT](docs/capabilities-and-cdt.md).
+* **Go deep:** [Sandbox specification](docs/spec/sandbox.md) and [Formal proving specification](docs/spec/proofs.md).
+* **External reading:** [Curated external resources](docs/resources.md) (seL4, Isabelle/HOL, AFP, AgentDojo, InjecAgent and ARIA Safeguarded AI).
 
 ## Project framework
 
@@ -64,14 +82,18 @@ Other targets:
 | `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |
 | `sandbox/` | Reference model of the capability monitor, and the monitor’s C interface |
 | `evaluation/` | Agent-escape scenarios and their runner |
-| `benchmarks/` | Performance measurements (P1, P2); empty so far |
+| `benchmarks/` | Frozen proving and retrieval benchmark suites (`proving/`, `retrieval/`) and planned P1/P2 performance benchmarks |
 | `proofs/` | Formal proving strand: Isabelle/HOL starter theories, provenance records and static auditor |
+| `agentlog/` | Activity log showing what the project’s AI agents are doing (`make agents`) |
 | `hpc/` | Snakemake HPC orchestration workflow, profiles and Stanage Slurm + Apptainer scripts |
 | `tutorials/<name>/` | Your solutions, copied over the generated tutorial before each build |
 | `docs/project/` | Objectives, metrics and the generated progress report |
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |
-| `docs/` | Notes on running seL4 and on capabilities |
-| `.github/workflows/` | seL4 smoke test, linting and framework tests, Dependabot auto-merge |
+| `docs/related-work.md` | Research the design builds on, with references |
+| `docs/` | [Documentation hub](docs/README.md): getting started, concepts, running seL4, capabilities and external resources |
+| `docs-site/`, `mkdocs.yml` | GitHub Pages documentation site configuration, landing page, assets and MkDocs hook |
+| `scripts/build_docs.py` | Stages Markdown, rewrites relative links, validates anchors/nav and runs MkDocs |
+| `.github/workflows/` | seL4 smoke test, linting and framework tests, documentation site deployment, Dependabot auto-merge |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
 
 ## Notes

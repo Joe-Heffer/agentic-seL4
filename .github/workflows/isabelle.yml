@@ -46,7 +46,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: workspace/.isabelle
-          key: isabelle2025-2-heaps-${{ hashFiles('proofs/theories/ROOT', 'proofs/theories/*.thy') }}
+          key: isabelle2025-2-heaps-${{ hashFiles('proofs/theories/ROOT', 'proofs/theories/**/*.thy') }}
           restore-keys: isabelle2025-2-heaps-
 
       - name: Prepare cache directory permissions
@@ -67,4 +67,16 @@ jobs:
             echo ""
             echo "* Session: \`Agentic_seL4\` (\`quick_and_dirty=false\`)"
             echo "* Wall-clock time: \`${elapsed}s\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the proof skeleton
+        env:
+          ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
+        run: |
+          set -o pipefail
+          scripts/isabelle.sh skeleton | tee skeleton.log
+          {
+            echo "### Proof skeleton"
+            echo ""
+            echo "* $(tail -n 1 skeleton.log)"
           } >> "$GITHUB_STEP_SUMMARY"

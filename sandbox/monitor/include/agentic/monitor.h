@@ -19,7 +19,9 @@
 
 #include <stdint.h>
 
-/* Request labels. */
+/* Request labels. A slot number is counted for its holder alone. A refused
+ * GRANT still takes a buffer from its last client, and a refused MINT still
+ * uses up its badge, so that other domains cannot tell that it was refused. */
 typedef enum agentic_op {
     AGENTIC_OP_GRANT = 1,      /* holder, object, rights           -> slot  */
     AGENTIC_OP_MINT = 2,       /* holder, object, rights, badge    -> slot  */
@@ -45,7 +47,7 @@ typedef enum agentic_status {
     AGENTIC_NO_SUCH_OBJECT = 2,
     AGENTIC_NO_SUCH_SLOT = 3,
     AGENTIC_BAD_RIGHTS = 4,     /* unknown bits, or narrow adding rights     */
-    AGENTIC_BADGE_IN_USE = 5,
+    AGENTIC_BADGE_IN_USE = 5,   /* requested before; badges are not reused  */
     AGENTIC_CLEANUP_FAILED = 6, /* revocation could not restore a clean state */
 } agentic_status_t;
 

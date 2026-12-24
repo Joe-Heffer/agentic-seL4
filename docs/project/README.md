@@ -1,6 +1,6 @@
 # Project framework
 
-How objectives, success criteria and progress metrics are recorded and reported.
+How objectives, success criteria and progress metrics are recorded and reported. See the [documentation hub](../README.md) for the full learning path across the repository.
 
 | File | Contents |
 | --- | --- |
@@ -11,11 +11,14 @@ How objectives, success criteria and progress metrics are recorded and reported.
 
 ## How the parts fit together
 
-```text
-project/plan.toml ──────────────┐
-sandbox/model (reference model) ├─► scripts/progress.py ─► docs/project/progress.md
-evaluation/scenarios/*.toml ────┤
-proofs/theories & provenance ───┘   (via proofs/audit.py)
+```mermaid
+flowchart LR
+    Plan["project/plan.toml"] --> Prog["scripts/progress.py"]
+    Model["sandbox/model"] --> Prog
+    Scen["evaluation/scenarios/*.toml"] --> Prog
+    Proofs["proofs/theories &amp; provenance"] --> Audit["proofs/audit.py"]
+    Audit --> Prog
+    Prog --> Report["docs/project/progress.md"]
 ```
 
 * Objectives are linked to success criteria, and criteria to metrics, in the register. `progress.py` refuses a register in which an objective has no criterion, a metric supports no criterion, or a reference points nowhere.

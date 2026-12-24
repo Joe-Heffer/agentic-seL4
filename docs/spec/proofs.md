@@ -1,16 +1,58 @@
 # Formal proving specification
 
-The design of Strand 2 (formal proving work) as it currently stands. It accompanies [sandbox.md](sandbox.md), which specifies the runtime monitor, and maps directly to objectives `O6` to `O10`, challenges `C5` to `C8`, criteria `S6` to `S10`, and planned theorems `THM-01` to `THM-11` in [`project/plan.toml`](../../project/plan.toml).
+The design of Strand 2 (formal proving work) as it currently stands. It accompanies [sandbox.md](sandbox.md), which specifies the runtime monitor, and maps directly to objectives `O6` to `O10`, challenges `C5` to `C8`, criteria `S6` to `S10`, and theorems `THM-01` to `THM-12` in [`project/plan.toml`](../../project/plan.toml). The research it draws on is listed in [related work](../related-work.md#formal-proving).
 
 ## Relationship to the reference model
 
-The executable reference model in [`sandbox/model`](../../sandbox/model) specifies the monitor’s state and operations. The Isabelle/HOL draft skeleton in [`proofs/theories/`](../../proofs/theories/) mirrors that structure:
+The executable reference model in [`sandbox/model`](../../sandbox/model) specifies the monitor’s state and operations. The [Isabelle/HOL](https://isabelle.in.tum.de/) draft skeleton in [`proofs/theories/`](../../proofs/theories/) mirrors that structure:
 
 * `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
+* `Agentic_Semantics.thy` defines the six operations, the actions of domains and tool servers, and set-up, as executable functions that mirror `monitor.py`.
 * `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
-* Once transitions are formalised in Isabelle, the scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) can cross-check the abstract specification against both the Python reference model and the seL4 implementation.
+* `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
+* [`skeleton/`](../../proofs/theories/skeleton/) states the remaining theorems, with `sorry` where a proof is missing. See [Proof skeleton](#proof-skeleton).
+* The scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) is intended to cross-check `Agentic_Semantics.thy` against both the Python reference model and the seL4 implementation.
+
+```mermaid
+flowchart LR
+    HOL["Isabelle/HOL<br/>(Main)"] --> Model["Agentic_Model.thy"]
+    Model --> Sem["Agentic_Semantics.thy"]
+    Sem --> Skel["skeleton/<br/>(THM-01 to THM-11)"]
+    Inv --> Skel
+    Dyn --> Skel
+    Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
+    Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
+    Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
+    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "planned: THM-08" .-> Skel
+    L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Skel
+```
 
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
+
+While a proof is being developed, `python3 -m proofs.prover check` gives a quick answer about one snippet from a long-running Isabelle server, including the goals that remain, and applies the same token audit. The session build is still what decides whether a theorem is proved, because a server session accepts `sorry` and checks only the snippet and its imports.
+
+## Proof skeleton
+
+[`proofs/theories/skeleton/`](../../proofs/theories/skeleton/) holds the finished shape of the proof. Its theorems are derived from smaller lemmas, and the lemmas may still be `sorry`. This shows early whether the lemmas are enough to give the theorems, and lets each lemma be proved separately.
+
+The skeleton is its own session, `Agentic_seL4_Skeleton`, because `sorry` makes Isabelle accept any statement. `Agentic_seL4` cannot import it, `proofs/audit.py` rejects a theorem marked `proved` while it is there, and metric V2 counts what is missing. A file moves to `proofs/theories/` when it and everything it imports are free of `sorry`.
+
+The skeleton covers the proofs only. The other success criteria (a running system, red-team results, usability and adoption) are measured, not proved. Nor do the theorems cover timing channels, the sanitiser’s choice of what to accept, or a supervisor whose requests depend on secret data.
+
+### Where the models differ
+
+`THM-08` to `THM-10` use `Agentic_Flow_System.thy`, a model with individual capabilities, their derivation, tool queues, calls in flight and sanitisers. The reference model and `Agentic_Semantics.thy` follow the same rules for numbering capabilities, for the cut-off when a taint rises, and for passing a capability on. These differences remain:
+
+| Point | Reference model | `Agentic_Flow_System` |
+| --- | --- | --- |
+| Wiping a buffer | Automatic when the client loses it, or at the next grant if the client’s taint is above the buffer’s label | A separate request |
+| Clients of a buffer | One besides the server. A grant takes the buffer from the client before | Any number |
+| Clean-up of queues and calls | By badge, so a copy elsewhere keeps a message alive | By the capability that sent the message |
+| Badges | Used up when first requested | Not modelled |
+
+Until the models agree, no refinement proof can connect an implementation to both.
+
+None of these rows is known to leak. Clean-up by badge would let a tainted domain decide whether another domain’s message survives, but only if it could hold `write` or `call` on an object that an untainted domain observes. The [`tight` condition](#configuration-condition) rules that out.
 
 ## Dynamic policy model (C5)
 
@@ -23,18 +65,43 @@ To model dynamic policies without abandoning information-flow guarantees:
 * Taint monotonicity (invariant I6, `THM-06`) ensures domains cannot regain lowered labels after observing confidential data.
 * Revocation non-interference (`THM-10`) must show that revocation and its clean-up protocol do not themselves introduce a covert channel across domains (for example, by exposing whether a victim held a capability or queued message).
 
+## Permissions that change after boot (`THM-12`)
+
+`Agentic_Dynamic_Flow.thy` proves `dynamic_permission_noninterference`. An observer at level L sees every domain whose taint is within L (its rights, taint and observations) and the contents of every object whose label is within L. If two systems look the same to that observer, they still look the same after any sequence of supervisor requests and domain actions. The corollary `boot_secrets_stay_hidden` starts from a booted system in which no domain holds any rights, so every permission in the run is granted after boot.
+
+The model works as follows:
+
+* **State**: the rights each domain holds on each object, taints, object labels, object contents and each domain’s observations all change at run time. Only clearances are fixed.
+* **Requests**: grant (covering `mint`), narrow, revoke, taint and wipe, in any order. Raising a taint removes `write` and `call` wherever the new taint is not admitted.
+* **Domains**: each is an arbitrary function from what it can see to its next action, so a compromised agent is included. Actions check only that a right is held. The cut-off of rights when a taint rises is what makes this safe.
+* **Link to the capability model**: `flow_view_invariant` shows that the abstract invariant is equivalent to `inv_flow_admissible` (I5) on a `monitor_state`.
+
+### Configuration condition
+
+The theorem assumes `tight`: every object has a clearance, and that clearance is within the object’s own label. No write can then raise a label. The condition concerns the boot configuration, and needs no run-time check.
+
+The condition cannot simply be dropped. `label_upgrade_leaks` proves that with an unlabelled buffer that admits every label, a tainted agent can choose whether to write to the buffer. The write raises the buffer’s label, the next reader is tainted and loses its network access, and the external service learns one bit from whether that reader’s message arrives. The Python reference model prevents this by refusing a write to a buffer or store unless the writer’s taint is within the object’s label (scenario EXF-006). It applies the rule to memory only, so its tool endpoints inside the system can still admit labels they do not carry.
+
+### Limits
+
+* **Passing capabilities on** follows the same rule as `transfer` in the reference model, but moves rights between domains without a derivation tree.
+* **The schedule and the supervisor’s requests are the same in both runs.** A supervisor that reacts to secret data, and timing channels, are not covered.
+* **Revocation acts on one domain and object at a time.** The cascade through the derivation tree, message queues, in-flight calls, suspension and automatic buffer wiping are left to `THM-07` and `THM-10`.
+* **Sanitiser routes** (`declassify`) are left to `THM-08` and `THM-09`.
+* **There is no refinement proof** from this model to the reference model or to seL4 (`THM-11`).
+
 ## Declassification (O8)
 
-Strict non-interference forbids any flow from labelled data to external services, which prevents useful tasks such as reporting redacted summaries (scenario BEN-002). Declassification is therefore modelled explicitly as release through a trusted sanitiser (`THM-08`), drawing on declassification theory and bounded-deducibility security:
+Strict non-interference forbids any flow from labelled data to external services, which prevents useful tasks such as reporting redacted summaries (scenario BEN-002). Declassification is therefore modelled explicitly as release through a trusted sanitiser (`THM-08`), drawing on declassification theory and [bounded-deducibility security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) from the [Archive of Formal Proofs](https://www.isa-afp.org/):
 
 * The sanitiser is the only outbound route permitted to a tainted domain (invariant I8).
 * The formal bound specifies what an external observer may deduce across allowed sanitiser outputs, keeping the sanitiser’s application-layer filtering assumptions explicit (challenge C4 in [objectives.md](../project/objectives.md)).
 
 ## Refinement, Microkit and upstream l4v (C6, C7)
 
-* **Refinement (`THM-11`)**: the abstract monitor policy theorems (`THM-01` to `THM-10`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology.
+* **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. The abstract monitor policy theorems (`THM-01` to `THM-10`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology.
 * **Microkit abstraction proofs (C6)**: if the sandbox moves from a dedicated capability monitor to an extended Microkit ([sandbox.md](sandbox.md#platform-c1)), Microkit’s SMT and Isabelle abstraction proofs must be updated to match the new dynamic capability operations.
-* **Upstream l4v alignment (C7)**: Proofcraft restructured upstream `l4v` in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**, anchored to the pinned `seL4/verification-manifest` (`default.xml`, recorded 2026-12-20):
+* **Upstream l4v alignment (C7)**: [Proofcraft](https://proofcraft.systems/) restructured upstream [`l4v`](https://github.com/seL4/l4v) in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**, anchored to the pinned [`seL4/verification-manifest`](https://github.com/seL4/verification-manifest) (`default.xml`, recorded 2026-12-20):
   * `isabelle`: `refs/tags/Isabelle2025-2` (`ts-2025-2`)
   * `l4v`: `3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f` (2026-12-18, post–September 2026 architecture split)
   * `seL4`: `6afa59fbcddffdb7029ab5559c10a0cad5caaa74`
@@ -56,7 +123,27 @@ AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** 
 * Evaluation on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs (**AI2**) must document checks for training-data contamination.
 * Human effort (**AI3**), rejection/misleading-attempt rate (**AI4**) and compute cost (**AI6**) are recorded as manual `[[measurement]]` entries so AI speed-ups are backed by evidence rather than anecdote.
 
+### Monitoring prover runs
+
+An `eval` run reports to the [agent log](../../agentlog/README.md) as it works: the start and end of each attempt, obligations completed, and obligations left for a human. A run that crashes, hangs or is killed can therefore be seen from outside. The log is for watching runs. The SQLite run store and `summary.json` remain the evidence for metrics.
+
+### Premise search and held-out facts
+
+`python3 -m proofs.prover search` indexes the project’s theories with selected l4v and AFP sessions, at the versions pinned in `proofs/docker/Dockerfile`. It reads source text and does not run Isabelle, so it works without building l4v’s heaps. The [proofs README](../../proofs/README.md#searching-for-facts) describes its use and limits.
+
+A proof worker that can look up a held-out lemma makes pass@k (**AI2**) meaningless, so held-out facts are removed before the index is built and never reach the saved copy:
+
+* `benchmarks/proving/holdout.toml` lists the held-out facts, theories and sessions. It is empty until the benchmark (issue #32) is chosen.
+* Removing a fact also removes any declaration whose text contains the same proposition, such as a copy for another architecture or a locale assumption, and any `lemmas` alias that names it.
+* An entry that matches nothing in an indexed session is an error, so a misspelt name cannot leave its lemma in the index.
+* A lemma that was restated in different words, or that follows from a held-out one, is not detected. The benchmark has to list those itself.
+
+The `eval` command retrieves from the project’s own theories only, because `Agentic_seL4` cannot load l4v or AFP facts.
+
 ## Open questions
 
+* Should the reference model refuse to `narrow` the monitor’s original capabilities, as it refuses to `revoke` them? At present narrowing one breaks I4. `Agentic_Semantics.thy` refuses.
+* Should queued messages and calls in flight be cleaned up by the capability that sent them, and not by badge? See [Where the models differ](#where-the-models-differ).
+* Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
 * What contamination-check protocol should govern the held-out seL4 and AFP benchmark for AI2?

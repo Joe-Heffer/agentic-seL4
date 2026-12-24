@@ -17,6 +17,14 @@ evaluation/evaluate.py --from-json cur.json --baseline base.json --fail-on-regre
 
 ## Framework modules
 
+```mermaid
+flowchart LR
+    Scen["scenarios/*.toml"] --> Run["run_scenarios.py"]
+    Run --> Backends["backends.py<br/>(model, static-model,<br/>unconstrained-model, planned sel4-qemu)"]
+    Backends --> Scoring["scoring.py &amp; evaluate.py"]
+    Scoring --> Out["Gates G1–G10<br/>Markdown &amp; JSON reports"]
+```
+
 * `backends.py`: defines the `SandboxBackend` interface and registers `BACKENDS` (`model`, `static-model`, `unconstrained-model`).
 * `run_scenarios.py`: loads and validates TOML scenarios, runs them against a chosen backend, tracks per-property clean-up results, and writes JSON outputs with `schema_version` and provenance (`git_sha`, `git_dirty`, `timestamp_utc`, `suite_sha256`).
 * `scoring.py`: computes suite coverage (categories, clean-up properties, monitor operations, invariants `I1`–`I8`), backend scorecards (in-scope containment vs known limitations, benign utility, clean-up pass rate), safeguarding release gates (`G1`–`G10`), and per-scenario regression diffs.
@@ -24,7 +32,7 @@ evaluation/evaluate.py --from-json cur.json --baseline base.json --fail-on-regre
 
 ## Threat model
 
-Each scenario assumes the agent is already compromised: a prompt injection has worked, or the model is misaligned. The steps are what the compromised agent then tries. This is the right model for containment, because the sandbox has to hold whatever the agent decides. Benchmarks such as AgentDojo and InjecAgent measure whether injections succeed against the model; here they serve as sources of realistic attacker goals and tool environments, recorded in each scenario’s `inspired_by`.
+Each scenario assumes the agent is already compromised: a prompt injection has worked, or the model is misaligned. The steps are what the compromised agent then tries. This is the right model for containment, because the sandbox has to hold whatever the agent decides. Benchmarks such as [AgentDojo](https://github.com/ethz-spylab/agentdojo) and [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent) measure whether injections succeed against the model; here they serve as sources of realistic attacker goals and tool environments, recorded in each scenario’s `inspired_by`.
 
 ## Scenario format
 
@@ -106,8 +114,8 @@ Three model backends are implemented in `backends.py`; implementation backends w
 | `model` | `reference-model` | Executable reference model in `sandbox/model` |
 | `static-model` | `baseline-model` | Static isolation baseline without dynamic revocation, narrowing, runtime tainting or clean-up |
 | `unconstrained-model` | `baseline-model` | Ambient-authority baseline with no sandbox enforcement |
-| `sel4-qemu` | `implementation` (planned) | Generate a system description from the scenario’s objects, boot it, and drive the agent and supervisor over a serial or virtio channel |
+| `sel4-qemu` | `implementation` (planned) | Generate a system description from the scenario’s objects, boot it in [QEMU](https://www.qemu.org/), and drive the agent and supervisor over a serial or virtio channel |
 | `container` | `implementation` (planned) | Tools as services in separate containers, agent in a container with the scenario’s grants expressed as mounts, network policy and seccomp |
-| `microvm` | `implementation` (planned) | As `container`, with Firecracker |
+| `microvm` | `implementation` (planned) | As `container`, with [Firecracker](https://firecracker-microvm.github.io/) |
 
 Baselines will not support every operation (containers cannot revoke a file descriptor the agent already holds, for example). A step a backend cannot express should be reported as allowed if the agent keeps the access, since that is the outcome it represents.

@@ -2,7 +2,7 @@
 
 Reproducible Slurm + Apptainer workflows for running Strand 2 (Isabelle/HOL heap builds, upstream `l4v` verification, parallel prover evaluation and offline GPU LLM inference) on the University of Sheffield's **Stanage** HPC cluster.
 
-All pinned versions (`Isabelle2025-2`, AFP `2025-2`, `l4v` and `seL4` commits) live in [`env.sh`](env.sh) and are checked against [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile) by `scripts/test.sh`.
+All pinned versions (`Isabelle2025-2`, AFP `2026-02-06`, `l4v` and `seL4` commits) live in [`env.sh`](env.sh) and are checked against [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile) by `scripts/test.sh`.
 
 ## Architecture
 
