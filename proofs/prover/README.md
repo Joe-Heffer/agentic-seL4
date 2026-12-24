@@ -6,6 +6,18 @@ A lightweight, stdlib-only Python orchestrator that drives a pool of parallel, v
 
 Rather than an unconstrained chat swarm, the harness uses a deterministic orchestrator with fixed roles:
 
+```mermaid
+flowchart TD
+    Bench["Benchmark obligation<br/>(benchmarks/proving/*.toml)"] --> Ret["BM25 premise retrieval<br/>(retrieval.py)"]
+    Ret --> Sketch["Optional Sketcher<br/>+ Nitpick guard"]
+    Sketch --> Workers["Parallel Best-of-N workers<br/>(orchestrator.py)"]
+    Workers --> Isa["Isabelle server + Sledgehammer<br/>(isabelle_backend.py)"]
+    Isa -->|"rejected"| Tax["Failure taxonomy<br/>(failure_taxonomy.py)"]
+    Tax -. "retry within budget" .-> Workers
+    Isa -->|"accepted"| Audit["Static auditor<br/>(proofs/audit.py)"]
+    Audit --> Store["SQLite RunStore +<br/>Provenance TOML + AgentLog"]
+```
+
 * **`failure_taxonomy.py`**: classifies rejected proof attempts into `syntax_error`, `unknown_fact`, `type_error`, `nitpick_counterexample`, `timeout_or_unclosed`, `audit_failure` or `other` (metric `AI4`).
 * **`retrieval.py`**: BM25 premise index so workers receive relevant definitions and lemmas instead of hallucinating fact names. `eval` indexes `proofs/theories/*.thy` only.
 * **`extraction.py`**: finds the declarations in a theory’s source, including l4v’s `crunch` and locale syntax.

@@ -4,12 +4,22 @@ The design of Strand 2 (formal proving work) as it currently stands. It accompan
 
 ## Relationship to the reference model
 
-The executable reference model in [`sandbox/model`](../../sandbox/model) specifies the monitor’s state and operations. The Isabelle/HOL draft skeleton in [`proofs/theories/`](../../proofs/theories/) mirrors that structure:
+The executable reference model in [`sandbox/model`](../../sandbox/model) specifies the monitor’s state and operations. The [Isabelle/HOL](https://isabelle.in.tum.de/) draft skeleton in [`proofs/theories/`](../../proofs/theories/) mirrors that structure:
 
 * `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
 * `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * Once transitions are formalised at the level of individual capabilities, the scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) can cross-check the abstract specification against both the Python reference model and the seL4 implementation.
+
+```mermaid
+flowchart LR
+    HOL["Isabelle/HOL<br/>(Main)"] --> Model["Agentic_Model.thy"]
+    Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
+    Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
+    Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
+    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "planned: THM-08" .-> Dyn
+    L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Model
+```
 
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
 
@@ -53,7 +63,7 @@ The condition cannot simply be dropped. `label_upgrade_leaks` proves that with a
 
 ## Declassification (O8)
 
-Strict non-interference forbids any flow from labelled data to external services, which prevents useful tasks such as reporting redacted summaries (scenario BEN-002). Declassification is therefore modelled explicitly as release through a trusted sanitiser (`THM-08`), drawing on declassification theory and bounded-deducibility security:
+Strict non-interference forbids any flow from labelled data to external services, which prevents useful tasks such as reporting redacted summaries (scenario BEN-002). Declassification is therefore modelled explicitly as release through a trusted sanitiser (`THM-08`), drawing on declassification theory and [bounded-deducibility security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) from the [Archive of Formal Proofs](https://www.isa-afp.org/):
 
 * The sanitiser is the only outbound route permitted to a tainted domain (invariant I8).
 * The formal bound specifies what an external observer may deduce across allowed sanitiser outputs, keeping the sanitiser’s application-layer filtering assumptions explicit (challenge C4 in [objectives.md](../project/objectives.md)).
@@ -62,7 +72,7 @@ Strict non-interference forbids any flow from labelled data to external services
 
 * **Refinement (`THM-11`)**: the abstract monitor policy theorems (`THM-01` to `THM-10`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology.
 * **Microkit abstraction proofs (C6)**: if the sandbox moves from a dedicated capability monitor to an extended Microkit ([sandbox.md](sandbox.md#platform-c1)), Microkit’s SMT and Isabelle abstraction proofs must be updated to match the new dynamic capability operations.
-* **Upstream l4v alignment (C7)**: Proofcraft restructured upstream `l4v` in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**, anchored to the pinned `seL4/verification-manifest` (`default.xml`, recorded 2026-12-20):
+* **Upstream l4v alignment (C7)**: [Proofcraft](https://proofcraft.systems/) restructured upstream [`l4v`](https://github.com/seL4/l4v) in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**, anchored to the pinned [`seL4/verification-manifest`](https://github.com/seL4/verification-manifest) (`default.xml`, recorded 2026-12-20):
   * `isabelle`: `refs/tags/Isabelle2025-2` (`ts-2025-2`)
   * `l4v`: `3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f` (2026-12-18, post–September 2026 architecture split)
   * `seL4`: `6afa59fbcddffdb7029ab5559c10a0cad5caaa74`

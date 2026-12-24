@@ -1,6 +1,6 @@
 # Formal proving work
 
-Strand 2: the Isabelle/HOL proofs that the sandbox enforces its policy, and the AI-assisted tooling used to develop them. Objectives (`O6` to `O10`), success criteria (`S6` to `S10`) and metrics (`V1` to `V6`, `AI1` to `AI6`, `R2`) are defined in [objectives.md](../docs/project/objectives.md) and [metrics.md](../docs/project/metrics.md), and registered in [`project/plan.toml`](../project/plan.toml). The design specification is in [docs/spec/proofs.md](../docs/spec/proofs.md).
+Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbox enforces its policy (aligned with upstream [`l4v`](https://github.com/seL4/l4v) and the [Archive of Formal Proofs](https://www.isa-afp.org/)), and the AI-assisted tooling used to develop them. Objectives (`O6` to `O10`), success criteria (`S6` to `S10`) and metrics (`V1` to `V6`, `AI1` to `AI6`, `R2`) are defined in [objectives.md](../docs/project/objectives.md) and [metrics.md](../docs/project/metrics.md), and registered in [`project/plan.toml`](../project/plan.toml). The design specification is in [docs/spec/proofs.md](../docs/spec/proofs.md); see the [documentation hub](../docs/README.md) for the wider learning path.
 
 ## Layout
 

@@ -4,7 +4,7 @@ The design of the secure sandbox as it currently stands. The reference model in 
 
 ## Platform (C1)
 
-Microkit and CAmkES fix the capability distribution at build time and do not let one protection domain create, narrow or revoke capabilities in another while the system runs. The sandbox therefore uses a **dedicated capability monitor built on the seL4 API**: a component started with authority over the agent and tool domains (from a capDL specification or a custom root task) that carries out the operations below with `seL4_CNode_*` calls.
+[Microkit](https://github.com/seL4/microkit) and [CAmkES](https://docs.sel4.systems/projects/camkes/) fix the capability distribution at build time and do not let one protection domain create, narrow or revoke capabilities in another while the system runs. The sandbox therefore uses a **dedicated capability monitor built on the seL4 API**: a component started with authority over the agent and tool domains (from a [capDL](https://docs.sel4.systems/projects/capdl/) specification or a custom root task) that carries out the operations below with `seL4_CNode_*` calls (see the [seL4 Reference Manual](https://sel4.systems/Info/Docs/seL4-manual-latest.pdf)).
 
 This needs no changes to existing tools, maps one to one onto the reference model, and gives the monitor full control of the derivation tree, including the per-grant intermediate copies that revocation relies on. The cost is more custom code in the trusted base (metric P3) and a design that is less familiar to teams using Microkit, which matters for reuse (S5).
 
@@ -65,6 +65,29 @@ Tool servers also report labels: when a tool replies with labelled data (a crede
 ## Revocation clean-up protocol (C2)
 
 `seL4_CNode_Revoke` empties slots and nothing else. The monitor runs the following sequence for every revocation, narrowing and taint-triggered cut-off:
+
+```mermaid
+sequenceDiagram
+    participant Sup as Supervisor
+    participant Mon as Capability monitor
+    participant Agent as Agent PD
+    participant Tool as Tool server
+
+    Sup->>Mon: revoke(slot) / narrow / taint cut-off
+    Mon->>Agent: 1. Suspend affected threads (seL4_TCB_Suspend)
+    Mon->>Mon: 2. Revoke &amp; delete intermediate cap (unmaps frames)
+    Mon->>Mon: 3. Wipe per-client shared buffers &amp; reset labels
+    Mon->>Tool: 4. Drain queued messages for revoked badge
+    Tool-->>Mon: Queue cleared (ack)
+    Mon->>Tool: 5. Abort in-flight calls for revoked badge
+    Tool-->>Mon: In-flight calls aborted (ack)
+    alt All steps succeed
+        Mon->>Agent: 6. Resume threads
+        Mon-->>Sup: OK
+    else Any step fails
+        Mon-->>Sup: AGENTIC_CLEANUP_FAILED (Agent left suspended)
+    end
+```
 
 1. **Suspend** every thread of every domain that holds an affected capability (`seL4_TCB_Suspend`), so that nothing races the clean-up.
 2. **Revoke and delete** the capabilities in the monitor’s intermediate slot. Deleting a frame capability that is mapped also unmaps it.

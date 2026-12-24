@@ -1,6 +1,6 @@
 # Secure sandbox
 
-Code for strand 1: the system that contains AI agents and enforces their permissions at run time. The design is specified in [docs/spec/sandbox.md](../docs/spec/sandbox.md).
+Code for strand 1: the system that contains AI agents and enforces their permissions at run time. Start with [Core concepts](../docs/concepts.md) and [Capabilities and the CDT](../docs/capabilities-and-cdt.md) for background; the authoritative design is in [docs/spec/sandbox.md](../docs/spec/sandbox.md).
 
 | Path | Contents | Status |
 | --- | --- | --- |
@@ -29,3 +29,8 @@ Run the tests with `make test`, or on their own with `python3 -m unittest discov
 The operation names in `agentic_model.OPERATIONS` must match the `AGENTIC_OP_*` values in `monitor.h` and the `[[operation]]` tables in `project/plan.toml`. `make test` checks all three.
 
 What the model leaves out is listed at the end of the specification.
+
+## Next steps
+
+* Test the model against attack, clean-up and benign scenarios in [Agent-escape evaluation](../evaluation/README.md).
+* Explore the rest of the learning path in the [documentation hub](../docs/README.md).
