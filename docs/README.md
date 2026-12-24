@@ -32,7 +32,7 @@ flowchart LR
 | 5 | [HPC workflows](../hpc/README.md) & [Docker worker pool](../proofs/docker/README.md) | Containerised Isabelle server pools and reproducible Snakemake/Slurm sweeps on Stanage | Infrastructure and experiment runners | Stage 4 |
 | 5 | [Agent activity log](../agentlog/README.md) & [Benchmarks](../benchmarks/README.md) | Observing coding and prover agents (`make agents`) and storing benchmark suites/results | Operators and contributors | Stage 1 |
 
-For authoritative upstream documentation, papers and related benchmarks, see [External resources and further reading](resources.md).
+For the research literature behind the design, see [Related work](related-work.md); for authoritative upstream documentation, tools and benchmarks, see [External resources and further reading](resources.md).
 
 ## Lookup by task
 
@@ -40,6 +40,7 @@ For authoritative upstream documentation, papers and related benchmarks, see [Ex
 | --- | --- |
 | Run all fast checks without Docker or Isabelle | [Getting started — Tier 1](getting-started.md#tier-1-python-only-no-docker-or-isabelle) |
 | Understand why seL4 and dynamic tainting are used | [Core concepts](concepts.md) |
+| Read the research literature behind the design | [Related work](related-work.md) |
 | Run the `capabilities` or `ipc` seL4 tutorial | [Getting started — Tier 2](getting-started.md#tier-2-sel4-tutorials-with-docker-and-qemu) and [Running seL4](running-sel4.md) |
 | Write a new agent-escape scenario | [Agent-escape evaluation](../evaluation/README.md#scenario-format) |
 | Inspect or change the monitor’s C interface | [`sandbox/monitor/include/agentic/monitor.h`](../sandbox/monitor/include/agentic/monitor.h) and [Sandbox specification](spec/sandbox.md) |

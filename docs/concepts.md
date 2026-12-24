@@ -85,7 +85,7 @@ The monitor therefore treats revocation, narrowing and taint cut-off as a **six-
 
 1. **Suspend** every affected thread so nothing races the clean-up.
 2. **Revoke and delete** the monitor’s intermediate capability slot (unmapping frames).
-3. **Wipe** per-client shared buffers and reset their labels.
+3. **Wipe** per-client shared buffers before reuse (their label stays fixed).
 4. **Drain** queued messages carrying the revoked badge from tool servers.
 5. **Abort** in-flight calls from the revoked badge without replying.
 6. **Resume** the suspended threads (or leave them suspended and report failure if any step fails).

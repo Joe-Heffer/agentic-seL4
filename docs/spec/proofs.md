@@ -1,6 +1,6 @@
 # Formal proving specification
 
-The design of Strand 2 (formal proving work) as it currently stands. It accompanies [sandbox.md](sandbox.md), which specifies the runtime monitor, and maps directly to objectives `O6` to `O10`, challenges `C5` to `C8`, criteria `S6` to `S10`, and theorems `THM-01` to `THM-12` in [`project/plan.toml`](../../project/plan.toml).
+The design of Strand 2 (formal proving work) as it currently stands. It accompanies [sandbox.md](sandbox.md), which specifies the runtime monitor, and maps directly to objectives `O6` to `O10`, challenges `C5` to `C8`, criteria `S6` to `S10`, and theorems `THM-01` to `THM-12` in [`project/plan.toml`](../../project/plan.toml). The research it draws on is listed in [related work](../related-work.md#formal-proving).
 
 ## Relationship to the reference model
 
@@ -51,7 +51,7 @@ The model works as follows:
 
 The theorem assumes `tight`: every object has a clearance, and that clearance is within the object’s own label. No write can then raise a label. The condition concerns the boot configuration, and needs no run-time check.
 
-The condition cannot simply be dropped. `label_upgrade_leaks` proves that with an unlabelled buffer that admits every label (the reference model’s default), a tainted agent can choose whether to write to the buffer. The write raises the buffer’s label, the next reader is tainted and loses its network access, and the external service learns one bit from whether that reader’s message arrives. The Python reference model behaves in the same way, and neither its invariant checks nor its leak oracle report it.
+The condition cannot simply be dropped. `label_upgrade_leaks` proves that with an unlabelled buffer that admits every label, a tainted agent can choose whether to write to the buffer. The write raises the buffer’s label, the next reader is tainted and loses its network access, and the external service learns one bit from whether that reader’s message arrives. The Python reference model prevents this by refusing a write to a buffer or store unless the writer’s taint is within the object’s label (scenario EXF-006). It applies the rule to memory only, so its tool endpoints inside the system can still admit labels they do not carry.
 
 ### Limits
 
@@ -113,7 +113,7 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 
 ## Open questions
 
-* Should the monitor enforce the `tight` condition when objects are created, or should the reference model stop raising labels on writes?
+* Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
 * Should `transfer` in the reference model compare the sender’s and recipient’s taints, and hide the reason for a refusal from the sender?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
 * What contamination-check protocol should govern the held-out seL4 and AFP benchmark for AI2?

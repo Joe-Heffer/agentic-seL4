@@ -733,8 +733,7 @@ qed (simp_all add: s_def t_def w_defs)
 section \<open>The configuration condition is needed\<close>
 
 text \<open>
-  The buffer starts unlabelled and admits every label, the default in the reference
-  model. The high agent writes to it only if the secret is 1. That raises the label,
+  The buffer starts unlabelled and admits every label. The high agent writes to it only if the secret is 1. That raises the label,
   so the low agent is tainted by its read and loses the network. The network learns
   the secret from whether the low agent's message arrives.
 \<close>

@@ -17,6 +17,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `project/plan.toml` | Single machine-readable register of objectives, criteria, metrics, operations, and theorems |
 | `docs/project/progress.md` | Generated progress report (**do not edit by hand**; run `make progress`) |
 | `docs/spec/` | Living design specs (`sandbox.md`, `proofs.md`) updated alongside code |
+| `docs/related-work.md` | Research the design builds on or resembles, with references |
 | `sandbox/model/` | Executable Python reference model (`agentic_model`) and unit tests |
 | `sandbox/monitor/include/agentic/monitor.h` | C11 supervisor–monitor control interface |
 | `evaluation/` | Agent-escape TOML scenarios (`scenarios/`) and runner (`run_scenarios.py`) |
@@ -108,6 +109,7 @@ Timings, disk use and background are in [`docs/running-sel4.md`](docs/running-se
 * **CLI, Makefile, and image sync:** `scripts/sel4.sh` commands must match `Makefile` `.PHONY` targets, and the `trustworthysystems/camkes` image reference must be identical across `scripts/sel4.sh`, `.devcontainer/devcontainer.json`, and `.github/workflows/sel4-smoke.yml`.
 * **Proof hygiene and provenance:** Never introduce axioms or leave `sorry`/`oops` in proved theorems. Any theorem with `proved_by = "ai-assisted"` or `"ai-auto"` in `project/plan.toml` requires a valid TOML record in `proofs/provenance/` (validated by `make audit-proofs`).
 * **Pinned manifest:** Every project in `sel4/tutorials-manifest.xml` must be pinned to a commit SHA and validate against `sel4/tutorials-manifest.rng` via `xmllint`.
+* **Acknowledge earlier work:** Ground new features in existing research where possible. Record the closest earlier work, and what differs, in `docs/related-work.md` in the same PR. Look up every citation; never cite from memory.
 * **Specs stay in step:** Update `docs/spec/` in the same PR when design or behaviour changes. Write specs in the present tense; explain *why* a design changed in the commit message and PR description.
 
 ## seL4 monitor code

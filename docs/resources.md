@@ -1,6 +1,6 @@
 # External resources and further reading
 
-A curated list of upstream documentation, papers, repositories and benchmarks relevant to `agentic-seL4`, ordered roughly from introductory to advanced within each section.
+A curated list of upstream documentation, repositories, tools and benchmarks relevant to `agentic-seL4`, ordered roughly from introductory to advanced within each section. For the research literature the design builds on, see [Related work](related-work.md).
 
 ## seL4 and capability-based microkernels
 

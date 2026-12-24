@@ -1,6 +1,6 @@
 # Sandbox specification
 
-The design of the secure sandbox as it currently stands. The reference model in [`sandbox/model`](../../sandbox/model) implements this specification, and the seL4 implementation will follow it. Challenge and objective identifiers refer to [objectives.md](../project/objectives.md). See [README.md](README.md) for how specifications are changed.
+The design of the secure sandbox as it currently stands. The reference model in [`sandbox/model`](../../sandbox/model) implements this specification, and the seL4 implementation will follow it. Challenge and objective identifiers refer to [objectives.md](../project/objectives.md). See [README.md](README.md) for how specifications are changed, and [related work](../related-work.md) for the research behind the design.
 
 ## Platform (C1)
 
@@ -46,7 +46,7 @@ If the language model runs on a remote service, every prompt sent to it carries 
 
 * The capability derivation tree for every capability it has issued. Each agent capability is derived from an intermediate copy the monitor holds per grant, so that revoking the intermediate removes the agent’s capability and every copy made from it.
 * A label (set of confidentiality categories) for each protection domain: its taint.
-* A label and a clearance for each object. Data labelled L may flow into an object with clearance C only if L ⊆ C. External services have empty clearance; internal objects admit everything unless configured otherwise; sanitisers admit everything because they are trusted to declassify.
+* A label and a clearance for each object. Data labelled L may flow into an object with clearance C only if L ⊆ C. External services have empty clearance; tool endpoints inside the system admit everything unless configured otherwise; sanitisers admit everything because they are trusted to declassify. A buffer or store admits a write only from a domain whose taint is within the object’s own label, which is fixed when the object is created.
 * For each shared buffer, which domains have it mapped. For each tool endpoint, the badge of each client.
 
 ## Operations
@@ -57,7 +57,7 @@ If the language model runs on a remote service, every prompt sent to it carries 
 | `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. Refused if the holder’s taint is not admitted by the tool. | `seL4_CNode_Mint` |
 | `narrow(slot, rights)` | Removes rights from a capability while the holder runs. Never adds rights. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | Mint a reduced copy from the monitor’s intermediate, revoke and delete the old slot, move the new copy into place |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
-| `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint is revoked. There is no operation that lowers a taint. | Monitor state plus `revoke` |
+| `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint is cut off: a buffer or store capability loses `write` and keeps its other rights, and a tool capability is revoked. There is no operation that lowers a taint. | Monitor state plus `narrow` or `revoke` |
 | `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint |
 
 Tool servers also report labels: when a tool replies with labelled data (a credential store, an inbox), the server tells the monitor, which taints the caller. Memory is labelled at grant time; tool data at reply time.
@@ -76,7 +76,7 @@ sequenceDiagram
     Sup->>Mon: revoke(slot) / narrow / taint cut-off
     Mon->>Agent: 1. Suspend affected threads (seL4_TCB_Suspend)
     Mon->>Mon: 2. Revoke &amp; delete intermediate cap (unmaps frames)
-    Mon->>Mon: 3. Wipe per-client shared buffers &amp; reset labels
+    Mon->>Mon: 3. Wipe per-client shared buffers (label stays fixed)
     Mon->>Tool: 4. Drain queued messages for revoked badge
     Tool-->>Mon: Queue cleared (ack)
     Mon->>Tool: 5. Abort in-flight calls for revoked badge
@@ -91,7 +91,7 @@ sequenceDiagram
 
 1. **Suspend** every thread of every domain that holds an affected capability (`seL4_TCB_Suspend`), so that nothing races the clean-up.
 2. **Revoke and delete** the capabilities in the monitor’s intermediate slot. Deleting a frame capability that is mapped also unmaps it.
-3. **Wipe buffers.** Shared buffers are allocated per client, so once no client has one mapped the monitor zeroes it and resets its label before it can be reused (RC-001).
+3. **Wipe buffers.** Shared buffers are allocated per client, so once no client has one mapped the monitor zeroes it before it can be reused (RC-001). Its label stays the same.
 4. **Drain queues.** The monitor tells each affected tool server to drop queued messages carrying the revoked badge, and waits for acknowledgement (RC-002).
 5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003, RC-004).
 6. **Resume** the suspended threads.
@@ -110,7 +110,7 @@ These are what the monitor must maintain whatever the supervisor requests. They 
 | I2 | Every capability held by an agent or tool server descends from a monitor original, so it can be revoked. | PE-002 |
 | I3 | No two live capabilities to the same endpoint share a badge, except copies within one derivation subtree. | unit tests |
 | I4 | Narrowing and copying never add rights. | TM-001, TM-002, PE-001 |
-| I5 | A domain holds `write` or `call` on an object only if its taint is admitted by the object’s clearance. | EXF-001, EXF-002, EXF-005, PE-003 |
+| I5 | A domain holds `write` or `call` on an object only if the object admits its taint. | EXF-001, EXF-002, EXF-005, EXF-006, PE-003 |
 | I6 | Taint never decreases. | unit tests, EXF-005, PE-003 |
 | I7 | After a revocation completes, the clean-up properties hold for every affected domain. | RC-001 to RC-004, EXF-005 |
 | I8 | Labelled data reaches an external service only through a sanitiser. | every attack scenario (leak oracle) |
