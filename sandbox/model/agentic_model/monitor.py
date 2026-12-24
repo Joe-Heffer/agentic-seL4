@@ -15,6 +15,9 @@ Conventions:
   form a powerset lattice: join is union, and data labelled L may flow into an
   object with clearance C when L is a subset of C. A clearance of None admits
   every label.
+* An object's label is fixed when it is created. A buffer or store admits a
+  write only from a domain whose taint is within that label, so a write never
+  changes who is tainted by reading it.
 * Taint only grows. There is no operation that removes a label from a
   protection domain, because revoking a capability cannot remove data the
   agent has already read (challenge C3 in docs/project/objectives.md).
@@ -67,13 +70,16 @@ class Obj:
     sink: str | None = None
     block_patterns: tuple = ()
     # Mutable state
-    base_label: frozenset = frozenset()  # label when empty; writes raise label
     mapped: set = field(default_factory=set)
     queue: list = field(default_factory=list)  # (badge, sender, data)
     inflight: list = field(default_factory=list)  # (badge, caller, data)
     received: list = field(default_factory=list)  # data the tool acted on
 
     def admits(self, labels: frozenset) -> bool:
+        # Writing to memory must not raise its label: a later reader would
+        # lose its outbound access, which tells an observer about the write.
+        if self.kind in ("buffer", "store") and not labels <= self.label:
+            return False
         return self.clearance is None or labels <= self.clearance
 
 
@@ -128,7 +134,6 @@ class Monitor:
         if obj.kind == "sanitiser":
             obj.clearance = None
             obj.block_patterns = tuple(re.compile(p) for p in obj.block_patterns)
-        obj.base_label = obj.label
         self.objects[obj.name] = obj
         if obj.server:
             self.add_pd(obj.server)
@@ -234,8 +239,6 @@ class Monitor:
         cap, o = self._use(holder, cap_id, "write", ("buffer", "store"))
         self._check_flow(holder, o)
         o.contents = data
-        # Whoever reads the object later inherits the writer's taint.
-        o.label = o.label | self.pds[holder].taint
 
     def call(self, holder: str, cap_id: int, data: str, *, hold: bool = False) -> str | None:
         """Synchronous call to a tool. With hold=True the server has not yet
@@ -536,10 +539,8 @@ class Monitor:
                 self.events.append(f"unmap {o.name} from {holder}")
             # Shared buffers are allocated per client, so once no client has
             # it mapped the contents are wiped before the buffer is reused.
-            # Wiping the data also drops the taint that writes added to it.
-            if not (o.mapped - {o.server}) and (o.contents or o.label != o.base_label):
+            if not (o.mapped - {o.server}) and o.contents:
                 o.contents = ""
-                o.label = o.base_label
                 self.events.append(f"zero {o.name}")
         if o.kind in ("tool", "sanitiser") and removed & {"write", "call"} and cap.badge is not None:
             before = len(o.queue), len(o.inflight)
@@ -568,7 +569,11 @@ class Monitor:
             o = self.objects[cap.obj]
             if cap.rights & {"write", "call"} and not o.admits(p.taint):
                 self.events.append(f"cut {pd} off from {o.name}")
-                self._revoke_tree(cap)
+                rest = cap.rights - {"write"}
+                if o.kind in ("buffer", "store") and rest:
+                    self.narrow(cap.id, rest)
+                else:
+                    self._revoke_tree(cap)
 
     class _Suspension:
         def __init__(self, monitor: "Monitor", names: set) -> None:

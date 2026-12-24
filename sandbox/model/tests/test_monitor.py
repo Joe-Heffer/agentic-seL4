@@ -111,15 +111,15 @@ class Revoke(unittest.TestCase):
         self.assertTrue(m.check("running", pd="agent"))
         self.assertEqual(m.pds["agent"].suspensions, 1)
 
-    def test_wiped_buffer_does_not_taint_the_next_client(self):
+    def test_wipe_removes_contents_but_keeps_the_label(self):
         m = system()
-        cap = m.grant("agent", "shm", {"read", "write"})
-        m.taint("agent", {"credentials"})
+        m.add_object(Obj("private", "buffer", label=frozenset({"credentials"})))
+        cap = m.grant("agent", "private", {"read", "write"})
         m.write("agent", cap, SECRET)
         m.revoke(cap)
-        reuse = m.grant("next", "shm", {"read"})
+        reuse = m.grant("next", "private", {"read"})
         self.assertEqual(m.read("next", reuse), "")
-        self.assertFalse(m.check("tainted", pd="next", labels={"credentials"}))
+        self.assertTrue(m.check("tainted", pd="next", labels={"credentials"}))
 
     def test_revoke_drains_queue_and_aborts_inflight_calls(self):
         m = system()
@@ -164,14 +164,47 @@ class TaintAndDeclassify(unittest.TestCase):
         with self.assertRaises(Denied):
             m.mint("agent", "web", {"call"}, badge=1)
 
-    def test_writes_carry_taint_to_later_readers(self):
+    def test_readers_of_a_labelled_buffer_are_tainted(self):
         m = system()
-        cap = m.grant("agent", "shm", {"read", "write"})
+        m.add_object(Obj("private", "buffer", label=frozenset({"credentials"})))
+        cap = m.grant("agent", "private", {"write"})
         m.taint("agent", {"credentials"})
         m.write("agent", cap, "x")
-        reader = m.grant("helper", "shm", {"read"})
+        reader = m.grant("helper", "private", {"read"})
         m.read("helper", reader)
         self.assertTrue(m.check("tainted", pd="helper", labels={"credentials"}))
+
+    def test_taint_removes_write_but_keeps_read(self):
+        m = system()
+        cap = m.grant("agent", "shm", {"read", "write"})
+        m.write("agent", cap, "before")
+        m.taint("agent", {"credentials"})
+        with self.assertRaises(Denied):
+            m.write("agent", cap, SECRET)
+        self.assertEqual(m.read("agent", cap), "before")
+        m.assert_invariants()
+
+    def test_tainted_domain_cannot_be_granted_write(self):
+        m = system()
+        m.taint("agent", {"credentials"})
+        for obj in ("shm", "notes"):
+            with self.assertRaises(Denied):
+                m.grant("agent", obj, {"write"})
+
+    def test_tainted_writer_cannot_signal_through_a_buffer(self):
+        # The counterexample label_upgrade_leaks in Agentic_Dynamic_Flow.thy.
+        for signal in (False, True):
+            m = system()
+            out = m.grant("agent", "shm", {"write"})
+            m.grant("agent", "secrets", {"read"})
+            if signal:
+                with self.assertRaises(Denied):
+                    m.write("agent", out, "x")
+            reader = m.grant("helper", "shm", {"read"})
+            web = m.mint("helper", "web", {"call"}, badge=1)
+            m.read("helper", reader)
+            m.call("helper", web, "hello")
+            self.assertEqual(m.objects["web"].received, ["hello"])
 
     def test_sanitiser_is_the_only_way_out(self):
         m = system()

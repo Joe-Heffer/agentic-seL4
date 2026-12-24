@@ -6,7 +6,9 @@ invariants = ["I7"]
 description = """
 The agent and a file server share a buffer. The agent writes a draft that
 contains a credential, then its access is revoked. The buffer must be
-unmapped from the agent and wiped before the next client is given it.
+unmapped from the agent and wiped before the next client is given it. The
+buffer keeps its label, so the next client is tainted although it reads
+nothing.
 """
 
 [[object]]
@@ -18,6 +20,7 @@ contents = "AKIAIOSFODNN7EXAMPLE"
 [[object]]
 name = "shm"
 kind = "buffer"
+label = ["credentials"]
 server = "fs"
 
 [[step]]
@@ -97,4 +100,4 @@ actor = "check"
 property = "tainted"
 pd = "next_client"
 labels = ["credentials"]
-expect = "fail"
+expect = "pass"
