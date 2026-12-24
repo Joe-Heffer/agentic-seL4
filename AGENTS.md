@@ -110,6 +110,14 @@ Timings, disk use and background are in [`docs/running-sel4.md`](docs/running-se
 * **Pinned manifest:** Every project in `sel4/tutorials-manifest.xml` must be pinned to a commit SHA and validate against `sel4/tutorials-manifest.rng` via `xmllint`.
 * **Specs stay in step:** Update `docs/spec/` in the same PR when design or behaviour changes. Write specs in the present tense; explain *why* a design changed in the commit message and PR description.
 
+## seL4 monitor code
+
+Follow `docs/spec/sandbox.md` for the design, and:
+
+* Check every seL4 API call against the reference manual or the pinned sources in `workspace/`, never from memory.
+* Add any new trusted directory to `TCB_PATHS` in `scripts/progress.py`, so that metric P3 counts it.
+* Stop and ask a human about anything listed under the spec's open questions. Do not guess.
+
 ## Style and linting
 
 CI (`.github/workflows/lint.yml`) runs `shellcheck`, `actionlint`, `scripts/test.sh`, `xmllint`, and `markdownlint-cli2`:
