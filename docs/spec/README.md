@@ -5,7 +5,7 @@ Each file here describes part of the system as it is meant to be now. Specificat
 | Specification | Covers |
 | --- | --- |
 | [sandbox.md](sandbox.md) | Platform, components, monitor operations, revocation clean-up, invariants |
-| [proofs.md](proofs.md) | Dynamic policies, declassification, l4v alignment, axiom/non-vacuity checks, AI provenance |
+| [proofs.md](proofs.md) | Dynamic policies, permissions that change after boot, declassification, l4v alignment, axiom/non-vacuity checks, AI provenance |
 
 The agent-escape scenario format is specified in [`evaluation/README.md`](../../evaluation/README.md), and the monitor’s control interface in [`monitor.h`](../../sandbox/monitor/include/agentic/monitor.h).
 

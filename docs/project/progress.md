@@ -44,10 +44,10 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
-| V1 | Lemmas and theorems proved against those planned | 0/11 proved (0 stated) | All planned theorems proved in Isabelle/HOL |
-| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 2 theory file(s) | 0 |
+| V1 | Lemmas and theorems proved against those planned | 1/12 proved (0 stated) | All planned theorems proved in Isabelle/HOL |
+| V2 | Remaining `sorry` placeholders, tracked over time | 0 in 3 theory file(s) | 0 |
 | V3 | Axioms added | 0 (target: 0) | 0 |
-| V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 0/7 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
+| V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 1/8 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
 | V5 | Proof check time in continuous integration | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) (2026-12-20) | Tracked; kept practical for CI |
 | V6 | Lag behind upstream l4v, in commits or releases | 0 commits behind upstream l4v master (pinned 3f1683ca0e02, 2026-12-18; Isabelle2025-2) (2026-12-20) | Tracked; aligned with post-September 2026 l4v architecture split |
 
@@ -55,11 +55,11 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
-| AI1 | Share of proof obligations closed automatically by the tooling | 0/0 proved obligations (no proofs yet) | To be agreed |
+| AI1 | Share of proof obligations closed automatically by the tooling | 0/1 (0%) | To be agreed |
 | AI2 | pass@k on a held-out seL4 and Archive of Formal Proofs benchmark, with contamination checks | not measured | To be agreed |
 | AI3 | Human proof-engineer hours per lemma, with and without the tooling | not measured | Measurable reduction with tooling |
 | AI4 | Rate of rejected or misleading proof attempts (hallucinated lemmas, vacuous statements, broken proofs) | not measured | Tracked and minimised |
-| AI5 | Provenance recorded for every generated proof (model, prompt, tool version) | no generated proofs yet | 100% of generated proofs |
+| AI5 | Provenance recorded for every generated proof (model, prompt, tool version) | 1/1 (100%) | 100% of generated proofs |
 | AI6 | Model and compute cost per accepted proof | not measured | Tracked |
 
 ## Success criteria
@@ -137,6 +137,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | THM-09 | `dynamic_confidentiality` | `Agentic_Confidentiality` | I5-I8 | planned | none | `dynamic_confidentiality_nonvacuous` |
 | THM-10 | `revocation_no_covert_channel` | `Agentic_Confidentiality` | I7 | planned | none | `revocation_no_covert_channel_nonvacuous` |
 | THM-11 | `monitor_refinement` | `Agentic_Refinement` | I1-I8 | planned | none | `monitor_refinement_nonvacuous` |
+| THM-12 | `dynamic_permission_noninterference` | `Agentic_Dynamic_Flow` | I5, I6 | proved | ai-assisted | `dynamic_permission_noninterference_nonvacuous` |
 
 ## Agent-escape scenarios (A1 to A3, F3)
 

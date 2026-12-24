@@ -4,3 +4,4 @@ session Agentic_seL4 = HOL +
   theories
     Agentic_Model
     Agentic_Invariants
+    Agentic_Dynamic_Flow

@@ -558,6 +558,18 @@ witness = "monitor_refinement_nonvacuous"
 status = "planned"
 proved_by = "none"
 
+[[theorem]]
+id = "THM-12"
+name = "dynamic_permission_noninterference"
+theory = "Agentic_Dynamic_Flow"
+invariant = "I5, I6"
+summary = "Non-interference holds while permissions are granted, narrowed, revoked and passed on after boot, if no object admits a label it does not carry. Excludes sanitiser routes and refinement."
+dynamic_policy = true
+witness = "dynamic_permission_noninterference_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-12.toml"
+
 # ---------------------------------------------------------------------------
 # Manual measurements (P1, P2, R1, R2, V5, V6, AI2, AI3, AI4, AI6, and A2/A3
 # for backends progress.py cannot run). Add one table per result, for example:

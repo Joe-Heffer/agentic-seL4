@@ -103,7 +103,7 @@ A proof criterion moves to `met` in the register only when the `Agentic_seL4` Is
 
 | Criterion | Evidence needed |
 | --- | --- |
-| S6 | `THM-01` to `THM-11` proved in Isabelle/HOL (`V1`), `0` remaining `sorry`/`oops` placeholders (`V2`), and CI check time recorded (`V5`). |
+| S6 | `THM-01` to `THM-12` proved in Isabelle/HOL (`V1`), `0` remaining `sorry`/`oops` placeholders (`V2`), and CI check time recorded (`V5`). |
 | S7 | `V3` at `0` new axioms and `V4` at 100% of dynamic-policy theorems with proved non-vacuity witnesses. |
 | S8 | Theories merged into upstream `l4v` or tracked in a maintained companion repository with `V6` lag recorded. |
 | S9 | Benchmarks (`AI2`), human-effort comparisons (`AI3`), rejected-attempt rates (`AI4`), complete provenance (`AI5` at 100%) and compute cost (`AI6`) recorded. |
