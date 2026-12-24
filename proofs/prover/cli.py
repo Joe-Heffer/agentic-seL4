@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from dataclasses import asdict
@@ -14,6 +15,7 @@ from .evaluate import default_ablation_configs, format_markdown_report, run_abla
 from .isabelle_backend import IsabelleServerBackend, IsabelleServerPool, MockIsabelleBackend
 from .library import DEFAULT_IMPORTS, PROJECT_SESSION, evaluate_queries, load_library
 from .llm_backend import OpenAICompatibleBackend
+from .orchestrator import AgentLog
 from .retrieval import PremiseIndex
 from .server import CheckServer, ServerError, stop_servers
 
@@ -113,14 +115,22 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         )
 
     output_dir = Path(args.output) if args.output else None
-    summary = run_ablation_suite(
-        suite_path=suite_path,
-        configs=default_ablation_configs(),
-        isabelle=isabelle,
-        llm=llm,
-        premises=premises,
-        output_dir=output_dir,
-    )
+    with AgentLog.start(
+        kind="prover",
+        task=f"eval {suite_path}" + (f" -> {output_dir}" if output_dir else ""),
+        model="mock" if args.mock else args.llm_model,
+        pid=os.getpid(),
+    ) as log:
+        print(f"agent log: {log.agent_id}", file=sys.stderr)
+        summary = run_ablation_suite(
+            suite_path=suite_path,
+            configs=default_ablation_configs(),
+            isabelle=isabelle,
+            llm=llm,
+            premises=premises,
+            output_dir=output_dir,
+            log=log,
+        )
     if args.json:
         print(json.dumps(summary, indent=2))
     else:

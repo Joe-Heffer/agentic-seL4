@@ -46,6 +46,14 @@ python3 -m proofs.prover eval \
   --output benchmarks/results/proving/dev-dry-run
 ```
 
+A rerun into the same directory adds to `runs.sqlite` under new run IDs, and replaces the JSONL and summary files.
+
+Every `eval` run also reports its progress to the [agent log](../../agentlog/README.md) while it works, including attempts in progress, failures and cost. Follow it from another terminal:
+
+```sh
+make agents
+```
+
 Re-render a saved summary as Markdown:
 
 ```sh

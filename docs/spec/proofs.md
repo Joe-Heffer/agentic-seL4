@@ -58,6 +58,10 @@ AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** 
 * Evaluation on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs (**AI2**) must document checks for training-data contamination.
 * Human effort (**AI3**), rejection/misleading-attempt rate (**AI4**) and compute cost (**AI6**) are recorded as manual `[[measurement]]` entries so AI speed-ups are backed by evidence rather than anecdote.
 
+### Monitoring prover runs
+
+An `eval` run reports to the [agent log](../../agentlog/README.md) as it works: the start and end of each attempt, obligations completed, and obligations left for a human. A run that crashes, hangs or is killed can therefore be seen from outside. The log is for watching runs. The SQLite run store and `summary.json` remain the evidence for metrics.
+
 ### Premise search and held-out facts
 
 `python3 -m proofs.prover search` indexes the project’s theories with selected l4v and AFP sessions, at the versions pinned in `proofs/docker/Dockerfile`. It reads source text and does not run Isabelle, so it works without building l4v’s heaps. The [proofs README](../../proofs/README.md#searching-for-facts) describes its use and limits.

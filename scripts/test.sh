@@ -49,6 +49,8 @@ expect "check --fresh with no work in tutorials/ is skipped" 0 "$SEL4" check no-
 CHECK="$ROOT/scripts/check_run.py"
 FAKE="$(mktemp -d)"
 trap 'rm -rf "$FAKE"' EXIT
+# Keep the mock prover runs below out of the shared agent log.
+export AGENTLOG_DIR="$FAKE/agents"
 KMSG='\033[0m<<seL4(CPU 0) [decodeCNodeInvocation/106 T0x1 "rootserver" @401397]: CNode Copy/Mint/Move/Mutate: Source slot invalid or empty.>>\033[0m\n'
 
 # fake_build <name> <output, with printf %b escapes>
@@ -119,7 +121,7 @@ expect "unreadable SEL4_CA_BUNDLE is rejected" 1 docker_args SEL4_CA_BUNDLE="$FA
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|evaluate|progress|audit-proofs|check-proofs' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|evaluate|progress|audit-proofs|check-proofs|agents' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -256,6 +258,8 @@ expect "safeguarding evaluation gates pass across reference backends" 0 \
     python3 "$ROOT/evaluation/evaluate.py" --all-backends --check-gates --strict-expect
 expect "progress report is up to date with the register" 0 \
     python3 "$ROOT/scripts/progress.py" --check
+expect "agent log unit tests pass" 0 \
+    python3 -m unittest discover -s "$ROOT/agentlog/tests"
 expect "proof auditor unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/proofs/tests"
 expect "proof audit passes" 0 \
