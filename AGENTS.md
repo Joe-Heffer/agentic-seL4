@@ -21,10 +21,17 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `sandbox/monitor/include/agentic/monitor.h` | C11 supervisor–monitor control interface |
 | `evaluation/` | Agent-escape TOML scenarios (`scenarios/`) and runner (`run_scenarios.py`) |
 | `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
-| `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness |
-| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, and `test.sh` |
+| `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness, and the held-out facts (`holdout.toml`) |
+| `benchmarks/retrieval/` | Known-item queries for premise search |
+| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `fetch-proof-sources.sh`, `install-linters.sh`, and `test.sh` |
 | `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
 | `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
+
+## Agent skills
+
+Focused, step-by-step skills live in `.claude/skills/`:
+
+* [`prove-theorem`](.claude/skills/prove-theorem/SKILL.md) — state and prove Isabelle/HOL theorems registered in `project/plan.toml`.
 
 ## Commands
 
@@ -38,6 +45,19 @@ make progress      # regenerate docs/project/progress.md from project/plan.toml
 python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
 ```
 
+To check one Isabelle snippet and see its remaining goals (needs Docker or a local Isabelle):
+
+```sh
+python3 -m proofs.prover check <file> --nitpick --sledgehammer
+```
+
+To find a fact in the project, l4v or the AFP, and whether a proof can use it (needs no Isabelle):
+
+```sh
+scripts/fetch-proof-sources.sh                       # once, to download the pinned sources
+python3 -m proofs.prover search "equiv_valid bind"
+```
+
 seL4 tutorial targets run inside the `trustworthysystems/camkes` Docker container (unless `SEL4_NATIVE=1`):
 
 ```sh
@@ -45,6 +65,28 @@ make fetch                    # download pinned seL4 sources into workspace/
 make init TUT=capabilities    # generate tutorial and copy src/main.c into tutorials/
 make check TUT=capabilities   # build, boot in QEMU, and verify expected output
 ```
+
+### Claude Code cloud sessions
+
+Docker is installed but its daemon is not running. Start it once per session before any seL4 target or `make check-proofs`:
+
+```sh
+nohup dockerd >/tmp/dockerd.log 2>&1 &
+timeout 30 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
+export SEL4_CA_BUNDLE=/root/.ccr/ca-bundle.crt   # lets the seL4 container trust the session's proxy
+make check-proofs
+make fetch && make check-solution TUT=capabilities
+```
+
+If the linters are missing, run `scripts/install-linters.sh`, then:
+
+```sh
+shellcheck --severity=warning scripts/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch
+actionlint
+markdownlint-cli2 '**/*.md' '!workspace/**'
+```
+
+Timings, disk use and background are in [`docs/running-sel4.md`](docs/running-sel4.md#claude-code-cloud-sessions).
 
 ## Invariants enforced by CI and `make test`
 

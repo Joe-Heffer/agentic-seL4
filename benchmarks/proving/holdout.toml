@@ -1,0 +1,14 @@
+# Facts that must never appear in the premise index, because they belong to the
+# held-out benchmark for metric AI2 (issue #32). The rules are in
+# docs/spec/proofs.md, "Premise search and held-out facts".
+#
+# Add one table per entry. `session` is required. Leave out `name` to exclude a
+# whole theory, and `theory` as well to exclude a whole session:
+#
+# [[holdout]]
+# session = "InfoFlow"
+# theory = "Noninterference_Base"
+# name = "Run_mid"
+#
+# An entry that matches nothing in an indexed session is an error, so a misspelt
+# name cannot leave its lemma in the index.

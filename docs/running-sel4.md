@@ -20,7 +20,7 @@ The seL4 project publishes Docker images with all of this from [seL4-CAmkES-L4v-
 | Docker on your own machine | Chosen for interactive work. Same image, same scripts. |
 | Dev container / GitHub Codespaces | Supported through `.devcontainer/`. Useful on Apple Silicon, where the amd64-only image runs slowly under emulation. |
 | Installing the toolchain natively | Possible on Debian or Ubuntu, but it means reproducing the Docker image by hand, including a Haskell build of the capDL tool. Not worth it at this stage. |
-| Claude Code cloud sessions | Not usable for building or booting in their current configuration: there is no Docker daemon, no QEMU and no package registry access. Code can be written there and tested by pushing to GitHub Actions. |
+| Claude Code cloud sessions | Supported for building, booting and proof checking, with the same images and scripts. The Docker daemon has to be started in each session; see [Claude Code cloud sessions](#claude-code-cloud-sessions). |
 | Real hardware | Out of scope for now. The `zynq7000` and `pc99` targets both simulate in QEMU. |
 
 ## How the pieces fit
@@ -29,6 +29,47 @@ The seL4 project publishes Docker images with all of this from [seL4-CAmkES-L4v-
 2. `scripts/sel4.sh init <tut>` calls the tutorials’ own `init` script, which writes `workspace/<tut>/` (sources) and `workspace/<tut>_build/` (CMake build directory, `simulate` and `check` scripts). On the first run the generated C files are copied to `tutorials/<tut>/`.
 3. `build`, `simulate` and `check` copy any changed C files from `tutorials/<tut>/` into `workspace/<tut>/` and run Ninja. `check` boots the image in QEMU and waits for the tutorial’s completion text, failing on a timeout or a known failure message.
 4. `test-solution` runs upstream `test.py`, which builds and boots the official solution for every task in the tutorial. CI runs only a smoke test: `check capabilities --solution`, which builds and boots one official solution.
+
+## Claude Code cloud sessions
+
+Docker is installed in cloud sessions but its daemon is not running. An environment’s setup script runs before the session and cannot leave a background process behind, so start the daemon once per session, as root:
+
+```sh
+nohup dockerd >/tmp/dockerd.log 2>&1 &
+timeout 30 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
+```
+
+`make check-proofs` then works as it is. The seL4 targets download sources from inside the container, and the session’s network proxy re-signs TLS with its own certificate authority, so `make fetch` fails with `CERTIFICATE_VERIFY_FAILED` unless the container is given that authority:
+
+```sh
+export SEL4_CA_BUNDLE=/root/.ccr/ca-bundle.crt
+make fetch
+make check-solution TUT=capabilities
+```
+
+When `SEL4_CA_BUNDLE` is set, `scripts/sel4.sh` mounts the file read-only and points Python, git and curl at it. If `HTTPS_PROXY` is also set, the container uses the host’s network, because the proxy listens on the loopback address. TLS verification stays on.
+
+`make check TUT=capabilities` checks your own solution, so it fails until the exercise is solved. Use `check-solution` or `check-start` to test the set-up.
+
+Measured on 2026-12-24 in a session with 4 CPUs and 15 GB of memory:
+
+| Step | Time | Disk |
+| --- | --- | --- |
+| Pull `trustworthysystems/camkes` | 73 s | 9.2 GB |
+| `make fetch` | 9 s | 167 MB |
+| `make check TUT=capabilities` (first build and boot, unsolved exercise) | 14 s | about 50 MB with the row below |
+| `make check-solution TUT=capabilities` (clean build and boot) | 19 s | included above |
+| `make check-proofs`, including pulling `makarius/isabelle` | 74 s | 6.4 GB |
+
+Images and `workspace/` are lost when the session’s container is reclaimed.
+
+`scripts/install-linters.sh` installs ShellCheck, actionlint and markdownlint-cli2 at the versions CI uses, in about 11 seconds. To have them in every new session, call it from the environment’s setup script, which starts in the directory above the checkout:
+
+```sh
+if [ -f agentic-seL4/scripts/install-linters.sh ]; then
+  bash agentic-seL4/scripts/install-linters.sh
+fi
+```
 
 ## Pinning the image
 

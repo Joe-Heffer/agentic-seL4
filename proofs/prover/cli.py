@@ -5,12 +5,17 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
+from dataclasses import asdict
 from pathlib import Path
 
+from .check import SnippetError, check_proof, format_report, load_snippet
 from .evaluate import default_ablation_configs, format_markdown_report, run_ablation_suite
 from .isabelle_backend import IsabelleServerBackend, IsabelleServerPool, MockIsabelleBackend
+from .library import DEFAULT_IMPORTS, PROJECT_SESSION, evaluate_queries, load_library
 from .llm_backend import OpenAICompatibleBackend
 from .retrieval import PremiseIndex
+from .server import CheckServer, ServerError, stop_servers
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -133,6 +138,153 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _external_server(args: argparse.Namespace) -> dict | None:
+    """The single server named by the connection options, or None to manage one."""
+    if not args.isabelle_info_dir and not args.isabelle_port:
+        return None
+    worker = _build_live_isabelle(args)
+    if isinstance(worker, IsabelleServerPool):
+        raise ValueError("check uses one server; name a single port or worker")
+    return {"host": worker.host, "port": worker.port, "password": worker.password}
+
+
+def _cmd_check(args: argparse.Namespace) -> int:
+    t0 = time.monotonic()
+    source_dir = None
+    label = "<stdin>"
+    try:
+        if args.file == "-":
+            text = sys.stdin.read()
+        else:
+            path = Path(args.file)
+            source_dir, label = path.resolve().parent, args.file
+            text = path.read_text(encoding="utf-8")
+        snippet = load_snippet(
+            text,
+            source_dir=source_dir,
+            imports=args.imports or ("Agentic_Invariants",),
+            qualified_project_imports=bool(args.isabelle_session_dir),
+        )
+        server = None
+        if args.mock:
+            backend = MockIsabelleBackend()
+        else:
+            server = CheckServer(
+                session=args.isabelle_session,
+                session_dirs=args.isabelle_session_dir or (),
+                start_timeout_s=args.start_timeout,
+                external=_external_server(args),
+                scratch_dir=args.scratch_dir,
+                container_scratch_dir=args.container_scratch_dir,
+            )
+            backend = server.connect()
+    except (OSError, UnicodeDecodeError, ValueError, SnippetError, ServerError) as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "status": "error", "message": str(exc)}, indent=2))
+        else:
+            print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    start_s = time.monotonic() - t0
+    try:
+        report = check_proof(
+            backend,
+            snippet,
+            timeout_s=args.timeout,
+            nitpick=args.nitpick,
+            sledgehammer=args.sledgehammer,
+            tool_timeout_s=args.tool_timeout,
+        )
+    finally:
+        if server is not None:
+            server.save(backend)
+    report.start_s = start_s
+    report.total_s += start_s
+    if server is not None:
+        report.server_started = server.server_started
+        report.session_started = server.session_started
+    print(json.dumps(report.to_dict(), indent=2) if args.json else format_report(report, label))
+    return report.exit_code
+
+
+def _cmd_stop_server(args: argparse.Namespace) -> int:
+    stopped = stop_servers()
+    print(f"stopped: {', '.join(stopped)}" if stopped else "no server was running")
+    return 0
+
+
+def _missing_message(missing: tuple[str, ...]) -> str:
+    names = " ".join(missing)
+    return f"sources not downloaded: {names} (run scripts/fetch-proof-sources.sh {names})"
+
+
+def _cmd_search(args: argparse.Namespace) -> int:
+    try:
+        library = load_library(rebuild=args.rebuild)
+        check = library.availability(args.session, args.imports or DEFAULT_IMPORTS)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if library.missing:
+        print(f"warning: {_missing_message(library.missing)}", file=sys.stderr)
+    keep = (lambda p: check(p).status == "imported") if args.available else None
+    found = library.index.search(args.query, top_k=args.top, keep=keep)
+    if args.json:
+        rows = [{**asdict(p), "availability": asdict(check(p))} for p in found]
+        print(json.dumps(rows, indent=2))
+    else:
+        for p in found:
+            where = f", in locale {p.locale}" if p.locale else ""
+            print(f"{p.name}  ({p.kind}{where})  {p.file}:{p.line}")
+            print(f"    {check(p).describe()}")
+            statement = " ".join(p.statement.split())
+            print(f"    {statement[:397] + '...' if len(statement) > 400 else statement}")
+        if not found:
+            print("no matching facts")
+    return 0 if found else 1
+
+
+def _cmd_search_eval(args: argparse.Namespace) -> int:
+    try:
+        library = load_library()
+        result = evaluate_queries(library, Path(args.suite), top_k=args.top)
+    except (OSError, KeyError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    for row in result["queries"]:
+        rank = "skipped" if row["skipped"] else (row["rank"] or ">100")
+        print(f"{row['id']:<8} {rank!s:>7}  {row['name']}")
+    share = f" ({result['hits'] / result['asked']:.0%})" if result["asked"] else ""
+    print(f"found in the top {result['top_k']}: {result['hits']} of {result['asked']}{share}")
+    if result["skipped"]:
+        print(f"{result['skipped']} skipped; {_missing_message(library.missing)}")
+    return 0
+
+
+def _positive(kind):
+    def parse(value: str):
+        number = kind(value)
+        if number <= 0:
+            raise argparse.ArgumentTypeError("must be greater than zero")
+        return number
+
+    return parse
+
+
+def _add_isabelle_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--isabelle-info-dir", default=None, help="directory of worker JSON info files written by entrypoint.sh")
+    parser.add_argument("--isabelle-session-dir", action="append", default=None, help="session directory passed to isabelle server (repeatable)")
+    parser.add_argument("--isabelle-host", default="127.0.0.1")
+    parser.add_argument("--isabelle-port", type=int, action="append", default=None, help="isabelle server port (repeatable for a pool)")
+    parser.add_argument("--isabelle-password", default="")
+    parser.add_argument("--isabelle-session", default="HOL")
+    parser.add_argument("--scratch-dir", default=None)
+    parser.add_argument("--container-scratch-dir", default=None)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="python3 -m proofs.prover",
@@ -146,14 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--mock", action="store_true", help="use offline MockIsabelleBackend and scripted LLM")
     p_eval.add_argument("--output", default=None, help="optional directory for summary.json, JSONL and SQLite logs")
     p_eval.add_argument("--json", action="store_true", help="emit raw JSON instead of Markdown")
-    p_eval.add_argument("--isabelle-info-dir", default=None, help="directory of worker JSON info files written by entrypoint.sh")
-    p_eval.add_argument("--isabelle-session-dir", action="append", default=None, help="session directory passed to isabelle server (repeatable)")
-    p_eval.add_argument("--isabelle-host", default="127.0.0.1")
-    p_eval.add_argument("--isabelle-port", type=int, action="append", default=None, help="isabelle server port (repeatable for a pool)")
-    p_eval.add_argument("--isabelle-password", default="")
-    p_eval.add_argument("--isabelle-session", default="HOL")
-    p_eval.add_argument("--scratch-dir", default=None)
-    p_eval.add_argument("--container-scratch-dir", default=None)
+    _add_isabelle_arguments(p_eval)
     p_eval.add_argument("--llm-base-url", default="https://api.openai.com/v1", help="OpenAI-compatible API base URL")
     p_eval.add_argument("--llm-model", default=None, help="model name (required in live mode)")
     p_eval.add_argument("--llm-api-key-env", default="OPENAI_API_KEY", help="env var holding API key (pass '' for unauthenticated local servers)")
@@ -165,6 +310,46 @@ def main(argv: list[str] | None = None) -> int:
     p_rep = sub.add_parser("report", help="format a saved summary.json as Markdown")
     p_rep.add_argument("summary", help="path to summary.json")
     p_rep.set_defaults(func=_cmd_report)
+
+    p_check = sub.add_parser(
+        "check",
+        help="check one proof snippet and report errors, remaining goals and tool results",
+        description="Exit status: 0 checked, 1 rejected, 2 usage or server error, 3 timed out.",
+    )
+    p_check.add_argument("file", help="theory file or fragment to check, or - for standard input")
+    p_check.add_argument("--json", action="store_true", help="emit the report as JSON")
+    p_check.add_argument("--nitpick", action="store_true", help="search for a counterexample to each open goal")
+    p_check.add_argument("--sledgehammer", action="store_true", help="search for a proof of each open goal")
+    p_check.add_argument("--timeout", type=_positive(float), default=60.0, help="time limit for the check in seconds (default: 60)")
+    p_check.add_argument("--tool-timeout", type=_positive(int), default=30, help="time limit for each tool on each goal in seconds (default: 30)")
+    p_check.add_argument("--start-timeout", type=_positive(float), default=300.0, help="time limit for starting the server and session in seconds (default: 300)")
+    p_check.add_argument("--imports", action="append", default=None, help="theory imported by a fragment without a header (repeatable; default: Agentic_Invariants)")
+    p_check.add_argument("--mock", action="store_true", help="use the offline MockIsabelleBackend")
+    _add_isabelle_arguments(p_check)
+    p_check.set_defaults(func=_cmd_check)
+
+    p_stop = sub.add_parser("stop-server", help="stop the Isabelle server started by check")
+    p_stop.set_defaults(func=_cmd_stop_server)
+
+    p_search = sub.add_parser(
+        "search",
+        help="search the project, l4v and the AFP for facts",
+        description="Exit status: 0 facts found, 1 none found, 2 usage or source error.",
+    )
+    p_search.add_argument("query", help="words, constants or a statement to search for")
+    p_search.add_argument("-k", "--top", type=_positive(int), default=8, help="number of results (default: 8)")
+    p_search.add_argument("--session", default=PROJECT_SESSION, help=f"session the proof is in (default: {PROJECT_SESSION})")
+    p_search.add_argument("--imports", action="append", default=None, help="theory the proof imports (repeatable; default: Agentic_Invariants)")
+    p_search.add_argument("--available", action="store_true", help="show only facts the proof can already use")
+    p_search.add_argument("--rebuild", action="store_true", help="rebuild the saved index")
+    p_search.add_argument("--json", action="store_true", help="emit the results as JSON")
+    p_search.set_defaults(func=_cmd_search)
+
+    p_seval = sub.add_parser("search-eval", help="measure search on known-item queries")
+    p_seval.add_argument("--suite", default=str(ROOT / "benchmarks" / "retrieval" / "known_items.toml"))
+    p_seval.add_argument("-k", "--top", type=_positive(int), default=8)
+    p_seval.add_argument("--json", action="store_true")
+    p_seval.set_defaults(func=_cmd_search_eval)
 
     args = ap.parse_args(argv)
     return args.func(args)
