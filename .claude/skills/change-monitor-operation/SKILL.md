@@ -7,6 +7,12 @@ description: Propagate a behaviour change to a monitor operation or invariant ac
 
 Ordered checklist for changing the behaviour of a monitor operation or invariant. `make test` enforces 3-way operation **name** sync across `agentic_model.OPERATIONS`, `monitor.h`, and `project/plan.toml`, **not** semantic equivalence — follow every layer in order so semantics do not silently diverge.
 
+## Before you start: find earlier work
+
+* Search for existing research on the behaviour (capability systems, information-flow control, declassification, agent security), and reuse its terms and results where they fit.
+* Acknowledge the closest source and say what differs here, in `docs/related-work.md` (or in `docs/spec/sandbox.md` if that file does not exist yet).
+* Look up every citation; never cite from memory. If you find no earlier work, say so, and do not claim that the idea is new.
+
 ## Ordered layer checklist
 
 ### 1. Specification (`docs/spec/sandbox.md`)
