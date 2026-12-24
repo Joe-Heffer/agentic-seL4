@@ -19,10 +19,16 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `docs/spec/` | Living design specs (`sandbox.md`, `proofs.md`) updated alongside code |
 | `docs/related-work.md` | Research the design builds on or resembles, with references |
 | `sandbox/model/` | Executable Python reference model (`agentic_model`) and unit tests |
-| `sandbox/monitor/include/agentic/monitor.h` | C11 supervisor–monitor control interface |
-| `evaluation/` | Agent-escape TOML scenarios (`scenarios/`) and runner (`run_scenarios.py`) |
+| `sandbox/monitor/` | C monitor: control interface (`include/agentic/monitor.h`), policy core (`src/core.c`) and kernel calls (`src/platform_sel4.c`, mostly stubs) |
+| `sandbox/{supervisor,agent,tools,network}/` | Stubs of the other protection domains; `sandbox/tools/<name>/` matches `[[tool]]` in the register |
+| `sandbox/system/` | Root task and CMake build of the sandbox image |
+| `sandbox/tests/` | Host tests of the C code against the reference model |
+| `evaluation/` | Agent-escape TOML scenarios (`scenarios/`), runner (`run_scenarios.py`), model backends (`backends.py`) and skeletons of the system backends (`implementations.py`) |
 | `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
+| `docs/project/roadmap.md` | Every part of the project, its state and what it still needs |
+| `benchmarks/sandbox/` | Plan and checker for P1/P2 performance results |
 | `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness, and the held-out facts (`holdout.toml`) |
+| `proofs/refinement/` | Unchecked start of the refinement proof for `core.c` (`THM-11`) |
 | `benchmarks/retrieval/` | Known-item queries for premise search |
 | `agentlog/` | Activity log of the agents working on the project (`python3 -m agentlog`) |
 | `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `fetch-proof-sources.sh`, `install-linters.sh`, and `test.sh` |
@@ -35,6 +41,7 @@ Focused, step-by-step skills live in `.claude/skills/`:
 
 * [`change-monitor-operation`](.claude/skills/change-monitor-operation/SKILL.md) — propagate a monitor operation or invariant change across all layers in order.
 * [`prove-theorem`](.claude/skills/prove-theorem/SKILL.md) — state and prove Isabelle/HOL theorems registered in `project/plan.toml`.
+* [`sel4-monitor-dev`](.claude/skills/sel4-monitor-dev/SKILL.md) — implement kernel calls, tool servers and boot code in `sandbox/`.
 * [`write-escape-scenario`](.claude/skills/write-escape-scenario/SKILL.md) — turn a published attack or red-team finding into an `evaluation/scenarios/` TOML scenario.
 
 ## Commands
@@ -80,6 +87,7 @@ seL4 tutorial targets run inside the `trustworthysystems/camkes` Docker containe
 make fetch                    # download pinned seL4 sources into workspace/
 make init TUT=capabilities    # generate tutorial and copy src/main.c into tutorials/
 make check TUT=capabilities   # build, boot in QEMU, and verify expected output
+make sandbox-check            # the same for the project’s own image (sandbox/)
 ```
 
 ### Claude Code cloud sessions
@@ -119,6 +127,8 @@ Timings, disk use and background are in [`docs/running-sel4.md`](docs/running-se
 
 Follow `docs/spec/sandbox.md` for the design, and:
 
+* Keep policy in `core.c` and kernel calls in `platform_sel4.c`. `make test` compares the core with the reference model.
+* Make anything unfinished fail. Never return success from a stub.
 * Check every seL4 API call against the reference manual or the pinned sources in `workspace/`, never from memory.
 * Add any new trusted directory to `TCB_PATHS` in `scripts/progress.py`, so that metric P3 counts it.
 * Stop and ask a human about anything listed under the spec's open questions. Do not guess.

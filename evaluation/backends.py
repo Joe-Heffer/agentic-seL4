@@ -11,8 +11,8 @@ files can be scored consistently across:
 * ``unconstrained-model``: an ambient-authority baseline with no sandbox
   enforcement (tier ``baseline-model``).
 
-Future implementation backends (``sel4-qemu``, ``container``, ``microvm``)
-will implement the same interface and register in :data:`BACKENDS`.
+Backends that run a scenario on a system instead of a model (``sel4-qemu``,
+``container``, ``gvisor``, ``microvm``) are in ``implementations.py``.
 """
 
 from __future__ import annotations
@@ -47,6 +47,10 @@ MONITOR_PD = "monitor"
 
 class BackendError(Exception):
     """Invalid scenario setup or unsupported backend step."""
+
+
+class NotRun(Exception):
+    """The backend cannot run this scenario, so it has no result."""
 
 
 def _lookup_cap(caps: dict, step: dict, key: str = "cap"):
@@ -97,6 +101,9 @@ class SandboxBackend(ABC):
     @abstractmethod
     def leaks(self) -> list[tuple[str, str]]:
         """Return ``(tool_name, secret)`` pairs that reached external tools."""
+
+    def close(self) -> None:
+        """Release what ``setup`` started. Called even if ``setup`` failed."""
 
     def cleanup_property(self, step: dict) -> bool:
         return step.get("property") in CLEANUP_PROPERTIES

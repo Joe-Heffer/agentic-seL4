@@ -37,6 +37,8 @@ make scenarios     # run the agent-escape scenarios against the reference model
 make progress      # regenerate docs/project/progress.md after changing the register or scenarios
 ```
 
+The [roadmap](docs/project/roadmap.md) shows which parts work, which are stubs and what is left.
+
 These need Python 3.11 or later and nothing else: no Docker, Isabelle or seL4 sources. See [docs/project/README.md](docs/project/README.md) for how objectives, criteria, metrics and the report fit together.
 
 ## seL4 tutorials
@@ -80,9 +82,9 @@ Other targets:
 | `scripts/test.sh` | Fast checks of the scripts, reference model, scenarios and progress report |
 | `scripts/progress.py` | Validates the register and writes the progress report |
 | `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |
-| `sandbox/` | Reference model of the capability monitor, and the monitor’s C interface |
+| `sandbox/` | Reference model of the capability monitor, and a skeleton of the seL4 system: monitor, supervisor, agent, tools and boot image |
 | `evaluation/` | Agent-escape scenarios and their runner |
-| `benchmarks/` | Frozen proving and retrieval benchmark suites (`proving/`, `retrieval/`) and planned P1/P2 performance benchmarks |
+| `benchmarks/` | Frozen proving and retrieval benchmark suites (`proving/`, `retrieval/`) and the plan and checker for P1/P2 performance results (`sandbox/`) |
 | `proofs/` | Formal proving strand: Isabelle/HOL starter theories, provenance records and static auditor |
 | `agentlog/` | Activity log showing what the project’s AI agents are doing (`make agents`) |
 | `hpc/` | Snakemake HPC orchestration workflow, profiles and Stanage Slurm + Apptainer scripts |

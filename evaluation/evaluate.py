@@ -427,6 +427,11 @@ def main(argv: list[str] | None = None) -> int:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(render_markdown(report), encoding="utf-8")
 
+    skipped = runs[target].get("not_run") or {}
+    if args.check_gates and skipped:
+        # A scenario that was not run has shown nothing, so no gate can rely on it.
+        print(f"error: {len(skipped)} scenario(s) were not run on {target}", file=sys.stderr)
+        return 1
     if args.check_gates and not gates["passed"]:
         return 1
     if args.fail_on_regression and regression_diff and regression_diff["has_regressions"]:

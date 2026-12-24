@@ -8,12 +8,14 @@ on:
     paths:
       - "scripts/**"
       - "sel4/**"
+      - "sandbox/**"
       - "Makefile"
       - ".github/workflows/sel4-smoke.yml"
   pull_request:
     paths:
       - "scripts/**"
       - "sel4/**"
+      - "sandbox/**"
       - "Makefile"
       - ".github/workflows/sel4-smoke.yml"
   workflow_dispatch:
@@ -77,6 +79,10 @@ jobs:
       # expected output. Confirms the toolchain, sources and scripts work.
       - name: Official capabilities solution builds and boots
         run: scripts/sel4.sh check capabilities --solution
+
+      # The project's own image: monitor, stub supervisor and stub agent.
+      - name: Sandbox image builds and boots
+        run: scripts/sel4.sh sandbox-check
 
       - name: ccache statistics
         if: always()

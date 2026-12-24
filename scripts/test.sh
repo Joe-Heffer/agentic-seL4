@@ -250,6 +250,16 @@ fi
 
 expect "reference model unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/sandbox/model/tests"
+if command -v cc >/dev/null; then
+    expect "monitor core matches the reference model, and tool stubs fail closed" 0 \
+        python3 -m unittest discover -s "$ROOT/sandbox/tests"
+else
+    echo "skip sandbox C tests (no C compiler)"
+fi
+expect "performance results checker unit tests pass" 0 \
+    python3 -m unittest discover -s "$ROOT/benchmarks/tests"
+expect "committed performance results are valid" 0 \
+    python3 "$ROOT/benchmarks/sandbox/results.py"
 expect "every scenario step matches its expected outcome" 0 \
     python3 "$ROOT/evaluation/run_scenarios.py"
 expect "evaluation framework unit tests pass" 0 \

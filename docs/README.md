@@ -22,7 +22,7 @@ flowchart LR
 | 2 | [Core concepts](concepts.md) | Threat model, capabilities, monotonic taint, revocation clean-up and how invariants become proofs | Readers new to seL4 or formal methods | Stage 1 |
 | 2 | [Capabilities and the CDT](capabilities-and-cdt.md) | How `seL4_CNode_*` calls shape the capability derivation tree (CDT) and enable revocation | Developers starting the seL4 tutorials | [Core concepts](concepts.md) |
 | 3 | [Sandbox specification](spec/sandbox.md) | Authoritative design of the capability monitor, six operations, clean-up protocol and invariants `I1`–`I8` | Sandbox engineers and reviewers | Stage 2 |
-| 3 | [Secure sandbox code](../sandbox/README.md) | Python reference model (`agentic_model`) and C control interface (`monitor.h`) | Developers implementing or testing the monitor | [Sandbox specification](spec/sandbox.md) |
+| 3 | [Secure sandbox code](../sandbox/README.md) | Python reference model (`agentic_model`), and the skeleton of the seL4 monitor, tools and boot image | Developers implementing or testing the monitor | [Sandbox specification](spec/sandbox.md) |
 | 3 | [Agent-escape evaluation](../evaluation/README.md) | TOML scenario format, multi-backend scoring, leak oracle and safeguarding gates `G1`–`G10` | Security testers and red teamers | [Sandbox specification](spec/sandbox.md) |
 | 3 | [Running seL4](running-sel4.md) & [Tutorials](../tutorials/README.md) | Building and booting pinned seL4 tutorials in Docker/QEMU (and cloud sessions) | Developers working with seL4 | Docker (or native toolchain) |
 | 4 | [Formal proving specification](spec/proofs.md) | Dynamic policy model, non-interference (`THM-12`), declassification (`THM-08`), `l4v` alignment and axiom discipline | Formal-methods engineers | Stage 2 |
@@ -38,6 +38,7 @@ For the research literature behind the design, see [Related work](related-work.m
 
 | I want to… | Start here |
 | --- | --- |
+| See what is built, what is a stub and what is missing | [Roadmap](project/roadmap.md) |
 | Run all fast checks without Docker or Isabelle | [Getting started — Tier 1](getting-started.md#tier-1-python-only-no-docker-or-isabelle) |
 | Understand why seL4 and dynamic tainting are used | [Core concepts](concepts.md) |
 | Read the research literature behind the design | [Related work](related-work.md) |

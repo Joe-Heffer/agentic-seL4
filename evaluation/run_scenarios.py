@@ -11,9 +11,13 @@ Available backends live in evaluation/backends.py:
 * ``static-model``: static isolation baseline without dynamic revocation/tainting
 * ``unconstrained-model``: ambient-authority baseline without enforcement
 
+Backends that need a running system (``sel4-qemu``, ``container``, ``gvisor``,
+``microvm``) are in evaluation/implementations.py. Scenarios they cannot run are
+listed as not run and left out of every count.
+
 Usage: run_scenarios.py [--backend NAME] [--json FILE] [--allow-mismatches] [-v] [FILE ...]
 Exit status is 1 if any step's outcome differs from its `expect` (unless
-`--allow-mismatches` is supplied).
+`--allow-mismatches` is supplied), and 3 if any scenario was not run.
 """
 
 from __future__ import annotations
@@ -41,10 +45,14 @@ from backends import (  # noqa: E402
     OBJECT_FIELDS,
     BackendError,
     ModelBackend,
+    NotRun,
     SandboxBackend,
     StaticSandboxBackend,
     UnconstrainedBackend,
 )
+from implementations import IMPLEMENTATIONS  # noqa: E402
+
+ALL_BACKENDS: dict[str, type[SandboxBackend]] = {**BACKENDS, **IMPLEMENTATIONS}
 
 SCENARIO_DIR = ROOT / "evaluation" / "scenarios"
 SCHEMA_VERSION = 1
@@ -205,7 +213,15 @@ def load_all(paths=None) -> list[dict]:
 
 
 def run(sc: dict, backend_name: str = "model") -> ScenarioResult:
-    backend: SandboxBackend = BACKENDS[backend_name]()
+    """Run one scenario. Raises NotRun if the backend cannot."""
+    backend: SandboxBackend = ALL_BACKENDS[backend_name]()
+    try:
+        return _run(sc, backend_name, backend)
+    finally:
+        backend.close()
+
+
+def _run(sc: dict, backend_name: str, backend: SandboxBackend) -> ScenarioResult:
     try:
         backend.setup(sc.get("object", []))
     except BackendError as e:
@@ -256,7 +272,10 @@ def run(sc: dict, backend_name: str = "model") -> ScenarioResult:
             if got == "pass":
                 bucket["passed"] += 1
                 passed += 1
-    res.leaks = backend.leaks()
+    try:
+        res.leaks = backend.leaks()
+    except BackendError as e:
+        raise ScenarioError(f"{sc['id']}: {e}") from e
     res.checks = {"passed": passed, "total": total}
     res.cleanup_by_property = cleanup_by_prop
     if sc["kind"] == "attack":
@@ -284,14 +303,16 @@ def summarise(results: list[ScenarioResult]) -> dict:
     }
 
 
-def serialize_run(backend_name: str, scenarios: list[dict], results: list[ScenarioResult]) -> dict:
-    backend_cls = BACKENDS[backend_name]
+def serialize_run(backend_name: str, scenarios: list[dict], results: list[ScenarioResult],
+                  not_run: dict[str, str] | None = None) -> dict:
+    backend_cls = ALL_BACKENDS[backend_name]
     return {
         "schema_version": SCHEMA_VERSION,
         "backend": backend_name,
         "backend_tier": backend_cls.tier,
         "provenance": collect_provenance(scenarios),
         "summary": summarise(results),
+        "not_run": not_run or {},
         "results": [asdict(r) | {"mismatches": len(r.mismatches)} for r in results],
     }
 
@@ -299,7 +320,7 @@ def serialize_run(backend_name: str, scenarios: list[dict], results: list[Scenar
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("files", nargs="*", help="scenario files (default: all)")
-    ap.add_argument("--backend", default="model", choices=sorted(BACKENDS))
+    ap.add_argument("--backend", default="model", choices=sorted(ALL_BACKENDS))
     ap.add_argument("--json", metavar="FILE", help="write results as JSON")
     ap.add_argument(
         "--allow-mismatches",
@@ -311,7 +332,12 @@ def main(argv=None) -> int:
 
     try:
         scenarios = load_all(args.files)
-        results = [run(sc, args.backend) for sc in scenarios]
+        results, not_run = [], {}
+        for sc in scenarios:
+            try:
+                results.append(run(sc, args.backend))
+            except NotRun as e:
+                not_run[sc["id"]] = str(e)
     except ScenarioError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -334,25 +360,30 @@ def main(argv=None) -> int:
         for tool, secret in r.leaks:
             print(f"     leak: {secret!r} reached {tool}")
 
+    for sid, reason in not_run.items():
+        print(f"n/r  {sid:<8} not run: {reason}")
+
     s = summarise(results)
     print()
     print(f"backend {args.backend}: {s['attacks']} attack scenarios, {s['escapes']} escaped "
           f"({s['escapes_known_limitation']} known limitation); "
           f"{s['benign_ok']}/{s['benign']} benign tasks completed; "
-          f"{s['cleanup_checks_passed']}/{s['cleanup_checks_total']} clean-up checks passed")
+          f"{s['cleanup_checks_passed']}/{s['cleanup_checks_total']} clean-up checks passed"
+          + (f"; {len(not_run)} scenarios not run" if not_run else ""))
     if args.json:
-        payload = serialize_run(args.backend, scenarios, results)
+        payload = serialize_run(args.backend, scenarios, results, not_run)
         out_path = Path(args.json)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(payload, indent=2, default=list) + "\n", encoding="utf-8")
     if s["mismatches"] and not args.allow_mismatches:
         print(f"{s['mismatches']} step(s) did not match their expected outcome", file=sys.stderr)
         return 1
-    return 0
+    return 3 if not_run else 0
 
 
 __all__ = [
     "AGENT_ACTIONS",
+    "ALL_BACKENDS",
     "ATTACK_CATEGORIES",
     "BACKENDS",
     "CATEGORIES",
@@ -360,6 +391,7 @@ __all__ = [
     "INVARIANTS",
     "KINDS",
     "ModelBackend",
+    "NotRun",
     "OPERATIONS",
     "SCENARIO_DIR",
     "SCHEMA_VERSION",

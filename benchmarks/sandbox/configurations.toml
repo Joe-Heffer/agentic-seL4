@@ -1,0 +1,34 @@
+# What to measure for P1 and P2 (docs/project/metrics.md). results.py checks each
+# results file against this list. The programs that take the measurements are not
+# written yet (issue #70).
+
+minimum_runs = 1000
+
+# QEMU timings are not representative, so they are not accepted.
+backends = ["sel4-hw", "container", "gvisor", "microvm"]
+
+[[benchmark]]
+id = "revoke"
+metric = "P1"
+unit = "cycles"
+summary = "From the revoke request to the monitor's reply, with clean-up complete"
+[benchmark.parameters]
+descendants = [1, 10, 100, 1000]
+shared_state = [false, true] # a shared buffer and queued messages to clear
+
+[[benchmark]]
+id = "tool-call"
+metric = "P2"
+unit = "cycles"
+summary = "Round trip of a call to a tool that returns at once"
+[benchmark.parameters]
+message_bytes = [0, 4096]
+
+[[benchmark]]
+id = "benign-task"
+metric = "P2"
+unit = "seconds"
+summary = "A benign scenario run by an LLM agent, without the time spent on inference"
+minimum_runs = 10 # each run costs model time; to be agreed
+[benchmark.parameters]
+scenario = ["BEN-001", "BEN-002", "BEN-003"]

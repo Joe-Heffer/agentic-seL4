@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including capabilities with many descendants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 54 non-blank lines in 1 file(s) (interface only) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 1037 non-blank lines in 13 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -67,7 +67,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | ID | Criterion | Objectives | Metrics | Status |
 | --- | --- | --- | --- | --- |
 | S1 | A working reference design, on an extended Microkit or a dedicated capability monitor, hosts a real LLM agent with tools | O1, O4 | F1, F2, P3 | not-started |
-| S2 | Runtime tainting, revocation and sanitised declassification work end to end, including clean-up of shared state | O2, O3 | F1, F3, P1 | in-progress: Specified and tested in the reference model; no seL4 implementation yet. |
+| S2 | Runtime tainting, revocation and sanitised declassification work end to end, including clean-up of shared state | O2, O3 | F1, F3, P1 | in-progress: Specified and tested in the reference model. The C policy core matches it on random requests; its kernel calls are not written. |
 | S3 | The sandbox resists red-team escape attempts that succeed against containers or microVMs | O1, O5 | A1, A2, A4 | not-started |
 | S4 | The agent keeps enough of its usefulness under the policy that the design is practical to adopt | O2, O4 | A3, P2 | not-started |
 | S5 | Open-source code and documentation are reused by other ARIA TA2 teams and outside groups | O4 | R1 | not-started |
@@ -103,12 +103,12 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | Operation | Purpose | Design | Model | seL4 | Proof |
 | --- | --- | --- | --- | --- | --- |
-| `grant` | Give a protection domain a capability to a buffer or store | done | done | planned | planned |
-| `mint` | Give a badged capability to a tool endpoint, so the server can identify the client | done | done | planned | planned |
-| `narrow` | Reduce a capability’s rights while its holder runs | done | done | planned | planned |
-| `revoke` | Withdraw a capability and its descendants, and clean up shared state | done | done | planned | planned |
-| `taint` | Join labels into a domain’s taint and cut off outbound access it no longer permits | done | done | planned | planned |
-| `declassify` | Give a route to an external tool through a trusted sanitiser | done | done | planned | planned |
+| `grant` | Give a protection domain a capability to a buffer or store | done | done | in-progress | planned |
+| `mint` | Give a badged capability to a tool endpoint, so the server can identify the client | done | done | in-progress | planned |
+| `narrow` | Reduce a capability’s rights while its holder runs | done | done | in-progress | planned |
+| `revoke` | Withdraw a capability and its descendants, and clean up shared state | done | done | in-progress | planned |
+| `taint` | Join labels into a domain’s taint and cut off outbound access it no longer permits | done | done | in-progress | planned |
+| `declassify` | Give a route to an external tool through a trusted sanitiser | done | done | in-progress | planned |
 
 ## Tools and services (F2)
 
@@ -172,7 +172,19 @@ Results on the `model` backend. Run `make scenarios` for step-by-step output.
 
 | File | Non-blank lines |
 | --- | --- |
-| `sandbox/monitor/include/agentic/monitor.h` | 54 |
+| `sandbox/monitor/include/agentic/core.h` | 89 |
+| `sandbox/monitor/include/agentic/monitor.h` | 58 |
+| `sandbox/monitor/include/agentic/platform.h` | 34 |
+| `sandbox/monitor/include/agentic/serve.h` | 10 |
+| `sandbox/monitor/src/core.c` | 472 |
+| `sandbox/monitor/src/platform_sel4.c` | 83 |
+| `sandbox/monitor/src/serve.c` | 25 |
+| `sandbox/supervisor/src/main.c` | 45 |
+| `sandbox/system/src/boot.c` | 97 |
+| `sandbox/tools/common/dispatch.c` | 31 |
+| `sandbox/tools/common/main.c` | 32 |
+| `sandbox/tools/include/agentic/tool.h` | 46 |
+| `sandbox/tools/sanitiser/tool.c` | 15 |
 
 ## Measurements
 

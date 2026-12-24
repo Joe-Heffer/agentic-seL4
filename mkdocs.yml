@@ -111,6 +111,7 @@ nav:
           - docs/spec/index.md
           - Sandbox specification: docs/spec/sandbox.md
       - Agent-escape evaluation: evaluation/index.md
+      - Baseline sandboxes: evaluation/baselines/index.md
   - Proofs:
       - proofs/index.md
       - Formal proving specification: docs/spec/proofs.md
@@ -118,11 +119,13 @@ nav:
       - Provenance records: proofs/provenance/index.md
       - Docker worker pool: proofs/docker/index.md
       - Proof skeleton: proofs/theories/skeleton/index.md
+      - Refinement to C: proofs/refinement/index.md
       - HPC workflows: hpc/index.md
       - Stanage HPC: hpc/stanage/index.md
   - Project:
       - docs/project/index.md
       - Objectives and criteria: docs/project/objectives.md
+      - Roadmap: docs/project/roadmap.md
       - Metrics: docs/project/metrics.md
       - Progress report: docs/project/progress.md
       - Agent activity log: agentlog/index.md

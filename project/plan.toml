@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model; no seL4 implementation yet."
+note = "Specified and tested in the reference model. The C policy core matches it on random requests; its kernel calls are not written."
 
 [[criterion]]
 id = "S3"
@@ -351,7 +351,7 @@ name = "grant"
 summary = "Give a protection domain a capability to a buffer or store"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "in-progress"
 proof = "planned"
 
 [[operation]]
@@ -359,7 +359,7 @@ name = "mint"
 summary = "Give a badged capability to a tool endpoint, so the server can identify the client"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "in-progress"
 proof = "planned"
 
 [[operation]]
@@ -367,7 +367,7 @@ name = "narrow"
 summary = "Reduce a capability’s rights while its holder runs"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "in-progress"
 proof = "planned"
 
 [[operation]]
@@ -375,7 +375,7 @@ name = "revoke"
 summary = "Withdraw a capability and its descendants, and clean up shared state"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "in-progress"
 proof = "planned"
 
 [[operation]]
@@ -383,7 +383,7 @@ name = "taint"
 summary = "Join labels into a domain’s taint and cut off outbound access it no longer permits"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "in-progress"
 proof = "planned"
 
 [[operation]]
@@ -391,7 +391,7 @@ name = "declassify"
 summary = "Give a route to an external tool through a trusted sanitiser"
 design = "done"
 model = "done"
-sel4 = "planned"
+sel4 = "in-progress"
 proof = "planned"
 
 # ---------------------------------------------------------------------------
