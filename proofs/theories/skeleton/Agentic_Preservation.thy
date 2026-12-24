@@ -22,23 +22,15 @@ definition reachable :: "monitor_state \<Rightarrow> bool" where
 section \<open>The invariant that is carried through every step\<close>
 
 text \<open>
-  I5 for the rights a domain can use. Call has no meaning on a buffer or store,
-  so only Write counts there. The predicate inv_flow_admissible counts Call on
-  memory as well, and call_on_memory_breaks_I5 below shows that the monitor does
-  not maintain that version.
+  Call has no use on a buffer or store, so grant refuses it. I5 needs this: the
+  cut-off after a taint takes only Write away from memory.
 \<close>
 
-definition usable_outbound :: "obj_state \<Rightarrow> cap \<Rightarrow> bool" where
-  "usable_outbound ob c \<equiv>
-    if o_kind ob = Buffer \<or> o_kind ob = Store then Write \<in> c_rights c
-    else Write \<in> c_rights c \<or> Call \<in> c_rights c"
-
-definition inv_outbound_admissible :: "monitor_state \<Rightarrow> bool" where
-  "inv_outbound_admissible s \<equiv>
-    \<forall>cid c ob pd.
+definition inv_no_call_on_memory :: "monitor_state \<Rightarrow> bool" where
+  "inv_no_call_on_memory s \<equiv>
+    \<forall>cid c ob.
       m_caps s cid = Some c \<and> c_holder c \<noteq> monitor_pd \<and>
-      m_objects s (c_obj c) = Some ob \<and> m_pds s (c_holder c) = Some pd \<and>
-      usable_outbound ob c \<longrightarrow> admits ob (p_taint pd)"
+      m_objects s (c_obj c) = Some ob \<and> o_kind ob \<in> {Buffer, Store} \<longrightarrow> Call \<notin> c_rights c"
 
 definition inv_buffer_mapped :: "monitor_state \<Rightarrow> bool" where
   "inv_buffer_mapped s \<equiv>
@@ -49,7 +41,7 @@ definition inv_buffer_mapped :: "monitor_state \<Rightarrow> bool" where
 definition core_inv :: "monitor_state \<Rightarrow> bool" where
   "core_inv s \<equiv>
     wf_state s \<and> inv_cdt_revocable s \<and> inv_badge_unique s \<and>
-    inv_rights_monotonic s \<and> inv_outbound_admissible s \<and> inv_buffer_mapped s"
+    inv_rights_monotonic s \<and> inv_flow_admissible s \<and> inv_no_call_on_memory s \<and> inv_buffer_mapped s"
 
 section \<open>Leaves: helper functions\<close>
 
@@ -208,9 +200,7 @@ theorem badge_uniqueness: "reachable s \<Longrightarrow> inv_badge_unique s"
 theorem rights_monotonic: "reachable s \<Longrightarrow> inv_rights_monotonic s"
   using reachable_core core_inv_def by blast
 
-text \<open>THM-05, restricted to usable rights. See usable_outbound.\<close>
-
-theorem outbound_admissibility: "reachable s \<Longrightarrow> inv_outbound_admissible s"
+theorem flow_admissibility: "reachable s \<Longrightarrow> inv_flow_admissible s"
   using reachable_core core_inv_def by blast
 
 theorem taint_monotonic: "steps s s' \<Longrightarrow> inv_taint_monotonic s s'"
@@ -229,7 +219,13 @@ theorem revocation_cleanup:
     and "a = OpRevoke r cid \<Longrightarrow> descends s d cid \<Longrightarrow> m_caps s' d = None"
   using assms reachable_core step_cleans revoke_removes_tree by blast+
 
-section \<open>THM-05 as the specification words it is false\<close>
+section \<open>Non-vacuity witnesses\<close>
+
+text \<open>
+  One run serves all three. A domain gets a tool capability, queues a message, is
+  tainted but keeps the capability because the tool admits every label, and then
+  has it revoked.
+\<close>
 
 definition a_store :: obj_state where
   "a_store \<equiv> \<lparr>o_name = ''store'', o_kind = Store, o_label = {}, o_clearance = None,
@@ -241,35 +237,6 @@ lemma steps_exec: "exec_action a s = Some (v, s') \<Longrightarrow> steps s' t \
 
 lemma reachable_exec: "reachable s \<Longrightarrow> exec_action a s = Some (v, s') \<Longrightarrow> reachable s'"
   using reachable_steps steps_exec by blast
-
-lemma call_on_memory_breaks_I5: "\<exists>s. reachable s \<and> \<not> inv_flow_admissible s"
-proof -
-  let ?s0 = "the (add_object a_store init_state)"
-  let ?s1 = "snd (the (exec_action (OpTaint monitor_pd ''p'' {''a''}) ?s0))"
-  let ?s2 = "snd (the (exec_action (OpGrant monitor_pd ''p'' ''store'' {Call}) ?s1))"
-  note defs = add_object_def a_store_def init_state_def exec_action_def do_taint_def ensure_pd_def
-    monitor_pd_def new_cap_def map_buffer_if_rw_def taint_cut_one_def Let_def
-  have 0: "add_object a_store init_state = Some ?s0" by (simp add: defs)
-  have "reachable ?s0"
-    unfolding reachable_def using booted_add[OF booted_init 0] by blast
-  moreover have 1: "exec_action (OpTaint monitor_pd ''p'' {''a''}) ?s0 = Some (RetLabel {''a''}, ?s1)"
-    by (simp add: defs)
-  moreover have 2: "exec_action (OpGrant monitor_pd ''p'' ''store'' {Call}) ?s1 = Some (RetCap 2, ?s2)"
-    by (simp add: defs)
-  ultimately have "reachable ?s2" using reachable_exec by blast
-  moreover have "\<not> inv_flow_admissible ?s2"
-    unfolding inv_flow_admissible_def not_all
-    by (rule exI[of _ 2]) (simp add: defs admits_def eff_clearance_def)
-  ultimately show ?thesis by blast
-qed
-
-section \<open>Non-vacuity witnesses\<close>
-
-text \<open>
-  One run serves all three. A domain gets a tool capability, queues a message, is
-  tainted but keeps the capability because the tool admits every label, and then
-  has it revoked.
-\<close>
 
 definition a_tool :: obj_state where
   "a_tool \<equiv> a_store\<lparr>o_name := ''tool'', o_kind := Tool\<rparr>"
@@ -323,15 +290,15 @@ lemma n_look: "m_caps (n_state q l) 2 = Some n_cap" "m_objects (n_state q l) ''t
   "m_pds (n_state q l) ''p'' = Some \<lparr>p_name = ''p'', p_taint = l, p_running = True\<rparr>"
   by (simp_all add: n_defs)
 
-lemma outbound_admissibility_nonvacuous:
+lemma flow_admissibility_nonvacuous:
   "\<exists>s cid c ob pd. reachable s \<and> m_caps s cid = Some c \<and> c_holder c \<noteq> monitor_pd \<and>
      m_objects s (c_obj c) = Some ob \<and> m_pds s (c_holder c) = Some pd \<and>
-     usable_outbound ob c \<and> p_taint pd \<noteq> {}"
+     (Write \<in> c_rights c \<or> Call \<in> c_rights c) \<and> p_taint pd \<noteq> {}"
   using n_reachable_tainted
   by (intro exI[of _ "n_state [(7, ''p'', ''hello'')] {''a''}"] exI[of _ 2] exI[of _ n_cap]
       exI[of _ "n_tool [(7, ''p'', ''hello'')]"]
       exI[of _ "\<lparr>p_name = ''p'', p_taint = {''a''}, p_running = True\<rparr>"])
-    (simp add: n_defs usable_outbound_def)
+    (simp add: n_defs)
 
 lemma taint_monotonic_nonvacuous:
   "\<exists>s s' p pd pd'. reachable s \<and> steps s s' \<and> m_pds s p = Some pd \<and> m_pds s' p = Some pd' \<and>

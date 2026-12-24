@@ -243,7 +243,7 @@ definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret
         if req \<noteq> monitor_pd \<or> holder = monitor_pd \<or> rs = {} then None
         else (case (m_objects s oid, m_originals s oid) of
           (Some obj, Some orig) \<Rightarrow>
-            if o_kind obj = Tool \<or> o_kind obj = Sanitiser then None
+            if o_kind obj = Tool \<or> o_kind obj = Sanitiser \<or> Call \<in> rs then None
             else
               let s1 = ensure_pd holder s in
               (case m_pds s1 holder of

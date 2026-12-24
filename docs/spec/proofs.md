@@ -141,7 +141,6 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 
 ## Open questions
 
-* Should `grant` refuse `call` on a buffer or store, or should I5 ignore it? As worded, I5 is false (`call_on_memory_breaks_I5`).
 * Should the reference model refuse to `narrow` the monitor’s original capabilities, as it refuses to `revoke` them? At present narrowing one breaks I4. `Agentic_Semantics.thy` refuses.
 * Should the cut-off after a taint leave copies in other domains alone, and should a buffer wipe be independent of who else holds the buffer? See [Where the models differ](#where-the-models-differ).
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?

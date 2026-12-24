@@ -44,7 +44,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
-| V1 | Lemmas and theorems proved against those planned | 1/12 proved (9 stated) | All planned theorems proved in Isabelle/HOL |
+| V1 | Lemmas and theorems proved against those planned | 1/12 proved (10 stated) | All planned theorems proved in Isabelle/HOL |
 | V2 | Remaining `sorry` placeholders, tracked over time | 33 in 9 theory file(s) | 0 |
 | V3 | Axioms added | 0 (target: 0) | 0 |
 | V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 1/8 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
@@ -130,7 +130,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | THM-02 | `cdt_revocability` | `Agentic_Preservation` | I2 | stated | none | n/a |
 | THM-03 | `badge_uniqueness` | `Agentic_Preservation` | I3 | stated | none | n/a |
 | THM-04 | `rights_monotonic` | `Agentic_Preservation` | I4 | stated | none | n/a |
-| THM-05 | `flow_admissibility` | `Agentic_Preservation` | I5 | planned | none | `flow_admissibility_nonvacuous` |
+| THM-05 | `flow_admissibility` | `Agentic_Preservation` | I5 | stated | none | `flow_admissibility_nonvacuous` |
 | THM-06 | `taint_monotonic` | `Agentic_Preservation` | I6 | stated | none | `taint_monotonic_nonvacuous` |
 | THM-07 | `revocation_cleanup` | `Agentic_Preservation` | I7 | stated | none | `revocation_cleanup_nonvacuous` |
 | THM-08 | `sanitised_declassification` | `Agentic_Declassification` | I8 | stated | none | `sanitised_declassification_nonvacuous` |

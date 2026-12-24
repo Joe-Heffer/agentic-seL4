@@ -155,6 +155,9 @@ class Monitor:
         o, rights = self._object(obj), self._rights(rights)
         if o.kind in ("tool", "sanitiser"):
             raise Denied(f"{obj} is an endpoint: use mint so the client has a badge")
+        if "call" in rights:
+            # It would have no use, and invariant I5 counts it as a route out.
+            raise Denied(f"{obj} is a {o.kind}: call applies only to endpoints")
         pd = self.add_pd(holder)
         if "write" in rights and not o.admits(pd.taint):
             raise Denied(f"{holder} is tainted with {_fmt(pd.taint)}; {obj} does not admit it")

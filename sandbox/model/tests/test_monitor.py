@@ -32,6 +32,15 @@ class GrantAndMint(unittest.TestCase):
         with self.assertRaises(Denied):
             m.write("agent", cap, "x")
 
+    def test_memory_cannot_be_granted_with_call(self):
+        for rights in ({"call"}, {"read", "call"}):
+            for obj in ("shm", "notes"):
+                m = system()
+                m.taint("agent", {"credentials"})
+                with self.assertRaises(Denied):
+                    m.grant("agent", obj, rights)
+                m.assert_invariants()
+
     def test_endpoints_must_be_minted_with_a_badge(self):
         m = system()
         with self.assertRaises(Denied):

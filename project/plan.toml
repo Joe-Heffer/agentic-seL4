@@ -489,7 +489,7 @@ invariant = "I5"
 summary = "A domain holds write or call on an object only if its taint is admitted by the object’s clearance."
 dynamic_policy = true
 witness = "flow_admissibility_nonvacuous"
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]

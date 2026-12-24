@@ -39,9 +39,8 @@ flowchart BT
 3. Run `make check-skeleton`, then `make progress`.
 4. When a file has no `sorry`, and neither does any file it imports, move it to `proofs/theories/`, add it to that `ROOT`, and mark its theorems `proved` with their provenance records.
 
-## Known gaps
+## Known gap
 
-These need a decision, not a proof.
+This needs a decision, not a proof.
 
-* **`THM-05` is false as the specification words it.** `grant` lets a tainted domain have `call` on a buffer or store, where it has no use, and I5 counts it. `call_on_memory_breaks_I5` proves this. `outbound_admissibility` is the version that ignores `call` on memory. `THM-05` stays `planned` until the monitor or I5 changes.
-* **The two models are not connected.** `THM-01` to `THM-07` are about `Agentic_Semantics`, which mirrors the reference model. `THM-08` to `THM-10` are about `Agentic_Flow_System`, which differs from it where the reference model leaks. [The specification](../../../docs/spec/proofs.md#where-the-models-differ) lists the differences. An implementation cannot meet both sets of assumptions in `Agentic_Refinement.thy` until they are settled.
+**The two models are not connected.** `THM-01` to `THM-07` are about `Agentic_Semantics`, which mirrors the reference model. `THM-08` to `THM-10` are about `Agentic_Flow_System`, which differs from it where the reference model leaks. [The specification](../../../docs/spec/proofs.md#where-the-models-differ) lists the differences. An implementation cannot meet both sets of assumptions in `Agentic_Refinement.thy` until they are settled.
