@@ -26,6 +26,12 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
 | `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
 
+## Agent skills
+
+Focused, step-by-step skills live in `.claude/skills/`:
+
+* [`write-escape-scenario`](.claude/skills/write-escape-scenario/SKILL.md) — turn a published attack or red-team finding into an `evaluation/scenarios/` TOML scenario.
+
 ## Commands
 
 Fast checks require **Python 3.11+ only** (no Docker, Isabelle, or seL4 sources):
