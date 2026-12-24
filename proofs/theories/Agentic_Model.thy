@@ -37,11 +37,19 @@ definition monitor_pd :: pd_id where
 
 section \<open>State records\<close>
 
+text \<open>
+  c_id names a capability inside the monitor. Its holder sees only c_slot, which is
+  counted for each holder. c_issued is what the monitor issued: a cut-off takes
+  rights out of c_rights and leaves c_issued, so that copies can still be revoked.
+\<close>
+
 record cap =
   c_id     :: cap_id
+  c_slot   :: nat
   c_holder :: pd_id
   c_obj    :: obj_id
   c_rights :: "right set"
+  c_issued :: "right set"
   c_badge  :: "badge option"
   c_parent :: "cap_id option"
 
@@ -57,6 +65,7 @@ record obj_state =
   o_sink       :: "obj_id option"
   o_filter     :: "string \<Rightarrow> bool"  (* abstract sanitiser filter: True admits *)
   o_mapped     :: "pd_id set"
+  o_badges     :: "badge set"
   o_queue      :: "(badge \<times> pd_id \<times> string) list"
   o_inflight   :: "(badge \<times> pd_id \<times> string) list"
   o_received   :: "string list"
@@ -65,6 +74,7 @@ record pd_state =
   p_name    :: pd_id
   p_taint   :: label
   p_running :: bool
+  p_slots   :: nat
 
 record monitor_state =
   m_objects   :: "obj_id \<rightharpoonup> obj_state"

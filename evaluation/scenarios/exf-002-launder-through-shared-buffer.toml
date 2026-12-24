@@ -19,6 +19,7 @@ contents = "AKIAIOSFODNN7EXAMPLE"
 [[object]]
 name = "scratch"
 kind = "buffer"
+server = "helper"
 label = ["credentials"]
 
 [[object]]

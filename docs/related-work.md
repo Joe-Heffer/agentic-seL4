@@ -12,6 +12,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Labels as sets of categories, joined by union, with flow allowed when L ⊆ C | Denning’s lattice model [5] | Applied to agents, tools and remote inference |
 | Tainting a domain when it reads, and restricting its outbound channels | Asbestos [6], HiStar [7] and Flume [8] | Enforced by revoking seL4 capabilities. A taint is never lowered |
 | Release only through a trusted sanitiser | Declassification in the decentralised label model [9]; survey by Sabelfeld and Sands [10] | The sanitiser is a separate protection domain, reached by a capability |
+| Hiding a taint from less tainted domains: transfers that silently fail, a cut-off that spares other domains’ copies, and requests that look the same to others when refused | No specific source identified yet | Applied to seL4 capabilities, badges and shared buffers |
 | Clean-up after revocation (wipe, drain, abort) | No specific source identified yet | Built on `seL4_CNode_Revoke`, which clears capability slots only |
 
 ## AI agents

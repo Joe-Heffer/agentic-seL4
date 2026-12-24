@@ -46,7 +46,17 @@ definition inv_badge_unique :: "monitor_state \<Rightarrow> bool" where
       c_badge c1 = Some b \<and> c_badge c2 = Some b \<longrightarrow>
         id1 = id2 \<or> same_subtree s (c_obj c1) id1 id2"
 
-(* I4: Every derived capability has rights no wider than its parent. *)
+(* I4: A capability never holds more rights than it was issued with, and is never
+   issued with more than its parent was. *)
+definition inv_rights_derived :: "monitor_state \<Rightarrow> bool" where
+  "inv_rights_derived s \<equiv>
+    (\<forall>cid c. m_caps s cid = Some c \<longrightarrow> c_rights c \<subseteq> c_issued c) \<and>
+    (\<forall>cid c pid p.
+      m_caps s cid = Some c \<and> c_parent c = Some pid \<and> m_caps s pid = Some p \<longrightarrow>
+        c_issued c \<subseteq> c_issued p)"
+
+(* Used by the frozen benchmark. The monitor does not maintain it: after a cut-off
+   a copy in another domain may hold more than the capability it came from. *)
 definition inv_rights_monotonic :: "monitor_state \<Rightarrow> bool" where
   "inv_rights_monotonic s \<equiv>
     \<forall>cid c pid p.

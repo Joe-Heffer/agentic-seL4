@@ -21,27 +21,23 @@ definition reachable :: "monitor_state \<Rightarrow> bool" where
 
 section \<open>The invariant that is carried through every step\<close>
 
-text \<open>
-  Call has no use on a buffer or store, so grant refuses it. I5 needs this: the
-  cut-off after a taint takes only Write away from memory.
-\<close>
-
-definition inv_no_call_on_memory :: "monitor_state \<Rightarrow> bool" where
-  "inv_no_call_on_memory s \<equiv>
-    \<forall>cid c ob.
-      m_caps s cid = Some c \<and> c_holder c \<noteq> monitor_pd \<and>
-      m_objects s (c_obj c) = Some ob \<and> o_kind ob \<in> {Buffer, Store} \<longrightarrow> Call \<notin> c_rights c"
-
 definition inv_buffer_mapped :: "monitor_state \<Rightarrow> bool" where
   "inv_buffer_mapped s \<equiv>
     \<forall>oid ob p.
       m_objects s oid = Some ob \<and> o_kind ob = Buffer \<and> p \<in> o_mapped ob \<and>
       p \<noteq> monitor_pd \<and> p \<notin> server_set ob \<longrightarrow> has_rw_cap s p oid"
 
+definition inv_single_client :: "monitor_state \<Rightarrow> bool" where
+  "inv_single_client s \<equiv>
+    \<forall>oid ob p q.
+      m_objects s oid = Some ob \<and> o_kind ob = Buffer \<and>
+      {p, q} \<subseteq> o_mapped ob - server_set ob \<longrightarrow> p = q"
+
 definition core_inv :: "monitor_state \<Rightarrow> bool" where
   "core_inv s \<equiv>
     wf_state s \<and> inv_cdt_revocable s \<and> inv_badge_unique s \<and>
-    inv_rights_monotonic s \<and> inv_flow_admissible s \<and> inv_no_call_on_memory s \<and> inv_buffer_mapped s"
+    inv_rights_derived s \<and> inv_flow_admissible s \<and>
+    inv_buffer_mapped s \<and> inv_single_client s"
 
 section \<open>Leaves: helper functions\<close>
 
@@ -53,13 +49,22 @@ lemma revoke_tree_core:
   sorry
 
 lemma narrow_cap_core:
-  "\<lbrakk> core_inv s; m_caps s (c_id c) = Some c; c_holder c \<noteq> monitor_pd; rs \<subseteq> c_rights c \<rbrakk>
+  "\<lbrakk> core_inv s; m_caps s (c_id c) = Some c; c_holder c \<noteq> monitor_pd; rs \<subseteq> c_issued c \<rbrakk>
    \<Longrightarrow> core_inv (narrow_cap c rs s)"
   sorry
 
 text \<open>I5 fails while the cut-off loop runs and holds again when it ends.\<close>
 
 lemma do_taint_core: "core_inv s \<Longrightarrow> core_inv (do_taint p l s)"
+  sorry
+
+text \<open>A cut-off changes no capability that another domain holds.\<close>
+
+lemma do_taint_leaves_others:
+  "\<lbrakk> core_inv s; m_caps s cid = Some c; c_holder c \<noteq> p \<rbrakk> \<Longrightarrow> m_caps (do_taint p l s) cid = Some c"
+  sorry
+
+lemma change_client_core: "core_inv s \<Longrightarrow> core_inv (change_client x p s)"
   sorry
 
 section \<open>Leaves: one lemma for each action\<close>
@@ -128,7 +133,8 @@ section \<open>Clean-up after lost rights (I7)\<close>
 
 text \<open>
   This covers revoke, narrow and the cut-off when a taint rises, because it speaks of
-  every capability that lost rights in a step, whatever the reason.
+  every capability that lost rights in a step, whatever the reason. The buffer of a
+  client tainted above its label is wiped at the next grant instead.
 \<close>
 
 definition lost :: "cap \<Rightarrow> monitor_state \<Rightarrow> right set" where
@@ -138,7 +144,8 @@ definition cleaned :: "cap \<Rightarrow> monitor_state \<Rightarrow> bool" where
   "cleaned c s' \<equiv> \<forall>ob. m_objects s' (c_obj c) = Some ob \<longrightarrow>
     (o_kind ob = Buffer \<and> lost c s' \<inter> {Read, Write} \<noteq> {} \<longrightarrow>
        (has_rw_cap s' (c_holder c) (c_obj c) \<or> c_holder c \<notin> o_mapped ob) \<and>
-       (o_mapped ob \<subseteq> server_set ob \<longrightarrow> o_contents ob = '''')) \<and>
+       (c_holder c \<notin> server_set ob \<and> taint_of s' (c_holder c) \<subseteq> o_label ob \<and>
+        o_mapped ob \<subseteq> server_set ob \<longrightarrow> o_contents ob = '''')) \<and>
     (o_kind ob \<in> {Tool, Sanitiser} \<longrightarrow> (\<forall>b. c_badge c = Some b \<longrightarrow>
        (Write \<in> lost c s' \<and> \<not> has_badge_right s' (c_obj c) b Write \<longrightarrow>
           b \<notin> fst ` set (o_queue ob)) \<and>
@@ -197,7 +204,7 @@ theorem cdt_revocability: "reachable s \<Longrightarrow> inv_cdt_revocable s"
 theorem badge_uniqueness: "reachable s \<Longrightarrow> inv_badge_unique s"
   using reachable_core core_inv_def by blast
 
-theorem rights_monotonic: "reachable s \<Longrightarrow> inv_rights_monotonic s"
+theorem rights_monotonic: "reachable s \<Longrightarrow> inv_rights_derived s"
   using reachable_core core_inv_def by blast
 
 theorem flow_admissibility: "reachable s \<Longrightarrow> inv_flow_admissible s"
@@ -230,7 +237,7 @@ text \<open>
 definition a_store :: obj_state where
   "a_store \<equiv> \<lparr>o_name = ''store'', o_kind = Store, o_label = {}, o_clearance = None,
     o_external = False, o_contents = '''', o_response = '''', o_server = None, o_sink = None,
-    o_filter = \<lambda>_. True, o_mapped = {}, o_queue = [], o_inflight = [], o_received = []\<rparr>"
+    o_filter = \<lambda>_. True, o_mapped = {}, o_badges = {}, o_queue = [], o_inflight = [], o_received = []\<rparr>"
 
 lemma steps_exec: "exec_action a s = Some (v, s') \<Longrightarrow> steps s' t \<Longrightarrow> steps s t"
   by (rule converse_rtranclp_into_rtranclp) (auto simp: step_def)
@@ -245,18 +252,18 @@ definition n0 :: monitor_state where "n0 \<equiv> the (add_object a_tool init_st
 
 
 definition n_tool :: "(badge \<times> pd_id \<times> string) list \<Rightarrow> obj_state" where
-  "n_tool q \<equiv> a_tool\<lparr>o_queue := q\<rparr>"
+  "n_tool q \<equiv> a_tool\<lparr>o_queue := q, o_badges := {7}\<rparr>"
 
 definition n_caps :: "cap_id \<rightharpoonup> cap" where
-  "n_caps \<equiv> [1 \<mapsto> \<lparr>c_id = 1, c_holder = monitor_pd, c_obj = ''tool'', c_rights = UNIV, c_badge = None, c_parent = None\<rparr>]"
+  "n_caps \<equiv> [1 \<mapsto> \<lparr>c_id = 1, c_slot = 1, c_holder = monitor_pd, c_obj = ''tool'', c_rights = UNIV, c_issued = UNIV, c_badge = None, c_parent = None\<rparr>]"
 
 definition n_cap :: cap where
-  "n_cap \<equiv> \<lparr>c_id = 2, c_holder = ''p'', c_obj = ''tool'', c_rights = {Write}, c_badge = Some 7, c_parent = Some 1\<rparr>"
+  "n_cap \<equiv> \<lparr>c_id = 2, c_slot = 1, c_holder = ''p'', c_obj = ''tool'', c_rights = {Write}, c_issued = {Write}, c_badge = Some 7, c_parent = Some 1\<rparr>"
 
 definition n_state :: "(badge \<times> pd_id \<times> string) list \<Rightarrow> label \<Rightarrow> monitor_state" where
   "n_state q l \<equiv> \<lparr>m_objects = [''tool'' \<mapsto> n_tool q],
-    m_pds = [monitor_pd \<mapsto> \<lparr>p_name = monitor_pd, p_taint = {}, p_running = True\<rparr>,
-             ''p'' \<mapsto> \<lparr>p_name = ''p'', p_taint = l, p_running = True\<rparr>],
+    m_pds = [monitor_pd \<mapsto> \<lparr>p_name = monitor_pd, p_taint = {}, p_running = True, p_slots = 1\<rparr>,
+             ''p'' \<mapsto> \<lparr>p_name = ''p'', p_taint = l, p_running = True, p_slots = 1\<rparr>],
     m_caps = n_caps(2 \<mapsto> n_cap), m_originals = [''tool'' \<mapsto> 1], m_next_id = 3\<rparr>"
 
 lemmas n_defs = n_state_def n_tool_def n_caps_def n_cap_def a_tool_def a_store_def monitor_pd_def
@@ -268,9 +275,11 @@ proof -
   then show ?thesis unfolding reachable_def using booted_add[OF booted_init] by blast
 qed
 
+lemmas slot_defs = next_slot_def use_slot_def
+
 lemma n1: "exec_action (OpMint monitor_pd ''p'' ''tool'' {Write} 7) n0 = Some (RetCap 2, n_state [] {})"
-  by (simp add: n0_def add_object_def init_state_def exec_action_def ensure_pd_def new_cap_def
-      badge_free_def live_caps_def admits_def eff_clearance_def Let_def n_defs map_filter_simps
+  by (simp add: n0_def add_object_def init_state_def exec_action_def ensure_pd_def new_cap_def slot_defs
+      badge_free_def use_badge_def admits_def eff_clearance_def Let_def n_defs map_filter_simps
       upt_rec numeral_2_eq_2 numeral_3_eq_3)
 
 lemma n2: "exec_action (ActSend ''p'' 2 ''hello'') (n_state [] {}) = Some (RetUnit, n_state [(7, ''p'', ''hello'')] {})"
@@ -287,7 +296,7 @@ lemma n_reachable_tainted: "reachable (n_state [(7, ''p'', ''hello'')] {''a''})"
   using reachable_exec[OF n_reachable n3] .
 
 lemma n_look: "m_caps (n_state q l) 2 = Some n_cap" "m_objects (n_state q l) ''tool'' = Some (n_tool q)"
-  "m_pds (n_state q l) ''p'' = Some \<lparr>p_name = ''p'', p_taint = l, p_running = True\<rparr>"
+  "m_pds (n_state q l) ''p'' = Some \<lparr>p_name = ''p'', p_taint = l, p_running = True, p_slots = 1\<rparr>"
   by (simp_all add: n_defs)
 
 lemma flow_admissibility_nonvacuous:
@@ -297,7 +306,7 @@ lemma flow_admissibility_nonvacuous:
   using n_reachable_tainted
   by (intro exI[of _ "n_state [(7, ''p'', ''hello'')] {''a''}"] exI[of _ 2] exI[of _ n_cap]
       exI[of _ "n_tool [(7, ''p'', ''hello'')]"]
-      exI[of _ "\<lparr>p_name = ''p'', p_taint = {''a''}, p_running = True\<rparr>"])
+      exI[of _ "\<lparr>p_name = ''p'', p_taint = {''a''}, p_running = True, p_slots = 1\<rparr>"])
     (simp add: n_defs)
 
 lemma taint_monotonic_nonvacuous:

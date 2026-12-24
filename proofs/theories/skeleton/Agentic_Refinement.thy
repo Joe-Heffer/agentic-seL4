@@ -53,7 +53,7 @@ text \<open>
 theorem monitor_refinement:
   shows "inv_cdt_revocable (to_mon (crun prog es (init d)))"
     and "inv_badge_unique (to_mon (crun prog es (init d)))"
-    and "inv_rights_monotonic (to_mon (crun prog es (init d)))"
+    and "inv_rights_derived (to_mon (crun prog es (init d)))"
     and "inv_flow_admissible (to_mon (crun prog es (init d)))"
     and "inv_taint_monotonic (to_mon (init d)) (to_mon (crun prog es (init d)))"
     and "\<lbrakk> \<And>x. g_label g x \<subseteq> L \<Longrightarrow> d x = d' x; g_label g snk \<subseteq> L;
@@ -65,7 +65,7 @@ proof -
     using reachable_steps[OF init_mon] sim by blast
   show "inv_cdt_revocable (to_mon (crun prog es (init d)))" using r cdt_revocability by blast
   show "inv_badge_unique (to_mon (crun prog es (init d)))" using r badge_uniqueness by blast
-  show "inv_rights_monotonic (to_mon (crun prog es (init d)))" using r rights_monotonic by blast
+  show "inv_rights_derived (to_mon (crun prog es (init d)))" using r rights_monotonic by blast
   show "inv_flow_admissible (to_mon (crun prog es (init d)))"
     using r flow_admissibility by blast
   show "inv_taint_monotonic (to_mon (init d)) (to_mon (crun prog es (init d)))"

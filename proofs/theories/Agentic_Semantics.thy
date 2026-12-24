@@ -5,7 +5,8 @@
  * Covers the six monitor operations (grant, mint, narrow, revoke, taint,
  * declassify), six domain actions (read, write, call, send, copy, transfer),
  * and two tool-server actions (process, reply), plus well-formedness and
- * observation predicates. An action that monitor.py refuses gives None.
+ * observation predicates. An action that monitor.py refuses gives None, or
+ * RetDenied if the refused request still changed the state.
  *
  * Stricter than monitor.py in one respect: the monitor is never the holder,
  * target or taint subject of an operation, and its originals are not narrowed.
@@ -20,7 +21,7 @@ section \<open>Initial state and object registration\<close>
 definition init_state :: monitor_state where
   "init_state = \<lparr>
     m_objects   = Map.empty,
-    m_pds       = [monitor_pd \<mapsto> \<lparr> p_name = monitor_pd, p_taint = {}, p_running = True \<rparr>],
+    m_pds       = [monitor_pd \<mapsto> \<lparr> p_name = monitor_pd, p_taint = {}, p_running = True, p_slots = 0 \<rparr>],
     m_caps      = Map.empty,
     m_originals = Map.empty,
     m_next_id   = 1
@@ -30,7 +31,16 @@ definition ensure_pd :: "pd_id \<Rightarrow> monitor_state \<Rightarrow> monitor
   "ensure_pd pn s = (
     case m_pds s pn of
       Some _ \<Rightarrow> s
-    | None \<Rightarrow> s\<lparr> m_pds := (m_pds s)(pn \<mapsto> \<lparr> p_name = pn, p_taint = {}, p_running = True \<rparr>) \<rparr>)"
+    | None \<Rightarrow> s\<lparr> m_pds := (m_pds s)(pn \<mapsto> \<lparr> p_name = pn, p_taint = {}, p_running = True, p_slots = 0 \<rparr>) \<rparr>)"
+
+definition next_slot :: "monitor_state \<Rightarrow> pd_id \<Rightarrow> nat" where
+  "next_slot s pn = (case m_pds s pn of None \<Rightarrow> 1 | Some p \<Rightarrow> Suc (p_slots p))"
+
+definition use_slot :: "pd_id \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
+  "use_slot pn s = (
+    case m_pds s pn of
+      None \<Rightarrow> s
+    | Some p \<Rightarrow> s\<lparr> m_pds := (m_pds s)(pn \<mapsto> p\<lparr> p_slots := Suc (p_slots p) \<rparr>) \<rparr>)"
 
 definition add_object :: "obj_state \<Rightarrow> monitor_state \<Rightarrow> monitor_state option" where
   "add_object obj s = (
@@ -56,18 +66,20 @@ definition add_object :: "obj_state \<Rightarrow> monitor_state \<Rightarrow> mo
           cid = m_next_id s1;
           orig_cap = \<lparr>
             c_id     = cid,
+            c_slot   = next_slot s1 monitor_pd,
             c_holder = monitor_pd,
             c_obj    = oid,
             c_rights = all_rights,
+            c_issued = all_rights,
             c_badge  = None,
             c_parent = None
           \<rparr>
-      in Some (s1\<lparr>
+      in Some (use_slot monitor_pd (s1\<lparr>
            m_objects   := (m_objects s1)(oid \<mapsto> obj'),
            m_caps      := (m_caps s1)(cid \<mapsto> orig_cap),
            m_originals := (m_originals s1)(oid \<mapsto> cid),
            m_next_id   := Suc cid
-         \<rparr>))"
+         \<rparr>)))"
 
 section \<open>Executable CDT traversal and clean-up helpers\<close>
 
@@ -94,12 +106,31 @@ definition has_badge_right :: "monitor_state \<Rightarrow> obj_id \<Rightarrow> 
     \<exists>c \<in> set (live_caps s).
       c_obj c = oid \<and> c_badge c = Some b \<and> r \<in> c_rights c"
 
+text \<open>
+  Badges are not reused. Whether an earlier request for a badge was refused, or its
+  capability revoked, must not show when it is requested again.
+\<close>
+
 definition badge_free :: "monitor_state \<Rightarrow> obj_id \<Rightarrow> badge \<Rightarrow> bool" where
-  "badge_free s oid b \<equiv>
-    \<forall>c \<in> set (live_caps s). \<not> (c_obj c = oid \<and> c_badge c = Some b)"
+  "badge_free s oid b = (case m_objects s oid of None \<Rightarrow> True | Some obj \<Rightarrow> b \<notin> o_badges obj)"
+
+definition use_badge :: "obj_id \<Rightarrow> badge \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
+  "use_badge oid b s = (
+    case m_objects s oid of
+      None \<Rightarrow> s
+    | Some obj \<Rightarrow> s\<lparr> m_objects := (m_objects s)(oid \<mapsto> obj\<lparr> o_badges := insert b (o_badges obj) \<rparr>) \<rparr>)"
+
+definition taint_of :: "monitor_state \<Rightarrow> pd_id \<Rightarrow> label" where
+  "taint_of s pn = (case m_pds s pn of None \<Rightarrow> {} | Some p \<Rightarrow> p_taint p)"
 
 definition delete_map_keys :: "cap_id list \<Rightarrow> (cap_id \<rightharpoonup> cap) \<Rightarrow> (cap_id \<rightharpoonup> cap)" where
   "delete_map_keys ids caps = fold (\<lambda>cid m. m(cid := None)) ids caps"
+
+text \<open>
+  A buffer is wiped once its client has gone. If the client's taint is above the
+  buffer's label, a wipe now would tell the server about it, and the wipe waits for
+  the next grant.
+\<close>
 
 definition cleanup_one :: "cap \<Rightarrow> right set \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
   "cleanup_one cap removed s = (
@@ -110,7 +141,8 @@ definition cleanup_one :: "cap \<Rightarrow> right set \<Rightarrow> monitor_sta
         if o_kind obj = Buffer \<and> (Read \<in> removed \<or> Write \<in> removed) then
           let mapped1 = (if has_rw_cap s holder oid then o_mapped obj
                          else o_mapped obj - {holder});
-              obj1 = (if mapped1 - server_set obj = {} \<and>
+              obj1 = (if holder \<notin> server_set obj \<and> mapped1 - server_set obj = {} \<and>
+                         taint_of s holder \<subseteq> o_label obj \<and>
                          o_contents obj \<noteq> ''''
                       then obj\<lparr> o_mapped := mapped1, o_contents := '''' \<rparr>
                       else obj\<lparr> o_mapped := mapped1 \<rparr>)
@@ -144,11 +176,11 @@ definition narrow_cap :: "cap \<Rightarrow> right set \<Rightarrow> monitor_stat
   "narrow_cap cap rs s = (
     let cid = c_id cap;
         removed = c_rights cap - rs;
+        cap' = cap\<lparr> c_rights := c_rights cap \<inter> rs, c_issued := rs \<rparr>;
         victims = filter (\<lambda>c. c_id c \<noteq> cid \<and> descends_b (m_caps s) (c_id c) cid) (live_caps s);
-        caps1 = (delete_map_keys (map c_id victims) (m_caps s))(cid \<mapsto> cap\<lparr> c_rights := rs \<rparr>);
-        s1 = s\<lparr> m_caps := caps1 \<rparr>;
+        s1 = s\<lparr> m_caps := (delete_map_keys (map c_id victims) (m_caps s))(cid \<mapsto> cap') \<rparr>;
         s2 = fold (\<lambda>v st. cleanup_one v (c_rights v) st) victims s1
-    in if removed = {} then s2 else cleanup_one (cap\<lparr> c_rights := rs \<rparr>) removed s2)"
+    in if removed = {} then s2 else cleanup_one cap' removed s2)"
 
 definition new_cap ::
   "pd_id \<Rightarrow> obj_id \<Rightarrow> right set \<Rightarrow> badge option \<Rightarrow> cap_id \<Rightarrow> monitor_state \<Rightarrow> (cap_id \<times> monitor_state)"
@@ -157,13 +189,15 @@ where
     let cid = m_next_id s;
         cap = \<lparr>
           c_id     = cid,
+          c_slot   = next_slot s holder,
           c_holder = holder,
           c_obj    = oid,
           c_rights = rs,
+          c_issued = rs,
           c_badge  = b,
           c_parent = Some parent_id
         \<rparr>
-    in (cid, s\<lparr> m_caps := (m_caps s)(cid \<mapsto> cap), m_next_id := Suc cid \<rparr>))"
+    in (cid, use_slot holder (s\<lparr> m_caps := (m_caps s)(cid \<mapsto> cap), m_next_id := Suc cid \<rparr>)))"
 
 definition map_buffer_if_rw :: "pd_id \<Rightarrow> obj_id \<Rightarrow> right set \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
   "map_buffer_if_rw holder oid rs s = (
@@ -176,6 +210,16 @@ definition map_buffer_if_rw :: "pd_id \<Rightarrow> obj_id \<Rightarrow> right s
       | None \<Rightarrow> s
     else s)"
 
+text \<open>
+  A cut-off changes only the tainted domain's own capability. Copies that others
+  hold stay, since losing one would tell them that this domain was tainted.
+\<close>
+
+definition cut_cap :: "cap \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
+  "cut_cap c s = (
+    let c' = c\<lparr> c_rights := c_rights c - {Write, Call} \<rparr>
+    in cleanup_one c' (c_rights c \<inter> {Write, Call}) (s\<lparr> m_caps := (m_caps s)(c_id c \<mapsto> c') \<rparr>))"
+
 definition taint_cut_one :: "pd_id \<Rightarrow> label \<Rightarrow> cap_id \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
   "taint_cut_one pd new_taint cid st = (
     case m_caps st cid of
@@ -184,13 +228,7 @@ definition taint_cut_one :: "pd_id \<Rightarrow> label \<Rightarrow> cap_id \<Ri
         if c_holder c = pd \<and> (Write \<in> c_rights c \<or> Call \<in> c_rights c) then
           case m_objects st (c_obj c) of
             None \<Rightarrow> st
-          | Some obj \<Rightarrow>
-              if \<not> admits obj new_taint then
-                (let rest = c_rights c - {Write} in
-                 if (o_kind obj = Buffer \<or> o_kind obj = Store) \<and> rest \<noteq> {}
-                 then narrow_cap c rest st
-                 else revoke_tree cid st)
-              else st
+          | Some obj \<Rightarrow> if admits obj new_taint then st else cut_cap c st
         else st)"
 
 definition do_taint :: "pd_id \<Rightarrow> label \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
@@ -207,10 +245,37 @@ definition do_taint :: "pd_id \<Rightarrow> label \<Rightarrow> monitor_state \<
                 s2 = s1\<lparr> m_pds := (m_pds s1)(pd \<mapsto> p\<lparr> p_taint := new_taint \<rparr>) \<rparr>
             in fold (taint_cut_one pd new_taint) [0..<m_next_id s2] s2)"
 
+text \<open>
+  A buffer has one client besides its server. A grant takes it back from the client
+  before, and wipes it. This runs for every grant, since skipping it would show who
+  held the buffer.
+\<close>
+
+definition change_client :: "obj_id \<Rightarrow> pd_id \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
+  "change_client oid holder s = (
+    case m_objects s oid of
+      None \<Rightarrow> s
+    | Some obj \<Rightarrow>
+        let keep = insert holder (server_set obj);
+            lose = (\<lambda>c. if c_obj c = oid \<and> c_holder c \<notin> insert monitor_pd keep
+                        then c\<lparr> c_rights := {} \<rparr> else c)
+        in s\<lparr> m_caps := (\<lambda>cid. map_option lose (m_caps s cid)),
+              m_objects := (m_objects s)(oid \<mapsto>
+                obj\<lparr> o_mapped := o_mapped obj \<inter> keep, o_contents := '''' \<rparr>) \<rparr>)"
+
+text \<open>Only a grant gives a buffer to a new client. A transfer cannot.\<close>
+
+definition buffer_open_to :: "obj_state \<Rightarrow> pd_id \<Rightarrow> right set \<Rightarrow> bool" where
+  "buffer_open_to obj holder rs \<equiv>
+    o_kind obj = Buffer \<and> (Read \<in> rs \<or> Write \<in> rs) \<longrightarrow> holder \<in> server_set obj \<union> o_mapped obj"
+
 section \<open>Actions and executable transition function\<close>
+
+text \<open>RetCap and the actions name a capability by c_id. A domain sees c_slot in its place.\<close>
 
 datatype ret_val =
     RetUnit
+  | RetDenied
   | RetCap cap_id
   | RetStr string
   | RetStrOpt "string option"
@@ -245,10 +310,12 @@ definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret
           (Some obj, Some orig) \<Rightarrow>
             if o_kind obj = Tool \<or> o_kind obj = Sanitiser \<or> Call \<in> rs then None
             else
-              let s1 = ensure_pd holder s in
+              let s0 = ensure_pd holder s;
+                  s1 = (if o_kind obj = Buffer \<and> (Read \<in> rs \<or> Write \<in> rs) \<and> holder \<notin> server_set obj
+                        then change_client oid holder s0 else s0) in
               (case m_pds s1 holder of
                 Some pd \<Rightarrow>
-                  if Write \<in> rs \<and> \<not> admits obj (p_taint pd) then None
+                  if Write \<in> rs \<and> \<not> admits obj (p_taint pd) then Some (RetDenied, s1)
                   else
                     let (cid, s2) = new_cap holder oid rs None orig s1;
                         s3 = map_buffer_if_rw holder oid rs s2;
@@ -263,10 +330,10 @@ definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret
           (Some obj, Some orig) \<Rightarrow>
             if o_kind obj \<noteq> Tool \<or> \<not> badge_free s oid b then None
             else
-              let s1 = ensure_pd holder s in
+              let s1 = use_badge oid b (ensure_pd holder s) in
               (case m_pds s1 holder of
                 Some pd \<Rightarrow>
-                  if (Write \<in> rs \<or> Call \<in> rs) \<and> \<not> admits obj (p_taint pd) then None
+                  if (Write \<in> rs \<or> Call \<in> rs) \<and> \<not> admits obj (p_taint pd) then Some (RetDenied, s1)
                   else
                     let (cid, s2) = new_cap holder oid rs (Some b) orig s1
                     in Some (RetCap cid, s2)
@@ -277,7 +344,7 @@ definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret
         if req \<noteq> monitor_pd then None
         else (case m_caps s cid of
           Some cap \<Rightarrow>
-            if c_holder cap = monitor_pd \<or> \<not> (rs \<subseteq> c_rights cap) then None
+            if c_holder cap = monitor_pd \<or> \<not> (rs \<subseteq> c_issued cap) then None
             else Some (RetCap cid, narrow_cap cap rs s)
         | None \<Rightarrow> None)
 
@@ -303,7 +370,7 @@ definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret
           (Some obj, Some orig) \<Rightarrow>
             if o_kind obj \<noteq> Sanitiser \<or> \<not> badge_free s oid b then None
             else
-              let s1 = ensure_pd holder s;
+              let s1 = use_badge oid b (ensure_pd holder s);
                   (cid, s2) = new_cap holder oid {Call} (Some b) orig s1
               in Some (RetCap cid, s2)
         | _ \<Rightarrow> None)
@@ -397,7 +464,8 @@ definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret
         if holder = monitor_pd \<or> to_pd = monitor_pd then None
         else (case (m_caps s cid, m_caps s via_id) of
           (Some cap, Some via_cap) \<Rightarrow>
-            if c_holder cap \<noteq> holder \<or> c_holder via_cap \<noteq> holder \<or> Grant \<notin> c_rights via_cap then None
+            if c_holder cap \<noteq> holder \<or> c_holder via_cap \<noteq> holder \<or>
+               Grant \<notin> c_rights via_cap \<or> c_rights cap = {} then None
             else (case (m_objects s (c_obj via_cap), m_objects s (c_obj cap), m_pds s holder) of
               (Some via_obj, Some target_obj, Some hpd) \<Rightarrow>
                 if o_kind via_obj \<noteq> Tool \<or> o_server via_obj \<noteq> Some to_pd \<or>
@@ -406,13 +474,16 @@ definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret
                   let s1 = ensure_pd to_pd s in
                   (case m_pds s1 to_pd of
                     Some rpd \<Rightarrow>
-                      if (Write \<in> c_rights cap \<or> Call \<in> c_rights cap) \<and>
-                         \<not> admits target_obj (p_taint rpd) then None
+                      \<comment> \<open>Refusals that depend on the recipient are hidden from the sender.\<close>
+                      if \<not> p_taint hpd \<subseteq> p_taint rpd \<or>
+                         ((Write \<in> c_rights cap \<or> Call \<in> c_rights cap) \<and>
+                          \<not> admits target_obj (p_taint rpd)) \<or>
+                         \<not> buffer_open_to target_obj to_pd (c_rights cap) then Some (RetUnit, s1)
                       else
                         let (new_cid, s2) = new_cap to_pd (c_obj cap) (c_rights cap) (c_badge cap) cid s1;
                             s3 = map_buffer_if_rw to_pd (c_obj cap) (c_rights cap) s2;
                             s4 = (if Read \<in> c_rights cap then do_taint to_pd (o_label target_obj) s3 else s3)
-                        in Some (RetCap new_cid, s4)
+                        in Some (RetUnit, s4)
                   | None \<Rightarrow> None)
             | _ \<Rightarrow> None)
         | _ \<Rightarrow> None)
@@ -455,9 +526,12 @@ definition wf_state :: "monitor_state \<Rightarrow> bool" where
     (\<forall>cid c. m_caps s cid = Some c \<longrightarrow>
       c_id c = cid \<and>
       cid < m_next_id s \<and>
-      m_objects s (c_obj c) \<noteq> None \<and>
+      (\<exists>obj. m_objects s (c_obj c) = Some obj \<and> set_option (c_badge c) \<subseteq> o_badges obj) \<and>
       m_pds s (c_holder c) \<noteq> None \<and>
       (c_holder c = monitor_pd \<longleftrightarrow> c_parent c = None) \<and>
+      c_slot c < next_slot s (c_holder c) \<and>
+      (\<forall>cid' c'. m_caps s cid' = Some c' \<and> c_holder c' = c_holder c \<and> c_slot c' = c_slot c \<longrightarrow>
+        cid' = cid) \<and>
       (\<forall>pid. c_parent c = Some pid \<longrightarrow>
         pid < cid \<and>
         (\<exists>p. m_caps s pid = Some p \<and> c_obj p = c_obj c \<and>
@@ -471,6 +545,7 @@ definition wf_state :: "monitor_state \<Rightarrow> bool" where
         c_obj oc = oid \<and>
         c_parent oc = None \<and>
         c_rights oc = all_rights \<and>
+        c_issued oc = all_rights \<and>
         c_badge oc = None) \<and>
       (o_kind obj = Sanitiser \<longrightarrow> o_clearance obj = None) \<and>
       (\<forall>srv. o_server obj = Some srv \<longrightarrow> m_pds s srv \<noteq> None)) \<and>
@@ -480,7 +555,7 @@ section \<open>Observation predicates (matching Monitor.check)\<close>
 
 definition check_no_caps :: "monitor_state \<Rightarrow> pd_id \<Rightarrow> obj_id \<Rightarrow> bool" where
   "check_no_caps s pd oid \<equiv>
-    \<not> (\<exists>c \<in> set (live_caps s). c_holder c = pd \<and> c_obj c = oid)"
+    \<not> (\<exists>c \<in> set (live_caps s). c_holder c = pd \<and> c_obj c = oid \<and> c_rights c \<noteq> {})"
 
 definition check_unmapped :: "monitor_state \<Rightarrow> pd_id \<Rightarrow> obj_id \<Rightarrow> bool" where
   "check_unmapped s pd oid \<equiv>

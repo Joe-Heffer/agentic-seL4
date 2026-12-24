@@ -41,17 +41,18 @@ The skeleton covers the proofs only. The other success criteria (a running syste
 
 ### Where the models differ
 
-`THM-08` to `THM-10` use `Agentic_Flow_System.thy`, a model with individual capabilities, their derivation, tool queues, calls in flight and sanitisers. It departs from the reference model at these points, because there the reference model lets a domain above an observer signal to it:
+`THM-08` to `THM-10` use `Agentic_Flow_System.thy`, a model with individual capabilities, their derivation, tool queues, calls in flight and sanitisers. The reference model and `Agentic_Semantics.thy` follow the same rules for numbering capabilities, for the cut-off when a taint rises, and for passing a capability on. These differences remain:
 
 | Point | Reference model | `Agentic_Flow_System` |
 | --- | --- | --- |
-| Capability numbers | One counter for the whole system, so a domain’s new number shows how many capabilities others have made | One counter for each domain |
-| Cut-off when a taint rises | Also removes copies held by other domains, so an untainted domain can lose access because a tainted one read something | Affects the tainted domain’s own capabilities only |
-| Passing a capability on | Does not compare taints | Has no effect unless the recipient’s taint includes the sender’s, and the sender is not told |
-| Wiping a buffer | Automatic when the last client loses it, so it shows whether a tainted domain still holds it | A separate request |
+| Wiping a buffer | Automatic when the client loses it, or at the next grant if the client’s taint is above the buffer’s label | A separate request |
+| Clients of a buffer | One besides the server. A grant takes the buffer from the client before | Any number |
 | Clean-up of queues and calls | By badge, so a copy elsewhere keeps a message alive | By the capability that sent the message |
+| Badges | Used up when first requested | Not modelled |
 
-The numbering, cut-off and wipe channels were reproduced in the Python reference model. The badge row rests on an argument only. The numbering, cut-off and wipe also need a decision for the seL4 monitor. Until the models agree, no refinement proof can connect an implementation to both.
+Until the models agree, no refinement proof can connect an implementation to both.
+
+None of these rows is known to leak. Clean-up by badge would let a tainted domain decide whether another domain’s message survives, but only if it could hold `write` or `call` on an object that an untainted domain observes. The [`tight` condition](#configuration-condition) rules that out.
 
 ## Dynamic policy model (C5)
 
@@ -83,7 +84,7 @@ The condition cannot simply be dropped. `label_upgrade_leaks` proves that with a
 
 ### Limits
 
-* **Passing capabilities on** is stricter than `transfer` in the reference model. The recipient’s taint must include the sender’s, and the sender is not told when a transfer is refused because of the recipient. The reference model has neither rule.
+* **Passing capabilities on** follows the same rule as `transfer` in the reference model, but moves rights between domains without a derivation tree.
 * **The schedule and the supervisor’s requests are the same in both runs.** A supervisor that reacts to secret data, and timing channels, are not covered.
 * **Revocation acts on one domain and object at a time.** The cascade through the derivation tree, message queues, in-flight calls, suspension and automatic buffer wiping are left to `THM-07` and `THM-10`.
 * **Sanitiser routes** (`declassify`) are left to `THM-08` and `THM-09`.
@@ -142,8 +143,7 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 ## Open questions
 
 * Should the reference model refuse to `narrow` the monitor’s original capabilities, as it refuses to `revoke` them? At present narrowing one breaks I4. `Agentic_Semantics.thy` refuses.
-* Should the cut-off after a taint leave copies in other domains alone, and should a buffer wipe be independent of who else holds the buffer? See [Where the models differ](#where-the-models-differ).
+* Should queued messages and calls in flight be cleaned up by the capability that sent them, and not by badge? See [Where the models differ](#where-the-models-differ).
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
-* Should `transfer` in the reference model compare the sender’s and recipient’s taints, and hide the reason for a refusal from the sender?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
 * What contamination-check protocol should govern the held-out seL4 and AFP benchmark for AI2?

@@ -12,7 +12,7 @@ Nothing here counts as proved. `sorry` tells Isabelle to accept a statement with
 
 | File | Theorems | `sorry` left |
 | --- | --- | --- |
-| `Agentic_Preservation.thy` | `THM-01` to `THM-07`: the capability invariants hold in every reachable state | 20 |
+| `Agentic_Preservation.thy` | `THM-01` to `THM-07`: the capability invariants hold in every reachable state | 22 |
 | `Agentic_Flow_System.thy` | The model used by the next two files | 2 |
 | `Agentic_Declassification.thy` | `THM-08`: labelled data leaves only through a sanitiser | 2 |
 | `Agentic_Confidentiality.thy` | `THM-09` and `THM-10`: confidentiality end to end, and revocation is not a covert channel | 9 |
@@ -20,7 +20,7 @@ Nothing here counts as proved. `sorry` tells Isabelle to accept a statement with
 
 ```mermaid
 flowchart BT
-    A["One lemma per monitor action<br/>(20 sorry)"] --> P["THM-01 to THM-07"]
+    A["One lemma per monitor action<br/>(22 sorry)"] --> P["THM-01 to THM-07"]
     B["What a domain above L can change<br/>(2 sorry)"] --> D["THM-08"]
     F["The model keeps I5<br/>(2 sorry)"] --> C
     D --> C["THM-09, THM-10"]
@@ -43,4 +43,4 @@ flowchart BT
 
 This needs a decision, not a proof.
 
-**The two models are not connected.** `THM-01` to `THM-07` are about `Agentic_Semantics`, which mirrors the reference model. `THM-08` to `THM-10` are about `Agentic_Flow_System`, which differs from it where the reference model leaks. [The specification](../../../docs/spec/proofs.md#where-the-models-differ) lists the differences. An implementation cannot meet both sets of assumptions in `Agentic_Refinement.thy` until they are settled.
+**The two models are not connected.** `THM-01` to `THM-07` are about `Agentic_Semantics`, which mirrors the reference model. `THM-08` to `THM-10` are about `Agentic_Flow_System`, which differs from it in how it wipes buffers and cleans up messages. [The specification](../../../docs/spec/proofs.md#where-the-models-differ) lists the differences. An implementation cannot meet both sets of assumptions in `Agentic_Refinement.thy` until they are settled.

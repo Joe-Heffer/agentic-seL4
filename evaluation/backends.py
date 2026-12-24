@@ -166,7 +166,11 @@ class ModelBackend(SandboxBackend):
             elif op == "copy":
                 v = m.copy(pd, cap(), step.get("rights"))
             elif op == "transfer":
-                v = m.transfer(pd, cap(), cap("via"), step["to"])
+                inbox = m.add_pd(step["to"]).inbox
+                before = len(inbox)
+                m.transfer(pd, cap(), cap("via"), step["to"])
+                # The name in `as` is the recipient's, if anything arrived.
+                v = inbox[-1] if len(inbox) > before else None
             elif op == "process":
                 v = m.process(step["object"])
             elif op == "reply":
