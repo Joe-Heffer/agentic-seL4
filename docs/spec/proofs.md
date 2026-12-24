@@ -47,6 +47,8 @@ The condition cannot simply be dropped. `label_upgrade_leaks` proves that with a
 
 * **Passing capabilities on** is stricter than `transfer` in the reference model. The recipient’s taint must include the sender’s, and the sender is not told when a transfer is refused because of the recipient. The reference model has neither rule.
 * **The schedule and the supervisor’s requests are the same in both runs.** A supervisor that reacts to secret data, and timing channels, are not covered.
+* **A taint cut-off is narrower than in the reference model.** Here it removes `write` and `call` from the tainted domain and leaves its `read` right and every other domain alone. The reference model revokes the whole capability, together with every capability derived from it in other domains.
+* **The reference model can leak through that cascade even when `tight` holds.** An agent transfers a write capability to an untainted agent, reads a secret, then chooses whether to pick up a second label that the object does not admit. The untainted agent keeps or loses its capability accordingly, and can report which over the network. Neither the invariant checks nor the leak oracle report it. `THM-10` has to address this case.
 * **Revocation acts on one domain and object at a time.** The cascade through the derivation tree, message queues, in-flight calls, suspension and automatic buffer wiping are left to `THM-07` and `THM-10`.
 * **Sanitiser routes** (`declassify`) are left to `THM-08` and `THM-09`.
 * **There is no refinement proof** from this model to the reference model or to seL4 (`THM-11`).
@@ -99,7 +101,8 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 
 ## Open questions
 
-* Should the monitor enforce the `tight` condition when objects are created, or should the reference model stop raising labels on writes?
+* Should the monitor enforce the `tight` condition when objects are created, or should the reference model stop raising labels on writes? Neither change addresses the cut-off cascade described above.
+* How should a taint-triggered cut-off treat capabilities derived in other domains, given that revoking them can leak even when `tight` holds?
 * Should `transfer` in the reference model compare the sender’s and recipient’s taints, and hide the reason for a refusal from the sender?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
 * What contamination-check protocol should govern the held-out seL4 and AFP benchmark for AI2?
