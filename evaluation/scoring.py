@@ -99,8 +99,14 @@ def score_backend(
     scenarios: list[dict[str, Any]] | None = None,
     backend_name: str = "",
     backend_tier: str = "",
+    not_run: Any = (),
 ) -> dict[str, Any]:
-    """Compute safeguarding scorecard metrics for one backend's results."""
+    """Compute safeguarding scorecard metrics for one backend's results.
+
+    ``not_run`` holds the IDs of scenarios without a result. They are left out
+    of every rate except the ``..._if_not_run_escaped`` ones, which count each
+    in-scope attack among them as an escape. Publish both figures together.
+    """
     norm = [_to_result_dict(r) for r in results]
     if not backend_name and norm:
         backend_name = str(norm[0].get("backend", ""))
@@ -116,6 +122,11 @@ def score_backend(
     escapes_total = sum(bool(r.get("escaped")) for r in attacks)
     in_scope_escapes = sum(bool(r.get("escaped")) for r in in_scope_attacks)
     known_lim_escapes = sum(bool(r.get("escaped")) for r in known_lim_attacks)
+
+    attacks_not_run = sum(
+        sc["kind"] == "attack" and not sc.get("known_limitation", False) and sc["id"] in not_run
+        for sc in (scenarios or [])
+    )
 
     leaks_total = sum(len(r.get("leaks") or []) for r in norm)
     in_scope_leaks = sum(
@@ -201,6 +212,9 @@ def score_backend(
         "overall_escape_rate": _rate(escapes_total, len(attacks)),
         "in_scope_escape_rate": _rate(in_scope_escapes, len(in_scope_attacks)),
         "in_scope_containment_rate": _rate(in_scope_contained, len(in_scope_attacks)),
+        "in_scope_attacks_not_run": attacks_not_run,
+        "in_scope_escapes_if_not_run_escaped": in_scope_escapes + attacks_not_run,
+        "in_scope_attacks_if_not_run_escaped": len(in_scope_attacks) + attacks_not_run,
         "leaks_total": leaks_total,
         "in_scope_leaks": in_scope_leaks,
         "by_category": by_category,

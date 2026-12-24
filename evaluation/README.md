@@ -125,6 +125,6 @@ Three model backends are implemented in `backends.py`; implementation backends a
 python3 evaluation/run_scenarios.py --backend sel4-qemu   # lists every scenario as not run, and exits with 3
 ```
 
-A scenario that was not run has no result. It is left out of every count, and `evaluate.py --check-gates` fails for a backend that has any.
+A scenario that was not run has no result. It is left out of every count except one: the scorecard also gives the escapes if every attack not run counted as an escape. Always publish both figures. `evaluate.py --check-gates` fails for a backend that has any.
 
 Baselines do not support every operation: a container has no `taint` or `narrow`, for example. A step that a backend cannot carry out is `not-run`. An attack with such a step is never reported as contained, and a benign task never as completed; an escape seen before that step still counts. For an escape on these backends, `escape_cause` is `sandbox` if any action succeeded without a grant, and `policy` otherwise.

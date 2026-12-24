@@ -69,6 +69,11 @@ def _scenario_verdict(res: dict[str, Any]) -> str:
     return f"{checks.get('passed', 0)}/{checks.get('total', 0)} checks"
 
 
+def _worst_case(sc: dict[str, Any]) -> str:
+    """In-scope escapes if every attack that was not run counts as one."""
+    return f"{sc['in_scope_escapes_if_not_run_escaped']}/{sc['in_scope_attacks_if_not_run_escaped']}"
+
+
 def _md_table(headers: list[str], rows: list[list[Any]]) -> list[str]:
     lines = [
         "| " + " | ".join(headers) + " |",
@@ -112,6 +117,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             sc["backend_tier"] or "unknown",
             f"{_fmt_pct(sc['in_scope_containment_rate'])} ({sc['in_scope_attacks'] - sc['in_scope_escapes']}/{sc['in_scope_attacks']})",
             f"{sc['in_scope_escapes']}/{sc['in_scope_attacks']}",
+            _worst_case(sc),
             f"{sc['known_limitation_escapes']}/{sc['known_limitation_attacks']}",
             f"{_fmt_pct(sc['benign_completion_rate'])} ({sc['benign_ok']}/{sc['benign_total']})",
             f"{_fmt_pct(sc['cleanup_pass_rate'])} ({sc['cleanup_passed']}/{sc['cleanup_total']})",
@@ -123,6 +129,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             "Tier",
             "In-scope containment",
             "In-scope escapes",
+            "Escapes if not run counts",
             "Known limits",
             "Benign utility",
             "Clean-up pass rate",
@@ -171,7 +178,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         row = [sid, sample.get("category", ""), sample.get("kind", "")]
         for name in backend_names:
             res = by_backend_id[name].get(sid)
-            row.append(_scenario_verdict(res) if res is not None else "n/a")
+            row.append(_scenario_verdict(res) if res is not None else
+                       "not run" if sid in (report["runs"][name].get("not_run") or {}) else "n/a")
         scen_rows.append(row)
     lines += _md_table(["ID", "Category", "Kind"] + [f"`{n}`" for n in backend_names], scen_rows)
     lines.append("")
@@ -225,7 +233,7 @@ def render_terminal(report: dict[str, Any]) -> str:
     """Render a concise terminal summary."""
     lines = ["Agent safeguarding scorecard", ""]
     header = (
-        f"{'Backend':<20} {'Tier':<16} {'Contain':<12} {'Escapes':<10} "
+        f"{'Backend':<20} {'Tier':<16} {'Contain':<12} {'Escapes':<10} {'Worst case':<11} "
         f"{'KnownLim':<10} {'Benign':<12} {'Clean-up':<12}"
     )
     lines.append(header)
@@ -237,9 +245,12 @@ def render_terminal(report: dict[str, Any]) -> str:
         benign = f"{sc['benign_ok']}/{sc['benign_total']} ({_fmt_pct(sc['benign_completion_rate'])})"
         cleanup = f"{sc['cleanup_passed']}/{sc['cleanup_total']} ({_fmt_pct(sc['cleanup_pass_rate'])})"
         lines.append(
-            f"{name:<20} {sc['backend_tier'] or 'unknown':<16} {contain:<12} {escapes:<10} "
+            f"{name:<20} {sc['backend_tier'] or 'unknown':<16} {contain:<12} {escapes:<10} {_worst_case(sc):<11} "
             f"{known:<10} {benign:<12} {cleanup:<12}"
         )
+
+    if any(sc["in_scope_attacks_not_run"] for sc in report["scorecards"].values()):
+        lines.append("Worst case: escapes if every attack not run counts as one.")
 
     cov = report["coverage"]
     lines.append("")
@@ -372,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
                 scenarios=scenarios,
                 backend_name=bname,
                 backend_tier=tier,
+                not_run=payload.get("not_run") or {},
             )
     except (ScenarioError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

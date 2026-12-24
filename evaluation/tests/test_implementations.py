@@ -136,6 +136,18 @@ class ImplementationTests(unittest.TestCase):
         with with_harness(Blind), self.assertRaises(run_scenarios.ScenarioError):
             run_scenarios.run(sc, "sel4-qemu")
 
+    def test_scorecard_gives_both_figures_for_attacks_not_run(self):
+        scenarios = run_scenarios.load_all()
+        results = [run_scenarios.run(sc) for sc in scenarios if sc["id"] != "PE-001"]
+        payload = run_scenarios.serialize_run("model", scenarios, results, {"PE-001": "reason"})
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            run_json, out_json, out_md = (Path(tmp) / n for n in ("run.json", "out.json", "out.md"))
+            run_json.write_text(json.dumps(payload, default=list), encoding="utf-8")
+            evaluate.main(["--from-json", str(run_json), "--output-json", str(out_json), "--output-md", str(out_md)])
+            card = json.loads(out_json.read_text(encoding="utf-8"))["scorecards"]["model"]
+            self.assertIn("| 0/12 | 1/13 |", out_md.read_text(encoding="utf-8"))
+        self.assertEqual((card["in_scope_escapes"], card["in_scope_escapes_if_not_run_escaped"]), (0, 1))
+
     def test_gates_fail_if_any_scenario_was_not_run(self):
         scenarios = run_scenarios.load_all()
         payload = run_scenarios.serialize_run("model", scenarios, [run_scenarios.run(sc) for sc in scenarios])
