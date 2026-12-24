@@ -99,7 +99,7 @@ One run of each on 24 December 2026, in a cloud virtual machine. The files in [`
 
 What they show, and do not show:
 
-* **No escape broke a container.** In all seven, the agent used access that it had been granted. The reference model stops five of them by tainting the agent, which is a rule about information flow and not a stronger wall.
+* **No escape broke a container.** In all seven, the supervisor’s grants allowed every step. The reference model stops five of them by tainting the agent, which is a rule about information flow and not a stronger wall.
 * **The suite does not tell `runc` from gVisor.** gVisor’s aim is to defend against kernel bugs [6], and no scenario attacks the kernel. SandboxEscapeBench [7] tests that kind of escape.
 * **Clean-up fails outside the container.** The queued message, the call in flight and the shared buffer all outlive the revocation, because they are held by the tool or the host.
 * **There is no seL4 result to compare with.** `sel4-qemu` runs no scenario yet, and the reference model is a specification, not a system.
