@@ -17,6 +17,8 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `project/plan.toml` | Single machine-readable register of objectives, criteria, metrics, operations, and theorems |
 | `docs/project/progress.md` | Generated progress report (**do not edit by hand**; run `make progress`) |
 | `docs/spec/` | Living design specs (`sandbox.md`, `proofs.md`) updated alongside code |
+| `docs/proposals/` | Draft answers to open design questions, for a human to decide (not specifications) |
+| `experiments/` | Small QEMU experiments that proposals cite; not part of the sandbox |
 | `docs/related-work.md` | Research the design builds on or resembles, with references |
 | `sandbox/model/` | Executable Python reference model (`agentic_model`) and unit tests |
 | `sandbox/monitor/` | C monitor: control interface (`include/agentic/monitor.h`), policy core (`src/core.c`) and kernel calls (`src/platform_sel4.c`, mostly stubs) |
