@@ -98,6 +98,23 @@ for args in "simulate" "build" "check" "init" "test-solution" "clean ../evil"; d
     esac
 done
 
+# With a stub docker that prints its arguments: SEL4_CA_BUNDLE is mounted and
+# trusted when set, and the container is unchanged when it is not.
+mkdir "$FAKE/bin"
+printf '#!/bin/sh\necho "$*"\n' > "$FAKE/bin/docker"
+chmod +x "$FAKE/bin/docker"
+touch "$FAKE/ca.crt"
+docker_args() { env SEL4_NATIVE=0 PATH="$FAKE/bin:$PATH" HTTPS_PROXY=http://127.0.0.1:1 "$@" "$SEL4" fetch; }
+ca_args_ok() {
+    local out
+    out=$(docker_args SEL4_CA_BUNDLE="$FAKE/ca.crt") || return 1
+    case "$out" in *"$FAKE/ca.crt:/etc/agentic-ca.crt:ro"*"--network host -e HTTPS_PROXY "*) ;; *) return 1 ;; esac
+    out=$(docker_args SEL4_CA_BUNDLE=) || return 1
+    case "$out" in *agentic-ca* | *--network*) return 1 ;; esac
+}
+expect "SEL4_CA_BUNDLE is passed to the container only when set" 0 ca_args_ok
+expect "unreadable SEL4_CA_BUNDLE is rejected" 1 docker_args SEL4_CA_BUNDLE="$FAKE/missing.crt"
+
 # Every command sel4.sh accepts should have a Make target, and vice versa
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
@@ -124,6 +141,11 @@ else
     echo "FAIL build image differs between script, devcontainer and workflow"
     failures=$((failures + 1))
 fi
+
+# actionlint is pinned in the lint workflow and in the local installer.
+actionlint_version=$(sed -n 's/^ACTIONLINT_VERSION=//p' "$ROOT/scripts/install-linters.sh")
+expect "actionlint version matches the lint workflow" 0 \
+    grep -qF "download-actionlint.bash) $actionlint_version" "$ROOT/.github/workflows/lint.yml"
 
 # Stanage HPC workflow checks: syntax, offline dry-run, flag rejection, and
 # pinned-version consistency against proofs/docker/Dockerfile.

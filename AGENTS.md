@@ -22,7 +22,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `evaluation/` | Agent-escape TOML scenarios (`scenarios/`) and runner (`run_scenarios.py`) |
 | `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
 | `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness |
-| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, and `test.sh` |
+| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `install-linters.sh`, and `test.sh` |
 | `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
 | `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
 
@@ -51,6 +51,28 @@ make fetch                    # download pinned seL4 sources into workspace/
 make init TUT=capabilities    # generate tutorial and copy src/main.c into tutorials/
 make check TUT=capabilities   # build, boot in QEMU, and verify expected output
 ```
+
+### Claude Code cloud sessions
+
+Docker is installed but its daemon is not running. Start it once per session before any seL4 target or `make check-proofs`:
+
+```sh
+nohup dockerd >/tmp/dockerd.log 2>&1 &
+timeout 30 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
+export SEL4_CA_BUNDLE=/root/.ccr/ca-bundle.crt   # lets the seL4 container trust the session's proxy
+make check-proofs
+make fetch && make check-solution TUT=capabilities
+```
+
+If the linters are missing, run `scripts/install-linters.sh`, then:
+
+```sh
+shellcheck --severity=warning scripts/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch
+actionlint
+markdownlint-cli2 '**/*.md' '!workspace/**'
+```
+
+Timings, disk use and background are in [`docs/running-sel4.md`](docs/running-sel4.md#claude-code-cloud-sessions).
 
 ## Invariants enforced by CI and `make test`
 
