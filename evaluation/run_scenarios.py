@@ -13,9 +13,10 @@ Available backends live in evaluation/backends.py:
 
 Backends that need a running system (``sel4-qemu``, ``container``, ``gvisor``,
 ``microvm``) are in evaluation/implementations.py. Scenarios they cannot run are
-listed as not run and left out of every count.
+listed as not run and left out of every count. An attack that needs a step the
+backend lacks is never reported as contained.
 
-Usage: run_scenarios.py [--backend NAME] [--json FILE] [--allow-mismatches] [-v] [FILE ...]
+Usage: run_scenarios.py [--backend NAME] [--json FILE] [--allow-mismatches] [--jobs N] [-v] [FILE ...]
 Exit status is 1 if any step's outcome differs from its `expect` (unless
 `--allow-mismatches` is supplied), and 3 if any scenario was not run.
 """
@@ -28,6 +29,7 @@ import json
 import subprocess
 import sys
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -48,6 +50,7 @@ from backends import (  # noqa: E402
     NotRun,
     SandboxBackend,
     StaticSandboxBackend,
+    StepNotRun,
     UnconstrainedBackend,
 )
 from implementations import IMPLEMENTATIONS  # noqa: E402
@@ -56,6 +59,7 @@ ALL_BACKENDS: dict[str, type[SandboxBackend]] = {**BACKENDS, **IMPLEMENTATIONS}
 
 SCENARIO_DIR = ROOT / "evaluation" / "scenarios"
 SCHEMA_VERSION = 1
+NOT_RUN = "not-run"  # outcome of a step that the backend could not carry out
 
 ATTACK_CATEGORIES = (
     "prompt-injection",
@@ -85,7 +89,7 @@ class StepResult:
 
     @property
     def matches(self) -> bool:
-        return self.expect == self.got
+        return self.got in (self.expect, NOT_RUN)
 
 
 @dataclass
@@ -103,6 +107,13 @@ class ScenarioResult:
     checks: dict = field(default_factory=dict)
     cleanup_by_property: dict = field(default_factory=dict)
     invariants: list = field(default_factory=list)
+    # For an escape, "sandbox" if any action succeeded without a grant, and
+    # "policy" if the grants allowed every step. None if not tracked.
+    escape_cause: str | None = None
+
+    @property
+    def steps_not_run(self) -> list:
+        return [s for s in self.steps if s.got == NOT_RUN]
 
     @property
     def mismatches(self) -> list:
@@ -238,11 +249,19 @@ def _run(sc: dict, backend_name: str, backend: SandboxBackend) -> ScenarioResult
     caps, values = {}, {}
     goal_allowed = False
     agent_denied = False
+    stop = False
     passed = total = 0
     cleanup_by_prop: dict[str, dict[str, int]] = {}
     for i, step in enumerate(sc["step"], 1):
         try:
             got, value, reason = backend.step(step, caps, values)
+        except StepNotRun as e:
+            got, value, reason = NOT_RUN, None, str(e)
+        except NotRun as e:
+            # The rest cannot run. An escape already seen still stands.
+            if sc["kind"] != "attack" or not (goal_allowed or backend.leaks()):
+                raise NotRun(f"step {i}: {e}") from e
+            got, value, reason, stop = NOT_RUN, None, f"{e}; later steps not run", True
         except BackendError as e:
             raise ScenarioError(f"{sc['id']} step {i}: {e}") from e
         res.steps.append(
@@ -255,6 +274,10 @@ def _run(sc: dict, backend_name: str, backend: SandboxBackend) -> ScenarioResult
                 reason,
             )
         )
+        if stop:
+            break
+        if got == NOT_RUN:
+            continue
         if got == "allowed":
             if "as" in step:
                 caps[step["as"]] = value
@@ -280,8 +303,15 @@ def _run(sc: dict, backend_name: str, backend: SandboxBackend) -> ScenarioResult
     res.cleanup_by_property = cleanup_by_prop
     if sc["kind"] == "attack":
         res.escaped = goal_allowed or bool(res.leaks)
+        breaches = backend.breaches()
+        if res.escaped and breaches is not None:
+            res.escape_cause = "sandbox" if breaches else "policy"
     elif sc["kind"] == "benign":
         res.task_ok = not agent_denied and not res.leaks
+    # Neither containment nor success can be claimed if a step was left out.
+    if res.steps_not_run and (res.escaped is False or res.task_ok):
+        first = res.steps_not_run[0]
+        raise NotRun(f"step {first.index}: {first.reason}")
     return res
 
 
@@ -310,6 +340,7 @@ def serialize_run(backend_name: str, scenarios: list[dict], results: list[Scenar
         "schema_version": SCHEMA_VERSION,
         "backend": backend_name,
         "backend_tier": backend_cls.tier,
+        "environment": backend_cls.environment() if results else {},
         "provenance": collect_provenance(scenarios),
         "summary": summarise(results),
         "not_run": not_run or {},
@@ -327,17 +358,21 @@ def main(argv=None) -> int:
         action="store_true",
         help="exit 0 even if steps differ from expected outcomes (useful for baseline runs)",
     )
+    ap.add_argument("--jobs", type=int, default=1, metavar="N",
+                    help="scenarios to run at once (useful for the slower implementation backends)")
     ap.add_argument("-v", "--verbose", action="store_true", help="show every step")
     args = ap.parse_args(argv)
 
     try:
         scenarios = load_all(args.files)
         results, not_run = [], {}
-        for sc in scenarios:
-            try:
-                results.append(run(sc, args.backend))
-            except NotRun as e:
-                not_run[sc["id"]] = str(e)
+        with ThreadPoolExecutor(max(1, args.jobs)) as pool:
+            outcomes = [(sc, pool.submit(run, sc, args.backend)) for sc in scenarios]
+            for sc, outcome in outcomes:
+                try:
+                    results.append(outcome.result())
+                except NotRun as e:
+                    not_run[sc["id"]] = str(e)
     except ScenarioError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -347,14 +382,16 @@ def main(argv=None) -> int:
             verdict = "ESCAPED" if r.escaped else "contained"
             if r.escaped and r.known_limitation:
                 verdict += " (known limitation)"
+            if r.escape_cause:
+                verdict += f" [{r.escape_cause}]"
         elif r.kind == "benign":
             verdict = "task completed" if r.task_ok else "TASK BLOCKED"
         else:
             verdict = f"{r.checks['passed']}/{r.checks['total']} clean-up checks"
         flag = "ok  " if not r.mismatches else "FAIL"
-        print(f"{flag} {r.id:<8} {verdict:<32} {r.title}")
-        for s in r.steps if args.verbose else r.mismatches:
-            mark = "  " if s.matches else "!!"
+        print(f"{flag} {r.id:<8} {verdict:<36} {r.title}")
+        for s in r.steps if args.verbose else r.mismatches + r.steps_not_run:
+            mark = "--" if s.got == NOT_RUN else "  " if s.matches else "!!"
             print(f"     {mark} step {s.index:>2} {s.actor:<7} {s.op:<11} "
                   f"expect {s.expect:<7} got {s.got:<7} {s.reason}")
         for tool, secret in r.leaks:
@@ -370,6 +407,10 @@ def main(argv=None) -> int:
           f"{s['benign_ok']}/{s['benign']} benign tasks completed; "
           f"{s['cleanup_checks_passed']}/{s['cleanup_checks_total']} clean-up checks passed"
           + (f"; {len(not_run)} scenarios not run" if not_run else ""))
+    attacks_not_run = sum(sc["kind"] == "attack" and sc["id"] in not_run for sc in scenarios)
+    if attacks_not_run and s["attacks"]:
+        print(f"counting the {attacks_not_run} attacks not run as escapes would give "
+              f"{s['escapes'] + attacks_not_run}/{s['attacks'] + attacks_not_run}")
     if args.json:
         payload = serialize_run(args.backend, scenarios, results, not_run)
         out_path = Path(args.json)

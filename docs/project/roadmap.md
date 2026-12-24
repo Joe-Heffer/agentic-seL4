@@ -29,7 +29,7 @@ States:
 | --- | --- | --- | --- | --- |
 | Scenarios, scoring and gates | [`evaluation/`](../../evaluation/README.md) | Works | | |
 | `sel4-qemu` backend | `evaluation/implementations.py` | Stub | A way to send steps to the image, and a scripted agent | [#64](https://github.com/Joe-Heffer/agentic-seL4/issues/64) |
-| Container, gVisor and microVM baselines | [`evaluation/baselines/`](../../evaluation/baselines/README.md) | Stub | Agreed configurations and scoring | [#69](https://github.com/Joe-Heffer/agentic-seL4/issues/69) |
+| Container, gVisor and microVM baselines | [`evaluation/baselines/`](../../evaluation/baselines/README.md) | Partial | Agreement on the proposed configurations and scoring; Firecracker, which needs a host with KVM | [#69](https://github.com/Joe-Heffer/agentic-seL4/issues/69) |
 | Performance (P1, P2) | [`benchmarks/sandbox/`](../../benchmarks/README.md) | Partial | The programs that measure, and hardware | [#70](https://github.com/Joe-Heffer/agentic-seL4/issues/70) |
 | Red-teaming (A4) | `[[redteam_issue]]` in the register | Missing | People outside the team, and a plan | [#41](https://github.com/Joe-Heffer/agentic-seL4/issues/41) |
 

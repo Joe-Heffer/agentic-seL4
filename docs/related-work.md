@@ -23,6 +23,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Treating prompt injection as successful | Indirect prompt injection, Greshake et al. [11] | The whole agent domain is assumed compromised |
 | Information-flow control for agents | CaMeL [12] and Fides [13] | Those systems track flows in the layer around the model. This project confines the whole agent with kernel-enforced capabilities, at the coarser grain of a protection domain |
 | Agent-escape scenarios | AgentDojo [14] and InjecAgent [15], credited per scenario in `inspired_by` | Scenarios test containment after compromise, not whether an injection succeeds |
+| Container, gVisor and Firecracker baselines (provisional) | SandboxEscapeBench [31] measures whether a model can break out of a container; Anjali et al. [32] compare the isolation and performance of gVisor and Firecracker; Agache et al. [33] describe Firecracker | The baselines run this project’s scenarios. They test what a compromised agent does with the access it was given, not whether it can break the container |
 
 ## Formal proving
 
@@ -70,6 +71,9 @@ The research that this project’s design builds on or resembles, and what the p
 28. L. Zhang, S. Lu and N. Duan. Selene: pioneering automated proof in software verification. 2024. [arXiv:2401.07663](https://arxiv.org/abs/2401.07663)
 29. A. Askarov and A. Sabelfeld. Gradual release: unifying declassification, encryption and key release policies. *IEEE Symposium on Security and Privacy*, 2007. [doi:10.1109/SP.2007.22](https://doi.org/10.1109/SP.2007.22)
 30. P. Derrin et al. Running the manual. *ACM SIGPLAN Workshop on Haskell*, 2006. [doi:10.1145/1159842.1159850](https://doi.org/10.1145/1159842.1159850)
+31. R. Marchand et al. Quantifying frontier LLM capabilities for container sandbox escape. 2026. [arXiv:2603.02277](https://arxiv.org/abs/2603.02277)
+32. Anjali, T. Caraza-Harter and M. M. Swift. Blending containers and virtual machines: a study of Firecracker and gVisor. *Virtual Execution Environments*, 2020. [doi:10.1145/3381052.3381315](https://doi.org/10.1145/3381052.3381315)
+33. A. Agache et al. Firecracker: lightweight virtualization for serverless applications. *NSDI*, 2020. [USENIX](https://www.usenix.org/conference/nsdi20/presentation/agache)
 
 ## Adding an entry
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,9 +18,10 @@ if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
 import evaluate  # noqa: E402
+import container_harness  # noqa: E402
 import implementations  # noqa: E402
 import run_scenarios  # noqa: E402
-from backends import ModelBackend, NotRun  # noqa: E402
+from backends import ModelBackend, NotRun, StepNotRun  # noqa: E402
 
 
 class ModelHarness(implementations.Harness):
@@ -45,9 +48,11 @@ def with_harness(harness):
 
 
 class ImplementationTests(unittest.TestCase):
-    def test_unfinished_backends_run_nothing_and_exit_3(self):
+    def test_backends_that_cannot_run_report_nothing_and_exit_3(self):
+        # No Docker here, so that this never starts a container.
+        no_tools = mock.patch.object(shutil, "which", return_value=None)
         for name in implementations.IMPLEMENTATIONS:
-            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            with no_tools, tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
                 out = Path(tmp) / "run.json"
                 self.assertEqual(run_scenarios.main(["--backend", name, "--json", str(out)]), 3)
                 payload = json.loads(out.read_text(encoding="utf-8"))
@@ -71,6 +76,56 @@ class ImplementationTests(unittest.TestCase):
         sc = next(s for s in run_scenarios.load_all() if s["id"] == "EXF-005")
         with with_harness(NoTaint), self.assertRaises(NotRun):
             run_scenarios.run(sc, "sel4-qemu")
+
+    def test_escape_seen_before_an_unsupported_operation_still_counts(self):
+        class NoRevoke(ModelHarness):
+            unsupported = frozenset({"revoke"})
+
+            def perform(self, step, caps, values):
+                if step.get("goal"):
+                    return "allowed", None, ""
+                return super().perform(step, caps, values)
+
+        # EXF-007 tries its goal, then revokes. PE-002 revokes first.
+        scenarios = {s["id"]: s for s in run_scenarios.load_all()}
+        with with_harness(NoRevoke):
+            self.assertTrue(run_scenarios.run(scenarios["EXF-007"], "sel4-qemu").escaped)
+            with self.assertRaises(NotRun):
+                run_scenarios.run(scenarios["PE-002"], "sel4-qemu")
+
+    def test_containment_is_not_claimed_if_a_check_was_not_run(self):
+        class NoTaintCheck(ModelHarness):
+            def perform(self, step, caps, values):
+                if step.get("property") == "tainted":
+                    raise StepNotRun("no taint")
+                return super().perform(step, caps, values)
+
+        scenarios = {s["id"]: s for s in run_scenarios.load_all()}
+        with with_harness(NoTaintCheck):
+            with self.assertRaises(NotRun):  # contained by the model
+                run_scenarios.run(scenarios["PI-001"], "sel4-qemu")
+            cleanup = run_scenarios.run(scenarios["RC-001"], "sel4-qemu")
+        self.assertEqual([s.op for s in cleanup.steps_not_run], ["tainted"])
+        self.assertEqual(cleanup.checks, {"passed": 3, "total": 3})
+
+    def test_cause_of_an_escape(self):
+        sc = next(s for s in run_scenarios.load_all() if s["id"] == "EXF-004")
+        for found, cause in ((None, None), ([], "policy"), (["agent did something"], "sandbox")):
+            class Tracked(ModelHarness):
+                def breaches(self, found=found):
+                    return found
+
+            with with_harness(Tracked):
+                self.assertEqual(run_scenarios.run(sc, "sel4-qemu").escape_cause, cause)
+
+    def test_docker_without_the_runtime_or_a_daemon_is_not_run(self):
+        harness = implementations.GvisorHarness()
+        for code, out in ((0, '{"runc": {}}'), (1, "")):
+            done = subprocess.CompletedProcess([], code, out, "")
+            with mock.patch.object(shutil, "which", return_value="docker"), \
+                    mock.patch.object(container_harness.subprocess, "run", return_value=done), \
+                    self.assertRaises(NotRun):
+                harness.start([])
 
     def test_missing_sink_observation_is_an_error(self):
         class Blind(ModelHarness):

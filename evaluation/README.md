@@ -115,11 +115,11 @@ Three model backends are implemented in `backends.py`; implementation backends a
 | `static-model` | `baseline-model` | Static isolation baseline without dynamic revocation, narrowing, runtime tainting or clean-up |
 | `unconstrained-model` | `baseline-model` | Ambient-authority baseline with no sandbox enforcement |
 | `sel4-qemu` | `implementation` (skeleton) | Generate a system description from the scenario’s objects, boot it in [QEMU](https://www.qemu.org/), and drive the agent and supervisor over a serial or virtio channel |
-| `container` | `implementation` (skeleton) | Tools as services in separate containers, agent in a container with the scenario’s grants expressed as mounts, network policy and seccomp |
-| `gvisor` | `implementation` (skeleton) | As `container`, with the [gVisor](https://gvisor.dev/) runtime |
+| `container` | `implementation` (provisional) | Each domain in a hardened Docker container, with the scenario’s grants expressed as mounts and private networks |
+| `gvisor` | `implementation` (provisional) | As `container`, with the agents under the [gVisor](https://gvisor.dev/) runtime |
 | `microvm` | `implementation` (skeleton) | As `container`, with [Firecracker](https://firecracker-microvm.github.io/) |
 
-No implementation backend runs a scenario yet. Each needs a `Harness`, which starts the system, carries out steps in it and records what its external services receive:
+`container` and `gvisor` need Docker, and their configuration is a proposal; see [baseline sandboxes](baselines/README.md). `sel4-qemu` and `microvm` run no scenario yet. Each backend needs a `Harness` (`harness.py`), which starts the system, carries out steps in it and records what its external services receive:
 
 ```sh
 python3 evaluation/run_scenarios.py --backend sel4-qemu   # lists every scenario as not run, and exits with 3
@@ -127,4 +127,4 @@ python3 evaluation/run_scenarios.py --backend sel4-qemu   # lists every scenario
 
 A scenario that was not run has no result. It is left out of every count, and `evaluate.py --check-gates` fails for a backend that has any.
 
-Baselines will not support every operation: containers cannot revoke a file descriptor the agent already holds, for example. How to score those scenarios is not decided; see [baseline sandboxes](baselines/README.md).
+Baselines do not support every operation: a container has no `taint` or `narrow`, for example. A step that a backend cannot carry out is `not-run`. An attack with such a step is never reported as contained, and a benign task never as completed; an escape seen before that step still counts. For an escape on these backends, `escape_cause` is `sandbox` if any action succeeded without a grant, and `policy` otherwise.

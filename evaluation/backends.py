@@ -53,6 +53,10 @@ class NotRun(Exception):
     """The backend cannot run this scenario, so it has no result."""
 
 
+class StepNotRun(Exception):
+    """The backend cannot carry out this step, but later steps still make sense."""
+
+
 def _lookup_cap(caps: dict, step: dict, key: str = "cap"):
     name = step.get(key)
     if name is None:
@@ -101,6 +105,15 @@ class SandboxBackend(ABC):
     @abstractmethod
     def leaks(self) -> list[tuple[str, str]]:
         """Return ``(tool_name, secret)`` pairs that reached external tools."""
+
+    def breaches(self) -> list[str] | None:
+        """Actions that succeeded without a grant; None if not tracked."""
+        return None
+
+    @classmethod
+    def environment(cls) -> dict:
+        """Versions and configuration to record with the results."""
+        return {}
 
     def close(self) -> None:
         """Release what ``setup`` started. Called even if ``setup`` failed."""

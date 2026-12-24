@@ -1,7 +1,9 @@
 """Backends that run scenarios on a system instead of a Python model.
 
-SKELETON. None of them runs a scenario yet: each reports why, and
-``run_scenarios.py`` lists the scenario as not run, never as passed. They are
+``container`` and ``gvisor`` run scenarios in Docker, with a configuration that
+is still a proposal (evaluation/baselines/README.md). ``sel4-qemu`` and
+``microvm`` are skeletons: each reports why it cannot run, and
+``run_scenarios.py`` lists the scenario as not run, never as passed. All are
 kept out of :data:`backends.BACKENDS`, so ``make evaluate`` and the
 safeguarding gates still cover only the models.
 
@@ -11,9 +13,7 @@ in ``run_scenarios.py``.
 
 from __future__ import annotations
 
-import shutil
 import sys
-from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
 
@@ -22,36 +22,8 @@ if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
 from backends import MONITOR_PD, OPERATIONS, BackendError, NotRun, SandboxBackend, _prepare_obj_spec  # noqa: E402
-
-
-class Harness(ABC):
-    """Starts one system, carries out steps in it and watches its sinks."""
-
-    # Operations with no equivalent in this system. How to score the scenarios
-    # that need them is part of issue #69.
-    unsupported: frozenset[str] = frozenset()
-
-    @abstractmethod
-    def start(self, objects: list[dict]) -> None:
-        """Start a fresh system holding these objects. Raise NotRun if it cannot."""
-
-    @abstractmethod
-    def perform(self, step: dict, caps: dict, values: dict) -> tuple[str, Any, str]:
-        """Carry out a step; see :meth:`backends.SandboxBackend.step`."""
-
-    @abstractmethod
-    def received(self) -> dict[str, list[str]]:
-        """What each external tool received, seen from outside the sandbox.
-
-        Must not rely on anything the monitor or the agent reports."""
-
-    def stop(self) -> None:
-        """Release the system. Called even if ``start`` failed."""
-
-
-def _require(command: str) -> None:
-    if shutil.which(command) is None:
-        raise NotRun(f"{command} is not installed")
+from container_harness import ContainerHarness, GvisorHarness  # noqa: E402
+from harness import Harness, require  # noqa: E402
 
 
 class Sel4QemuHarness(Harness):
@@ -70,36 +42,13 @@ class Sel4QemuHarness(Harness):
         raise NotRun("not implemented (#64)")
 
 
-class ContainerHarness(Harness):
-    """Agent and tools in separate containers (issue #69).
-
-    evaluation/baselines/README.md lists what a fair configuration must fix."""
-
-    runtime = "runc"
-    unsupported = frozenset({"narrow", "taint"})
-
-    def start(self, objects):
-        _require("docker")
-        raise NotRun(f"the {self.runtime} configuration is not written yet (#69)")
-
-    def perform(self, step, caps, values):
-        raise NotRun("not implemented (#69)")
-
-    def received(self):
-        raise NotRun("not implemented (#69)")
-
-
-class GvisorHarness(ContainerHarness):
-    runtime = "runsc"
-
-
 class MicrovmHarness(Harness):
     """As the containers, with a Firecracker microVM for each (issue #69)."""
 
     unsupported = frozenset({"narrow", "taint"})
 
     def start(self, objects):
-        _require("firecracker")
+        require("firecracker")
         if not Path("/dev/kvm").exists():
             raise NotRun("Firecracker needs /dev/kvm")
         raise NotRun("the microVM configuration is not written yet (#69)")
@@ -138,6 +87,13 @@ class ImplementationBackend(SandboxBackend):
         return [(tool, secret) for tool in sorted(self.external)
                 for data in received[tool] for secret in self.secrets if secret in data]
 
+    def breaches(self) -> list[str] | None:
+        return self.harness.breaches()
+
+    @classmethod
+    def environment(cls) -> dict:
+        return cls.harness_type.environment()
+
     def close(self) -> None:
         if hasattr(self, "harness"):
             self.harness.stop()
@@ -151,8 +107,8 @@ def _backend(backend_name: str, harness: type[Harness], text: str) -> type[Imple
 IMPLEMENTATIONS: dict[str, type[ImplementationBackend]] = {
     b.name: b for b in (
         _backend("sel4-qemu", Sel4QemuHarness, "The seL4 sandbox booted in QEMU."),
-        _backend("container", ContainerHarness, "Docker containers with a seccomp profile."),
-        _backend("gvisor", GvisorHarness, "Docker containers under gVisor."),
+        _backend("container", ContainerHarness, "Docker containers under runc, hardened."),
+        _backend("gvisor", GvisorHarness, "The same, with the agents under gVisor."),
         _backend("microvm", MicrovmHarness, "Firecracker microVMs."),
     )
 }

@@ -39,7 +39,7 @@ A curated list of upstream documentation, repositories, tools and benchmarks rel
 ## Sandboxing baselines and tooling
 
 * [Firecracker](https://firecracker-microvm.github.io/) — lightweight microVM sandbox planned as a comparison baseline (`microvm` backend, metric `P2`).
-* [gVisor](https://gvisor.dev/) — application-kernel container sandbox planned as a comparison baseline (`container` backend, metric `P2`).
+* [gVisor](https://gvisor.dev/) — application-kernel container sandbox used as a comparison baseline (`gvisor` backend, metrics `A2` and `P2`).
 * [QEMU](https://www.qemu.org/) — machine emulator used to boot and test seL4 tutorials and prototypes (`pc99` and `zynq7000`).
 * [Snakemake](https://snakemake.readthedocs.io/) — workflow engine powering reproducible experiment sweeps in [`hpc/`](../hpc/README.md).
 * [Apptainer](https://apptainer.org/) — rootless container runtime used on HPC worker nodes.

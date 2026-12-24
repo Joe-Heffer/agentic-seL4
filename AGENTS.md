@@ -23,7 +23,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `sandbox/{supervisor,agent,tools,network}/` | Stubs of the other protection domains; `sandbox/tools/<name>/` matches `[[tool]]` in the register |
 | `sandbox/system/` | Root task and CMake build of the sandbox image |
 | `sandbox/tests/` | Host tests of the C code against the reference model |
-| `evaluation/` | Agent-escape TOML scenarios (`scenarios/`), runner (`run_scenarios.py`), model backends (`backends.py`) and skeletons of the system backends (`implementations.py`) |
+| `evaluation/` | Agent-escape TOML scenarios (`scenarios/`), runner (`run_scenarios.py`), model backends (`backends.py`), system backends (`implementations.py`) and the Docker baselines (`container_harness.py`, `baselines/`) |
 | `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
 | `docs/project/roadmap.md` | Every part of the project, its state and what it still needs |
 | `benchmarks/sandbox/` | Plan and checker for P1/P2 performance results |
