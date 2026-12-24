@@ -134,6 +134,9 @@ class PremiseIndex:
         premises: list[Premise] = []
         if theories_dir.is_dir():
             for thy in sorted(theories_dir.rglob("*.thy")):
+                # Facts in the proof skeleton may rest on sorry.
+                if "skeleton" in thy.relative_to(theories_dir).parts:
+                    continue
                 text = thy.read_text(encoding="utf-8")
                 premises.extend(extract_premises(thy.stem, text, str(thy)))
         return cls(premises)

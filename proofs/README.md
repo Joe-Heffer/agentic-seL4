@@ -8,8 +8,10 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | --- | --- | --- |
 | `theories/ROOT` | Isabelle session definition (`Agentic_seL4`) | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Model.thy` | Datatypes, state records and `admits` mirroring [`sandbox/model`](../sandbox/model) | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Semantics.thy` | Executable monitor operations and domain actions mirroring `monitor.py` | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Dynamic_Flow.thy` | Non-interference while permissions change after boot (`THM-12`), with its witness and a proved counterexample | Checked by `Isabelle2025-2` |
+| [`theories/skeleton/`](theories/skeleton/README.md) | The remaining theorems, with `sorry` where a proof is missing | Checked by `Isabelle2025-2`; not proved |
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `../hpc/stanage/` | Reproducible Slurm + Apptainer workflows for University of Sheffield Stanage HPC (heap builds, CPU/GPU prover pools) | Working |
 | `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | One record (`THM-12`) |
@@ -24,6 +26,7 @@ make audit-proofs                   # audit theories, ML blocks, plan.toml theor
 python3 proofs/audit.py --strict    # also fail if any sorry/oops exists
 python3 proofs/audit.py --json      # machine-readable output
 make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
+make check-skeleton                 # check the proof skeleton, where sorry is allowed
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
 ```
 

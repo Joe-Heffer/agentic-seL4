@@ -103,12 +103,12 @@ The model backends are specifications and comparative reference points: they sho
 ### V1: lemmas and theorems proved
 
 * **Definition**: planned theorems in `project/plan.toml` (`[[theorem]]` entries) marked `proved` against the total planned, with `stated` reported separately.
-* **Method**: automatic. `scripts/progress.py` reads `[[theorem]]` entries and `proofs/audit.py` verifies that each `stated` or `proved` theorem exists in `proofs/theories/<theory>.thy` (and contains no `sorry` or `oops` when `proved`).
+* **Method**: automatic. `scripts/progress.py` reads `[[theorem]]` entries and `proofs/audit.py` verifies that each `stated` or `proved` theorem exists in `proofs/theories/<theory>.thy` (and contains no `sorry` or `oops`, and is outside the proof skeleton, when `proved`).
 * **Target**: all planned theorems proved in Isabelle/HOL.
 
 ### V2: remaining `sorry` placeholders
 
-* **Definition**: total count of `sorry` and `oops` placeholders outside comments, strings and cartouches in `proofs/theories/*.thy`.
+* **Definition**: total count of `sorry` and `oops` placeholders outside comments, strings and cartouches in `proofs/theories/`, including the [proof skeleton](../../proofs/theories/skeleton/README.md).
 * **Method**: automatic via `proofs/audit.py`. Tracked over time; `--strict` fails when any remain.
 * **Target**: 0.
 

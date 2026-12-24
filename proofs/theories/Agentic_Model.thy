@@ -12,6 +12,17 @@ section \<open>Abstract types\<close>
 
 datatype right = Read | Write | Call | Grant
 
+definition all_rights :: "right set" where
+  "all_rights = {Read, Write, Call, Grant}"
+
+lemma all_rights_UNIV [simp]: "all_rights = UNIV"
+proof (intro set_eqI iffI)
+  fix r :: right
+  show "r \<in> all_rights \<Longrightarrow> r \<in> UNIV" by simp
+  show "r \<in> UNIV \<Longrightarrow> r \<in> all_rights"
+    by (cases r) (simp_all add: all_rights_def)
+qed
+
 type_synonym label = "string set"
 type_synonym clearance = "label option"  (* None admits every label *)
 type_synonym pd_id = string
@@ -35,16 +46,20 @@ record cap =
   c_parent :: "cap_id option"
 
 record obj_state =
-  o_name      :: obj_id
-  o_kind      :: obj_kind
-  o_label     :: label
-  o_clearance :: clearance
-  o_external  :: bool
-  o_server    :: "pd_id option"
-  o_sink      :: "obj_id option"
-  o_mapped    :: "pd_id set"
-  o_queue     :: "(badge \<times> pd_id \<times> string) list"
-  o_inflight  :: "(badge \<times> pd_id \<times> string) list"
+  o_name       :: obj_id
+  o_kind       :: obj_kind
+  o_label      :: label
+  o_clearance  :: clearance
+  o_external   :: bool
+  o_contents   :: string
+  o_response   :: string
+  o_server     :: "pd_id option"
+  o_sink       :: "obj_id option"
+  o_filter     :: "string \<Rightarrow> bool"  (* abstract sanitiser filter: True admits *)
+  o_mapped     :: "pd_id set"
+  o_queue      :: "(badge \<times> pd_id \<times> string) list"
+  o_inflight   :: "(badge \<times> pd_id \<times> string) list"
+  o_received   :: "string list"
 
 record pd_state =
   p_name    :: pd_id
@@ -56,13 +71,31 @@ record monitor_state =
   m_pds       :: "pd_id \<rightharpoonup> pd_state"
   m_caps      :: "cap_id \<rightharpoonup> cap"
   m_originals :: "obj_id \<rightharpoonup> cap_id"
+  m_next_id   :: cap_id
 
 section \<open>Flow admissibility\<close>
 
+text \<open>
+  A buffer or store admits only labels within its own, so a write never raises
+  the label of memory (Obj.admits in monitor.py).
+\<close>
+
+definition eff_clearance :: "obj_state \<Rightarrow> clearance" where
+  "eff_clearance obj \<equiv>
+    if o_kind obj = Buffer \<or> o_kind obj = Store then
+      Some (case o_clearance obj of None \<Rightarrow> o_label obj | Some c \<Rightarrow> c \<inter> o_label obj)
+    else o_clearance obj"
+
 definition admits :: "obj_state \<Rightarrow> label \<Rightarrow> bool" where
   "admits obj lbl \<equiv>
-    case o_clearance obj of
+    case eff_clearance obj of
       None \<Rightarrow> True
     | Some c \<Rightarrow> lbl \<subseteq> c"
+
+definition server_set :: "obj_state \<Rightarrow> pd_id set" where
+  "server_set obj \<equiv>
+    case o_server obj of
+      None \<Rightarrow> {}
+    | Some srv \<Rightarrow> {srv}"
 
 end

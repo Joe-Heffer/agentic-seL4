@@ -11,7 +11,7 @@
 
 [project]
 name = "Agentic-seL4"
-updated = "2026-12-20"
+updated = "2026-12-24"
 
 [[strand]]
 id = "sandbox"
@@ -444,47 +444,47 @@ status = "planned"
 [[theorem]]
 id = "THM-01"
 name = "cspace_confinement"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I1"
 summary = "A domain can use only capabilities in its own CSpace."
 dynamic_policy = false
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
 id = "THM-02"
 name = "cdt_revocability"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I2"
 summary = "Every non-monitor capability descends from a monitor original in the derivation tree."
 dynamic_policy = false
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
 id = "THM-03"
 name = "badge_uniqueness"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I3"
 summary = "No two live capabilities to the same endpoint share a badge outside one derivation subtree."
 dynamic_policy = false
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
 id = "THM-04"
 name = "rights_monotonic"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I4"
 summary = "Narrowing and copying never add rights beyond the source capability."
 dynamic_policy = false
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
 id = "THM-05"
 name = "flow_admissibility"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I5"
 summary = "A domain holds write or call on an object only if its taint is admitted by the object’s clearance."
 dynamic_policy = true
@@ -495,23 +495,23 @@ proved_by = "none"
 [[theorem]]
 id = "THM-06"
 name = "taint_monotonic"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I6"
 summary = "Domain taint never decreases across any monitor transition."
 dynamic_policy = true
 witness = "taint_monotonic_nonvacuous"
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
 id = "THM-07"
 name = "revocation_cleanup"
-theory = "Agentic_Invariants"
+theory = "Agentic_Preservation"
 invariant = "I7"
 summary = "After revocation or narrowing completes, clean-up properties hold for every affected domain."
 dynamic_policy = true
 witness = "revocation_cleanup_nonvacuous"
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
@@ -522,7 +522,7 @@ invariant = "I8"
 summary = "Labelled data reaches an external service only through a trusted sanitiser, under a bounded-deducibility policy."
 dynamic_policy = true
 witness = "sanitised_declassification_nonvacuous"
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
@@ -533,7 +533,7 @@ invariant = "I5-I8"
 summary = "End-to-end confidentiality theorem covering dynamic tainting, revocation and sanitised declassification."
 dynamic_policy = true
 witness = "dynamic_confidentiality_nonvacuous"
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]
@@ -544,7 +544,7 @@ invariant = "I7"
 summary = "Revocation and its clean-up protocol do not introduce a covert channel across security domains."
 dynamic_policy = true
 witness = "revocation_no_covert_channel_nonvacuous"
-status = "planned"
+status = "stated"
 proved_by = "none"
 
 [[theorem]]

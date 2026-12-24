@@ -7,23 +7,51 @@ The design of Strand 2 (formal proving work) as it currently stands. It accompan
 The executable reference model in [`sandbox/model`](../../sandbox/model) specifies the monitor’s state and operations. The [Isabelle/HOL](https://isabelle.in.tum.de/) draft skeleton in [`proofs/theories/`](../../proofs/theories/) mirrors that structure:
 
 * `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
+* `Agentic_Semantics.thy` defines the six operations, the actions of domains and tool servers, and set-up, as executable functions that mirror `monitor.py`.
 * `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
-* Once transitions are formalised at the level of individual capabilities, the scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) can cross-check the abstract specification against both the Python reference model and the seL4 implementation.
+* [`skeleton/`](../../proofs/theories/skeleton/) states the remaining theorems, with `sorry` where a proof is missing. See [Proof skeleton](#proof-skeleton).
+* The scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) is intended to cross-check `Agentic_Semantics.thy` against both the Python reference model and the seL4 implementation.
 
 ```mermaid
 flowchart LR
     HOL["Isabelle/HOL<br/>(Main)"] --> Model["Agentic_Model.thy"]
+    Model --> Sem["Agentic_Semantics.thy"]
+    Sem --> Skel["skeleton/<br/>(THM-01 to THM-11)"]
+    Inv --> Skel
+    Dyn --> Skel
     Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
-    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "planned: THM-08" .-> Dyn
-    L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Model
+    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "planned: THM-08" .-> Skel
+    L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Skel
 ```
 
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
 
 While a proof is being developed, `python3 -m proofs.prover check` gives a quick answer about one snippet from a long-running Isabelle server, including the goals that remain, and applies the same token audit. The session build is still what decides whether a theorem is proved, because a server session accepts `sorry` and checks only the snippet and its imports.
+
+## Proof skeleton
+
+[`proofs/theories/skeleton/`](../../proofs/theories/skeleton/) holds the finished shape of the proof. Its theorems are derived from smaller lemmas, and the lemmas may still be `sorry`. This shows early whether the lemmas are enough to give the theorems, and lets each lemma be proved separately.
+
+The skeleton is its own session, `Agentic_seL4_Skeleton`, because `sorry` makes Isabelle accept any statement. `Agentic_seL4` cannot import it, `proofs/audit.py` rejects a theorem marked `proved` while it is there, and metric V2 counts what is missing. A file moves to `proofs/theories/` when it and everything it imports are free of `sorry`.
+
+The skeleton covers the proofs only. The other success criteria (a running system, red-team results, usability and adoption) are measured, not proved. Nor do the theorems cover timing channels, the sanitiser’s choice of what to accept, or a supervisor whose requests depend on secret data.
+
+### Where the models differ
+
+`THM-08` to `THM-10` use `Agentic_Flow_System.thy`, a model with individual capabilities, their derivation, tool queues, calls in flight and sanitisers. It departs from the reference model at these points, because there the reference model lets a domain above an observer signal to it:
+
+| Point | Reference model | `Agentic_Flow_System` |
+| --- | --- | --- |
+| Capability numbers | One counter for the whole system, so a domain’s new number shows how many capabilities others have made | One counter for each domain |
+| Cut-off when a taint rises | Also removes copies held by other domains, so an untainted domain can lose access because a tainted one read something | Affects the tainted domain’s own capabilities only |
+| Passing a capability on | Does not compare taints | Has no effect unless the recipient’s taint includes the sender’s, and the sender is not told |
+| Wiping a buffer | Automatic when the last client loses it, so it shows whether a tainted domain still holds it | A separate request |
+| Clean-up of queues and calls | By badge, so a copy elsewhere keeps a message alive | By the capability that sent the message |
+
+The numbering, cut-off and wipe channels were reproduced in the Python reference model. The badge row rests on an argument only. The numbering, cut-off and wipe also need a decision for the seL4 monitor. Until the models agree, no refinement proof can connect an implementation to both.
 
 ## Dynamic policy model (C5)
 
@@ -70,7 +98,7 @@ Strict non-interference forbids any flow from labelled data to external services
 
 ## Refinement, Microkit and upstream l4v (C6, C7)
 
-* **Refinement (`THM-11`)**: the abstract monitor policy theorems (`THM-01` to `THM-10`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology.
+* **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. The abstract monitor policy theorems (`THM-01` to `THM-10`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology.
 * **Microkit abstraction proofs (C6)**: if the sandbox moves from a dedicated capability monitor to an extended Microkit ([sandbox.md](sandbox.md#platform-c1)), Microkit’s SMT and Isabelle abstraction proofs must be updated to match the new dynamic capability operations.
 * **Upstream l4v alignment (C7)**: [Proofcraft](https://proofcraft.systems/) restructured upstream [`l4v`](https://github.com/seL4/l4v) in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**, anchored to the pinned [`seL4/verification-manifest`](https://github.com/seL4/verification-manifest) (`default.xml`, recorded 2026-12-20):
   * `isabelle`: `refs/tags/Isabelle2025-2` (`ts-2025-2`)
@@ -113,6 +141,9 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 
 ## Open questions
 
+* Should `grant` refuse `call` on a buffer or store, or should I5 ignore it? As worded, I5 is false (`call_on_memory_breaks_I5`).
+* Should the reference model refuse to `narrow` the monitor’s original capabilities, as it refuses to `revoke` them? At present narrowing one breaks I4. `Agentic_Semantics.thy` refuses.
+* Should the cut-off after a taint leave copies in other domains alone, and should a buffer wipe be independent of who else holds the buffer? See [Where the models differ](#where-the-models-differ).
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
 * Should `transfer` in the reference model compare the sender’s and recipient’s taints, and hide the reason for a refusal from the sender?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?

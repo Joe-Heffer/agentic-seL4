@@ -625,7 +625,7 @@ definition flow_view ::
      f_data = d, f_seen = h\<rparr>"
 
 definition view_clearances :: "monitor_state \<Rightarrow> clearances" where
-  "view_clearances m \<equiv> \<lambda>x. case m_objects m x of None \<Rightarrow> None | Some ob \<Rightarrow> o_clearance ob"
+  "view_clearances m \<equiv> \<lambda>x. case m_objects m x of None \<Rightarrow> None | Some ob \<Rightarrow> eff_clearance ob"
 
 lemma flow_view_invariant:
   "flow_ok (view_clearances m) (flow_view m d h) = inv_flow_admissible m"
