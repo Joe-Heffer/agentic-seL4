@@ -3,7 +3,8 @@
 ``scripts/fetch-proof-sources.sh`` downloads the sources and ``library.toml``
 chooses the sessions. The extracted facts are cached on disk under a key that
 covers the pinned versions, the choice of sessions, the held-out facts and the
-extraction code, so a change to any of them rebuilds the index.
+extraction and
+indexing code, so a change to any of them rebuilds the index.
 """
 
 from __future__ import annotations
@@ -15,11 +16,11 @@ import os
 import re
 import tomllib
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass, field
+from dataclasses import astuple, dataclass, field
 from pathlib import Path
 
 from .extraction import Premise, extract_premises, mask_source
-from .retrieval import PremiseIndex
+from .retrieval import PremiseIndex, TermCounts
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CONFIG = Path(__file__).resolve().parent / "library.toml"
@@ -259,8 +260,14 @@ class Availability:
 class Library:
     """The searchable facts and the theory graph they come from."""
 
-    def __init__(self, premises: list[Premise], graph: TheoryGraph, missing: tuple[str, ...] = ()) -> None:
-        self.index = PremiseIndex(premises)
+    def __init__(
+        self,
+        premises: list[Premise],
+        graph: TheoryGraph,
+        missing: tuple[str, ...] = (),
+        saved: TermCounts | None = None,
+    ) -> None:
+        self.index = PremiseIndex(premises, saved=saved)
         self.graph = graph
         self.missing = missing  # sources that have not been downloaded
 
@@ -296,12 +303,17 @@ def read_pins(dockerfile: Path = DOCKERFILE) -> dict[str, str]:
     return pins
 
 
+def _source_dirs(entry: dict, path: Path) -> list[Path]:
+    """The directories a source needs: each chosen AFP entry, or the whole of l4v."""
+    return [path / "thys" / name for name in entry["entries"]] if "entries" in entry else [path]
+
+
 def _cache_key(present: list[tuple[str, Path]], config: Path, holdout: Path) -> str:
     here = Path(__file__).resolve()
     digest = hashlib.sha256()
     for source, path in present:
         digest.update(f"{source}={path.name}\n".encode())
-    for path in (config, holdout, here, here.with_name("extraction.py")):
+    for path in (config, holdout, here, here.with_name("extraction.py"), here.with_name("retrieval.py")):
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
 
@@ -310,9 +322,10 @@ def _build(
     present: list[tuple[str, Path]], settings: dict, holdout: list[dict[str, str]], sources_dir: Path
 ) -> tuple[list[Premise], dict[str, Session], dict[str, list[str]]]:
     sessions: dict[str, Session] = {}
+    entries = {entry["id"]: entry for entry in settings["source"]}
     for source, path in present:
-        subdir = path / "thys" if source == "afp" else path
-        sessions |= find_sessions(subdir, settings["arch"])
+        for directory in _source_dirs(entries[source], path):
+            sessions |= find_sessions(directory, settings["arch"])
     wanted = [name for entry in settings["source"] if entry["id"] in dict(present) for name in entry["sessions"]]
     if absent := [name for name in wanted if name not in sessions]:
         raise LibraryError(f"sessions not found in the sources: {', '.join(absent)}")
@@ -353,21 +366,25 @@ def load_library(
     pins = read_pins(dockerfile)
     entries = load_holdout(holdout)
     paths = [(s["id"], sources_dir / f"{s['id']}-{pins[s['id']]}") for s in settings["source"]]
-    present = [(source, path) for source, path in paths if path.is_dir()]
-    missing = tuple(source for source, path in paths if not path.is_dir())
+    complete = {s["id"] for s, (_, path) in zip(settings["source"], paths) if all(map(Path.is_dir, _source_dirs(s, path)))}
+    present = [(source, path) for source, path in paths if source in complete]
+    missing = tuple(source for source, _ in paths if source not in complete)
 
     premises: list[Premise] = []
     sessions: dict[str, Session] = {}
     imports: dict[str, list[str]] = {}
+    counts: TermCounts | None = None
     if present:
         key = _cache_key(present, config, holdout)
         cache = sources_dir / "premise-index.json.gz"
         data = None if rebuild else _read_cache(cache, key)
         if data is None:
             premises, sessions, imports = _build(present, settings, entries, sources_dir)
-            _write_cache(cache, key, premises, sessions, imports, sources_dir)
+            counts = TermCounts.of(premises)
+            _write_cache(cache, key, premises, counts, sessions, imports, sources_dir)
         else:
             premises = [Premise(*row) for row in data["premises"]]
+            counts = TermCounts(*data["counts"])
             imports = data["imports"]
             for name, (parent, roots, files) in data["sessions"].items():
                 sessions[name] = Session(
@@ -385,7 +402,7 @@ def load_library(
         premises = exclude_holdout(own, entries, {session.name}) + premises
         sessions[session.name] = session
     graph.sessions, graph.imports = sessions, imports
-    return Library(premises, graph, missing)
+    return Library(premises, graph, missing, counts)
 
 
 def _read_cache(cache: Path, key: str) -> dict | None:
@@ -401,13 +418,15 @@ def _write_cache(
     cache: Path,
     key: str,
     premises: list[Premise],
+    counts: TermCounts,
     sessions: dict[str, Session],
     imports: dict[str, list[str]],
     sources_dir: Path,
 ) -> None:
     data = {
         "key": key,
-        "premises": [list(asdict(p).values()) for p in premises],
+        "premises": [astuple(p) for p in premises],
+        "counts": astuple(counts),
         "sessions": {
             s.name: (s.parent, s.roots, {t: os.path.relpath(f, sources_dir) for t, f in s.files.items()})
             for s in sessions.values()

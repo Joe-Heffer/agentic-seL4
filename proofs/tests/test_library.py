@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "proofs"))
 
 from prover import cli, library  # noqa: E402
-from prover.extraction import extract_premises  # noqa: E402
+from prover.extraction import extract_premises, mask_source  # noqa: E402
+from prover.retrieval import PremiseIndex, TermCounts  # noqa: E402
 
 L4V_SYNTAX = r'''
 theory Sample_AC
@@ -136,6 +137,44 @@ class ExtractionTests(unittest.TestCase):
         self.assertNotIn("handle", self.facts["other"].statement)
 
 
+    def test_strings_end_at_the_first_unescaped_delimiter(self):
+        for text, mask in [
+            (r'"a\"b" x', '"    " x'),
+            (r'"a\\" x', '"   " x'),
+            (r'"\<open>`" x', '"        " x'),
+            (r'`a"b` x', '"   " x'),
+            ('"a\nb" x', '" \n " x'),
+            ('"open', '"   "'),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(mask_source(text), (text, mask))
+
+
+class SearchTests(unittest.TestCase):
+    PREMISES = extract_premises(
+        "T",
+        r'''
+lemma plain: "f xs = g xs ys"
+lemma joined: "f (xs @ ys) = f xs @ f ys"
+lemma triple: "\<lbrace>P\<rbrace> f \<lbrace>Q\<rbrace>"
+''',
+        "T.thy",
+    )
+
+    def test_operators_and_symbols_are_searchable(self):
+        index = PremiseIndex(self.PREMISES)
+        self.assertEqual([p.name for p in index.search("a @ b")], ["joined"])
+        self.assertEqual([p.name for p in index.search(r"\<lbrace>A\<rbrace>")], ["triple"])
+
+    def test_saved_counts_rank_like_fresh_ones(self):
+        fresh = PremiseIndex(self.PREMISES)
+        for n in range(len(self.PREMISES) + 1):
+            mixed = PremiseIndex(self.PREMISES, saved=TermCounts.of(self.PREMISES[n:]))
+            for query in ("f xs ys", "joined", r"\<lbrace> f @"):
+                with self.subTest(n=n, query=query):
+                    self.assertEqual(mixed.search(query), fresh.search(query))
+
+
 class LibraryTests(unittest.TestCase):
     """A miniature l4v checkout with sessions Lib, AInvs, Access and Unused."""
 
@@ -253,6 +292,20 @@ class LibraryTests(unittest.TestCase):
         self.write("pins", "ARG L4V_COMMIT=missing\nARG AFP_VERSION=1\n")
         lib = self.load()
         self.assertEqual(([p.name for p in lib.index.premises], lib.missing), (["own"], ("l4v",)))
+
+    def test_only_the_chosen_afp_entries_are_read(self):
+        config = '[[source]]\nid = "afp"\nentries = [{}]\nsessions = ["E"]\n'
+        self.write("config.toml", (self.tmp / "config.toml").read_text(encoding="utf-8") + config.format('"E"'))
+        for entry, session in (("E", "E"), ("Other", "Lib")):  # the AFP reuses some of l4v's session names
+            self.write(f"src/afp-1/thys/{entry}/ROOT", f"session {session} = HOL +\n  theories\n    Only{entry}\n")
+            self.write(f"src/afp-1/thys/{entry}/Only{entry}.thy", f'theory Only{entry} imports Main begin\nlemma in{entry}: "x" by simp\nend\n')
+        names = self.names()
+        self.assertLessEqual({"inE", "base"}, names)
+        self.assertNotIn("inOther", names)
+
+        text = (self.tmp / "config.toml").read_text(encoding="utf-8")
+        self.write("config.toml", text.replace('entries = ["E"]', 'entries = ["E", "Absent"]'))
+        self.assertEqual(self.load().missing, ("afp",))
 
     def test_known_item_scoring(self):
         query = '[[query]]\nid = "{}"\nsource = "{}"\ntext = "{}"\nsession = "Access"\ntheory = "Mid"\nname = "{}"\n'

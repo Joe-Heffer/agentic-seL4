@@ -150,7 +150,8 @@ fetch_ok() {
     local commit
     commit=$(sed -n 's/^ARG L4V_COMMIT=//p' "$ROOT/proofs/docker/Dockerfile")
     fetch_sources "$FETCH" && fetch_sources "$FETCH" l4v || return 1
-    [ -f "$FAKE/src/l4v-$commit/ROOTS" ] && [ "$(wc -l < "$FAKE/curl.log")" -eq 2 ]
+    [ -f "$FAKE/src/l4v-$commit/ROOTS" ] && ls "$FAKE"/src/afp-*/thys/Bounded_Deducibility_Security/ROOTS &&
+        [ "$(wc -l < "$FAKE/curl.log")" -eq 2 ]
 }
 fetch_failure_is_clean() {
     ! fetch_sources FAIL=1 PROOF_SOURCES_DIR="$FAKE/src2" "$FETCH" afp && [ -z "$(ls -A "$FAKE/src2")" ]

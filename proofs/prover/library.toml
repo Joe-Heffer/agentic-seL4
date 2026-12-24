@@ -19,4 +19,7 @@ sessions = [
 
 [[source]]
 id = "afp"
+# The AFP entries to download. An entry's session can import other entries: list
+# those too, or a search cannot tell which of their theories a proof can see.
+entries = ["Bounded_Deducibility_Security"]
 sessions = ["Bounded_Deducibility_Security"]

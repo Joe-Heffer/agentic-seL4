@@ -10,13 +10,15 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 from .extraction import Premise, extract_premises
 
 _TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_']*")
 _SYMBOL_RE = re.compile(r"\\<\^?[A-Za-z]+>")
+_OPERATOR_RE = re.compile(r"\\<\^?[A-Za-z]+>|,-|>>=|>>|@|#|\[\]|:=|\|`|`|=|<|\+|\*|::|\||~")
 
 _STOP_WORDS = frozenset(
     {
@@ -57,9 +59,9 @@ _STOP_WORDS = frozenset(
 
 
 def _tokenize(text: str) -> list[str]:
-    """Tokenize identifiers, splitting snake_case and lowercasing.
+    """Tokenize identifiers, splitting snake_case and lowercasing, then symbols and operators.
 
-    Isabelle symbols such as ``\\<longrightarrow>`` are punctuation, not words.
+    Some rules, such as those about ``@`` or ``\\<lbrace>_\\<rbrace>,-``, have little else to match.
     """
     out: list[str] = []
     for raw in _TOKEN_RE.findall(_SYMBOL_RE.sub(" ", text)):
@@ -71,25 +73,55 @@ def _tokenize(text: str) -> list[str]:
                 p = part.lower()
                 if p and p not in _STOP_WORDS and p != low:
                     out.append(p)
+    out += _OPERATOR_RE.findall(text)
     return out
 
 
-class PremiseIndex:
-    """BM25 index over declarations extracted from Isabelle theory files."""
+@dataclass
+class TermCounts:
+    """How often each term occurs in a list of premises, in a form that is quick to save and load.
 
-    def __init__(self, premises: list[Premise], *, k1: float = 1.5, b: float = 0.75) -> None:
+    ``postings`` maps a term to ``"position count position count ..."``. A search
+    parses only the few strings its query needs.
+    """
+
+    lengths: list[int]
+    postings: dict[str, str]
+
+    @classmethod
+    def of(cls, premises: list[Premise]) -> "TermCounts":
+        lengths: list[int] = []
+        postings: dict[str, list[str]] = {}
+        for idx, p in enumerate(premises):
+            tokens = _tokenize(f"{p.name} {p.name} {p.kind} {p.theory} {p.locale} {p.statement}")
+            lengths.append(len(tokens))
+            for tok, freq in Counter(tokens).items():
+                postings.setdefault(tok, []).append(f"{idx} {freq}")
+        return cls(lengths, {tok: " ".join(found) for tok, found in postings.items()})
+
+    def find(self, term: str) -> Iterator[tuple[int, int]]:
+        numbers = map(int, self.postings.get(term, "").split())
+        return zip(numbers, numbers)
+
+
+class PremiseIndex:
+    """BM25 index over declarations extracted from Isabelle theory files.
+
+    ``saved`` holds counts made earlier for the premises at the end of the list,
+    so that only the ones before them are counted here.
+    """
+
+    def __init__(
+        self, premises: list[Premise], *, saved: TermCounts | None = None, k1: float = 1.5, b: float = 0.75
+    ) -> None:
         self.premises = list(premises)
         self.k1 = k1
         self.b = b
-        self._postings: dict[str, list[tuple[int, int]]] = {}
-        self._doc_lens: list[int] = []
-
-        for idx, p in enumerate(self.premises):
-            tokens = _tokenize(f"{p.name} {p.name} {p.kind} {p.theory} {p.locale} {p.statement}")
-            self._doc_lens.append(len(tokens))
-            for tok, freq in Counter(tokens).items():
-                self._postings.setdefault(tok, []).append((idx, freq))
-
+        saved = saved or TermCounts([], {})
+        n_fresh = len(self.premises) - len(saved.lengths)
+        fresh = TermCounts.of(self.premises[:n_fresh])
+        self._counts = ((0, fresh), (n_fresh, saved))
+        self._doc_lens = fresh.lengths + saved.lengths
         n_docs = len(self.premises)
         self._avg_len = (sum(self._doc_lens) / n_docs) if n_docs else 1.0
 
@@ -118,8 +150,9 @@ class PremiseIndex:
             return []
         n_docs = len(self.premises)
         scores: dict[int, float] = {}
-        for tok in _tokenize(query):
-            postings = self._postings.get(tok, ())
+        # Each term counts once: a goal repeats its variables, which says nothing about the fact.
+        for tok in dict.fromkeys(_tokenize(query)):
+            postings = [(start + idx, freq) for start, counts in self._counts for idx, freq in counts.find(tok)]
             df = len(postings)
             idf = math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
             for idx, freq in postings:

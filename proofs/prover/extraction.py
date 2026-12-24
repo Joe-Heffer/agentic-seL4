@@ -36,10 +36,11 @@ _OTHER_COMMANDS = (
     "text_raw", "thm", "translations", "typedecl", "unbundle", "value",
 )  # fmt: skip
 
-_COMMANDS = (*_LEMMA_KINDS, *_CONST_KINDS, *_LOCALE_KINDS, *_OTHER_BLOCKS, *_OTHER_COMMANDS, "lemmas", "crunch")
-_COMMAND_RE = re.compile(
-    r"(?<![\w'.\-])(?:" + "|".join(sorted((*_COMMANDS, "begin", "end"), key=len, reverse=True)) + r")(?![\w'.\-])"
+_COMMANDS = frozenset(
+    (*_LEMMA_KINDS, *_CONST_KINDS, *_LOCALE_KINDS, *_OTHER_BLOCKS, *_OTHER_COMMANDS, "lemmas", "crunch", "begin", "end")
 )
+# Matching any word and looking it up is much faster than an alternation of every command.
+_WORD_RE = re.compile(r"(?<![\w'.\-])[A-Za-z_]++(?![\w'.\-])")
 # What may precede a command on its line.
 _LINE_PREFIX_RE = re.compile(r"(?:^|(?<![\w'.])(?:begin|end))[ \t]*(?P<mod>(?:(?:private|qualified)\s+)*)$")
 _PROOF_RE = re.compile(
@@ -48,9 +49,13 @@ _PROOF_RE = re.compile(
 )
 _IDENT_RE = re.compile(r"(?:[^\W\d]|\\<\^?\w+>)(?:[\w']|\\<\^?\w+>|\.(?=\w))*")
 _LEX_RE = re.compile(r'\(\*|"|`|\\<open>|‹')
+# The contents of a string, in which only the delimiter and backslash are escaped.
+_STRING_RES = {
+    '"': re.compile(r'(?:[^"\\]+|\\["\\]|\\)*+'),
+    "`": re.compile(r"(?:[^`\\]+|\\[`\\]|\\)*+"),
+}
 _COMMENT_RE = re.compile(r"\(\*|\*\)")
 _CARTOUCHE_RE = re.compile(r"\\<open>|‹|\\<close>|›")
-_NON_NEWLINE_RE = re.compile(r"[^\n]")
 _CONTEXT_ELEMENTS = frozenset(
     {"assumes", "begin", "constrains", "defines", "fixes", "for", "if", "in", "includes", "notes", "obtains",
      "shows", "when", "where"}
@@ -87,7 +92,7 @@ class Premise:
 
 
 def _blank(text: str) -> str:
-    return _NON_NEWLINE_RE.sub(" ", text)
+    return "\n".join([" " * len(line) for line in text.split("\n")])
 
 
 def _nested_end(text: str, pos: int, pattern: re.Pattern[str], openers: tuple[str, ...]) -> int:
@@ -120,10 +125,8 @@ def mask_source(text: str) -> tuple[str, str]:
             mask.append(blank)
             continue
         if opener in ('"', "`"):
-            pos = start + 1
-            while pos < len(text) and text[pos] != opener:
-                pos += 2 if text.startswith(("\\" + opener, "\\\\"), pos) else 1
-            pos = min(pos + 1, len(text))
+            m = _STRING_RES[opener].match(text, start + 1)
+            pos = min(m.end() + 1, len(text))
         else:
             pos = _nested_end(text, start, _CARTOUCHE_RE, ("\\<open>", "‹"))
         body = text[start:pos]
@@ -298,7 +301,9 @@ def _locale_assumptions(seg: _Segment) -> list[tuple[str, str]]:
 def extract_premises(theory_name: str, raw: str, file: str, session: str = "") -> list[Premise]:
     clean, mask = mask_source(raw)
     tokens: list[tuple[str, int, int, bool]] = []  # word, start, end, is it private?
-    for m in _COMMAND_RE.finditer(mask):
+    for m in _WORD_RE.finditer(mask):
+        if m.group() not in _COMMANDS:
+            continue
         if m.group() in ("begin", "end"):
             tokens.append((m.group(), m.start(), m.end(), False))
             continue

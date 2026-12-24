@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Download the l4v and AFP sources that premise search indexes, at the versions
-# pinned in proofs/docker/Dockerfile, into workspace/proof-sources/.
+# pinned in proofs/docker/Dockerfile, into workspace/proof-sources/. Only the AFP
+# entries named in proofs/prover/library.toml are downloaded.
 #
 # Usage: scripts/fetch-proof-sources.sh [l4v] [afp]   (default: both)
 
@@ -17,7 +18,7 @@ die() {
 }
 
 usage() {
-    sed -n '3,6s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+    sed -n '3,7s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
 }
 
 pin() {
@@ -42,6 +43,7 @@ fetch() {
     curl -fsSL --retry 3 -o "$tmp/archive.tar.gz" "$url" || die "download failed: $url"
     mkdir "$tmp/tree"
     tar -xzf "$tmp/archive.tar.gz" -C "$tmp/tree" --strip-components=1
+    mkdir -p "$(dirname "$target")"
     mv "$tmp/tree" "$target"
     rm -rf "$tmp"
     printf 'ok   %s\n' "$target"
@@ -63,9 +65,22 @@ done
 
 l4v_commit="$(pin L4V_COMMIT)"
 afp_version="$(pin AFP_VERSION)"
+afp_entries="$(python3 - "$ROOT/proofs/prover/library.toml" <<'PY'
+import sys, tomllib
+with open(sys.argv[1], "rb") as handle:
+    sources = tomllib.load(handle)["source"]
+print(*(entry for source in sources if source["id"] == "afp" for entry in source["entries"]))
+PY
+)"
 for source in "$@"; do
     case "$source" in
         l4v) fetch "l4v-$l4v_commit" "https://github.com/seL4/l4v/archive/$l4v_commit.tar.gz" ;;
-        afp) fetch "afp-$afp_version" "https://www.isa-afp.org/release/afp-$afp_version.tar.gz" ;;
+        afp)
+            # Each entry is a few kilobytes; the whole archive is 100 MB.
+            for entry in $afp_entries; do
+                fetch "afp-$afp_version/thys/$entry" \
+                    "https://www.isa-afp.org/release/afp-$entry-$afp_version.tar.gz"
+            done
+            ;;
     esac
 done
