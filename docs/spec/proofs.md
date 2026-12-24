@@ -1,6 +1,6 @@
 # Formal proving specification
 
-The design of Strand 2 (formal proving work) as it currently stands. It accompanies [sandbox.md](sandbox.md), which specifies the runtime monitor, and maps directly to objectives `O6` to `O10`, challenges `C5` to `C8`, criteria `S6` to `S10`, and theorems `THM-01` to `THM-12` in [`project/plan.toml`](../../project/plan.toml).
+The design of Strand 2 (formal proving work) as it currently stands. It accompanies [sandbox.md](sandbox.md), which specifies the runtime monitor, and maps directly to objectives `O6` to `O10`, challenges `C5` to `C8`, criteria `S6` to `S10`, and theorems `THM-01` to `THM-12` in [`project/plan.toml`](../../project/plan.toml). The research it draws on is listed in [related work](../related-work.md#formal-proving).
 
 ## Relationship to the reference model
 

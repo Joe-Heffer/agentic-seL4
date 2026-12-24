@@ -1,0 +1,74 @@
+# Related work
+
+The research that this project’s design builds on or resembles, and what the project adds. Each entry names the closest earlier work we know of. The list was compiled after most of the design was written, so an entry records a similarity and does not claim that the design was derived from that source. It is not a systematic literature review.
+
+## Sandbox
+
+| Feature | Earlier work | What differs here |
+| --- | --- | --- |
+| Capabilities as the only source of authority | Dennis and Van Horn [1]; seL4 [2] | Nothing: the kernel provides this |
+| Least privilege, and a small trusted monitor that checks requests | Saltzer and Schroeder [3] | The policy engine (supervisor) is outside the trusted base for safety properties |
+| Badged capabilities that identify a tool’s client | seL4 badges [2]; the confused deputy problem [4] | Badges also select which queued messages and calls to cancel on revocation |
+| Labels as sets of categories, joined by union, with flow allowed when L ⊆ C | Denning’s lattice model [5] | Applied to agents, tools and remote inference |
+| Tainting a domain when it reads, and restricting its outbound channels | Asbestos [6], HiStar [7] and Flume [8] | Enforced by revoking seL4 capabilities. A taint is never lowered |
+| Release only through a trusted sanitiser | Declassification in the decentralised label model [9]; survey by Sabelfeld and Sands [10] | The sanitiser is a separate protection domain, reached by a capability |
+| Clean-up after revocation (wipe, drain, abort) | No specific source identified yet | Built on `seL4_CNode_Revoke`, which clears capability slots only |
+
+## AI agents
+
+| Feature | Earlier work | What differs here |
+| --- | --- | --- |
+| Treating prompt injection as successful | Indirect prompt injection, Greshake et al. [11] | The whole agent domain is assumed compromised |
+| Information-flow control for agents | CaMeL [12] and Fides [13] | Those systems track flows in the layer around the model. This project confines the whole agent with kernel-enforced capabilities, at the coarser grain of a protection domain |
+| Agent-escape scenarios | AgentDojo [14] and InjecAgent [15], credited per scenario in `inspired_by` | Scenarios test containment after compromise, not whether an injection succeeds |
+
+## Formal proving
+
+| Feature | Earlier work | What differs here |
+| --- | --- | --- |
+| Non-interference | Goguen and Meseguer [16]; Rushby [17] | Applied to an abstract model of the monitor |
+| Information-flow proofs for seL4 | Integrity [18]; non-interference for kernels [19]; information-flow enforcement [20] | Permissions and labels change after boot (`THM-12`) |
+| Policies that change at run time | Eggert and van der Meyden [21] | A machine-checked proof about this monitor’s requests. Their definitions of security are not used |
+| The leak through a raised label (`label_upgrade_leaks`) | Austin and Flanagan [22] study the related problem of leaks through dynamically updated labels | The `tight` condition rules out label raises by configuration |
+| Bounds on what a sanitiser releases (planned, `THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | To be specialised to the sanitiser interface |
+| Counterexample checks before proving | Nitpick [25] | Used as a guard on AI-generated statements |
+| AI-assisted proof generation | Whole-proof generation and repair in Baldur [26]; proof sketches in Draft, Sketch, and Prove [27] | Every accepted proof also passes the project’s auditor and has a provenance record |
+| Benchmarks from seL4 proofs (planned, AI2) | Selene [28] | To be decided with the benchmark |
+
+## References
+
+1. J. B. Dennis and E. C. Van Horn. Programming semantics for multiprogrammed computations. *Communications of the ACM*, 1966. [doi:10.1145/365230.365252](https://doi.org/10.1145/365230.365252)
+2. G. Klein et al. seL4: formal verification of an OS kernel. *SOSP*, 2009. [doi:10.1145/1629575.1629596](https://doi.org/10.1145/1629575.1629596)
+3. J. H. Saltzer and M. D. Schroeder. The protection of information in computer systems. *Proceedings of the IEEE*, 1975. [doi:10.1109/PROC.1975.9939](https://doi.org/10.1109/PROC.1975.9939)
+4. N. Hardy. The confused deputy. *ACM SIGOPS Operating Systems Review*, 1988. [doi:10.1145/54289.871709](https://doi.org/10.1145/54289.871709)
+5. D. E. Denning. A lattice model of secure information flow. *Communications of the ACM*, 1976. [doi:10.1145/360051.360056](https://doi.org/10.1145/360051.360056)
+6. P. Efstathopoulos et al. Labels and event processes in the Asbestos operating system. *SOSP*, 2005. [doi:10.1145/1095810.1095813](https://doi.org/10.1145/1095810.1095813)
+7. N. Zeldovich et al. Making information flow explicit in HiStar. *Communications of the ACM*, 2011. [doi:10.1145/2018396.2018419](https://doi.org/10.1145/2018396.2018419)
+8. M. Krohn et al. Information flow control for standard OS abstractions. *SOSP*, 2007. [doi:10.1145/1294261.1294293](https://doi.org/10.1145/1294261.1294293)
+9. A. C. Myers and B. Liskov. A decentralized model for information flow control. *SOSP*, 1997. [doi:10.1145/268998.266669](https://doi.org/10.1145/268998.266669)
+10. A. Sabelfeld and D. Sands. Declassification: dimensions and principles. *Journal of Computer Security*, 2009. [doi:10.3233/JCS-2009-0352](https://doi.org/10.3233/JCS-2009-0352)
+11. K. Greshake et al. Not what you’ve signed up for: compromising real-world LLM-integrated applications with indirect prompt injection. 2023. [arXiv:2302.12173](https://arxiv.org/abs/2302.12173)
+12. E. Debenedetti et al. Defeating prompt injections by design. 2025. [arXiv:2503.18813](https://arxiv.org/abs/2503.18813)
+13. M. Costa et al. Securing AI agents with information-flow control. 2025. [arXiv:2505.23643](https://arxiv.org/abs/2505.23643)
+14. E. Debenedetti et al. AgentDojo: a dynamic environment to evaluate prompt injection attacks and defenses for LLM agents. 2024. [arXiv:2406.13352](https://arxiv.org/abs/2406.13352)
+15. Q. Zhan et al. InjecAgent: benchmarking indirect prompt injections in tool-integrated large language model agents. 2024. [arXiv:2403.02691](https://arxiv.org/abs/2403.02691)
+16. J. A. Goguen and J. Meseguer. Security policies and security models. *IEEE Symposium on Security and Privacy*, 1982. [doi:10.1109/SP.1982.10014](https://doi.org/10.1109/SP.1982.10014)
+17. J. Rushby. Noninterference, transitivity, and channel-control security policies. SRI International technical report CSL-92-02, 1992. [PDF](https://www.csl.sri.com/papers/csl-92-2/csl-92-2.pdf)
+18. T. Sewell et al. seL4 enforces integrity. *Interactive Theorem Proving*, 2011. [doi:10.1007/978-3-642-22863-6_24](https://doi.org/10.1007/978-3-642-22863-6_24)
+19. T. Murray et al. Noninterference for operating system kernels. *Certified Programs and Proofs*, 2012. [doi:10.1007/978-3-642-35308-6_12](https://doi.org/10.1007/978-3-642-35308-6_12)
+20. T. Murray et al. seL4: from general purpose to a proof of information flow enforcement. *IEEE Symposium on Security and Privacy*, 2013. [doi:10.1109/SP.2013.35](https://doi.org/10.1109/SP.2013.35)
+21. S. Eggert and R. van der Meyden. Dynamic intransitive noninterference revisited. *Formal Aspects of Computing*, 2017. [doi:10.1007/s00165-017-0430-6](https://doi.org/10.1007/s00165-017-0430-6)
+22. T. H. Austin and C. Flanagan. Efficient purely-dynamic information flow analysis. *PLAS*, 2009. [doi:10.1145/1554339.1554353](https://doi.org/10.1145/1554339.1554353)
+23. A. Popescu, P. Lammich and T. Bauereiss. Bounded-deducibility security. *Archive of Formal Proofs*, 2014. [AFP entry](https://www.isa-afp.org/entries/Bounded_Deducibility_Security.html)
+24. S. Kanav, P. Lammich and A. Popescu. A conference management system with verified document confidentiality. *Computer Aided Verification*, 2014. [doi:10.1007/978-3-319-08867-9_11](https://doi.org/10.1007/978-3-319-08867-9_11)
+25. J. C. Blanchette and T. Nipkow. Nitpick: a counterexample generator for higher-order logic based on a relational model finder. *Interactive Theorem Proving*, 2010. [doi:10.1007/978-3-642-14052-5_11](https://doi.org/10.1007/978-3-642-14052-5_11)
+26. E. First et al. Baldur: whole-proof generation and repair with large language models. 2023. [arXiv:2303.04910](https://arxiv.org/abs/2303.04910)
+27. A. Q. Jiang et al. Draft, sketch, and prove: guiding formal theorem provers with informal proofs. 2022. [arXiv:2210.12283](https://arxiv.org/abs/2210.12283)
+28. L. Zhang, S. Lu and N. Duan. Selene: pioneering automated proof in software verification. 2024. [arXiv:2401.07663](https://arxiv.org/abs/2401.07663)
+
+## Adding an entry
+
+* Look for earlier work before designing a feature, and reuse its terms and results where they fit.
+* Cite only sources you have looked up. Check the title, authors and identifier against the publisher, Crossref, arXiv or the AFP, never from memory.
+* Say what differs here. If you find no earlier work, write “No specific source identified yet”; do not claim that the idea is new.
+* Follow the source’s licence, and keep its notices, when copying code or proofs.

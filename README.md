@@ -71,6 +71,7 @@ Other targets:
 | `tutorials/<name>/` | Your solutions, copied over the generated tutorial before each build |
 | `docs/project/` | Objectives, metrics and the generated progress report |
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |
+| `docs/related-work.md` | Research the design builds on, with references |
 | `docs/` | Notes on running seL4 and on capabilities |
 | `.github/workflows/` | seL4 smoke test, linting and framework tests, Dependabot auto-merge |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
