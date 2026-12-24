@@ -26,6 +26,12 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
 | `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
 
+## Agent skills
+
+Focused, step-by-step skills live in `.claude/skills/`:
+
+* [`prove-theorem`](.claude/skills/prove-theorem/SKILL.md) — state and prove Isabelle/HOL theorems registered in `project/plan.toml`.
+
 ## Commands
 
 Fast checks require **Python 3.11+ only** (no Docker, Isabelle, or seL4 sources):
