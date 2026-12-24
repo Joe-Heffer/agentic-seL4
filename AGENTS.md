@@ -26,6 +26,12 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
 | `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
 
+## Agent skills
+
+Focused, step-by-step skills live in `.claude/skills/`:
+
+* [`run-experiment`](.claude/skills/run-experiment/SKILL.md) — plan, run, and record prover evaluations and seL4 benchmarks.
+
 ## Commands
 
 Fast checks require **Python 3.11+ only** (no Docker, Isabelle, or seL4 sources):
