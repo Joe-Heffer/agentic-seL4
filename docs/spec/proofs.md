@@ -1,6 +1,6 @@
 # Formal proving specification
 
-The design of Strand 2 (formal proving work) as it currently stands. It accompanies [sandbox.md](sandbox.md), which specifies the runtime monitor, and maps directly to objectives `O6` to `O10`, challenges `C5` to `C8`, criteria `S6` to `S10`, and planned theorems `THM-01` to `THM-11` in [`project/plan.toml`](../../project/plan.toml).
+The design of Strand 2 (formal proving work) as it currently stands. It accompanies [sandbox.md](sandbox.md), which specifies the runtime monitor, and maps directly to objectives `O6` to `O10`, challenges `C5` to `C8`, criteria `S6` to `S10`, and theorems `THM-01` to `THM-12` in [`project/plan.toml`](../../project/plan.toml).
 
 ## Relationship to the reference model
 
@@ -8,9 +8,12 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 
 * `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
 * `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
-* Once transitions are formalised in Isabelle, the scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) can cross-check the abstract specification against both the Python reference model and the seL4 implementation.
+* `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
+* Once transitions are formalised at the level of individual capabilities, the scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) can cross-check the abstract specification against both the Python reference model and the seL4 implementation.
 
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
+
+While a proof is being developed, `python3 -m proofs.prover check` gives a quick answer about one snippet from a long-running Isabelle server, including the goals that remain, and applies the same token audit. The session build is still what decides whether a theorem is proved, because a server session accepts `sorry` and checks only the snippet and its imports.
 
 ## Dynamic policy model (C5)
 
@@ -22,6 +25,31 @@ To model dynamic policies without abandoning information-flow guarantees:
 * Flow admissibility (invariant I5, `THM-05`) ties current capabilities to the current dynamic policy: raising a domain’s taint triggers cut-off revocation before the transition completes.
 * Taint monotonicity (invariant I6, `THM-06`) ensures domains cannot regain lowered labels after observing confidential data.
 * Revocation non-interference (`THM-10`) must show that revocation and its clean-up protocol do not themselves introduce a covert channel across domains (for example, by exposing whether a victim held a capability or queued message).
+
+## Permissions that change after boot (`THM-12`)
+
+`Agentic_Dynamic_Flow.thy` proves `dynamic_permission_noninterference`. An observer at level L sees every domain whose taint is within L (its rights, taint and observations) and the contents of every object whose label is within L. If two systems look the same to that observer, they still look the same after any sequence of supervisor requests and domain actions. The corollary `boot_secrets_stay_hidden` starts from a booted system in which no domain holds any rights, so every permission in the run is granted after boot.
+
+The model works as follows:
+
+* **State**: the rights each domain holds on each object, taints, object labels, object contents and each domain’s observations all change at run time. Only clearances are fixed.
+* **Requests**: grant (covering `mint`), narrow, revoke, taint and wipe, in any order. Raising a taint removes `write` and `call` wherever the new taint is not admitted.
+* **Domains**: each is an arbitrary function from what it can see to its next action, so a compromised agent is included. Actions check only that a right is held. The cut-off of rights when a taint rises is what makes this safe.
+* **Link to the capability model**: `flow_view_invariant` shows that the abstract invariant is equivalent to `inv_flow_admissible` (I5) on a `monitor_state`.
+
+### Configuration condition
+
+The theorem assumes `tight`: every object has a clearance, and that clearance is within the object’s own label. No write can then raise a label. The condition concerns the boot configuration, and needs no run-time check.
+
+The condition cannot simply be dropped. `label_upgrade_leaks` proves that with an unlabelled buffer that admits every label (the reference model’s default), a tainted agent can choose whether to write to the buffer. The write raises the buffer’s label, the next reader is tainted and loses its network access, and the external service learns one bit from whether that reader’s message arrives. The Python reference model behaves in the same way, and neither its invariant checks nor its leak oracle report it.
+
+### Limits
+
+* **Passing capabilities on** is stricter than `transfer` in the reference model. The recipient’s taint must include the sender’s, and the sender is not told when a transfer is refused because of the recipient. The reference model has neither rule.
+* **The schedule and the supervisor’s requests are the same in both runs.** A supervisor that reacts to secret data, and timing channels, are not covered.
+* **Revocation acts on one domain and object at a time.** The cascade through the derivation tree, message queues, in-flight calls, suspension and automatic buffer wiping are left to `THM-07` and `THM-10`.
+* **Sanitiser routes** (`declassify`) are left to `THM-08` and `THM-09`.
+* **There is no refinement proof** from this model to the reference model or to seL4 (`THM-11`).
 
 ## Declassification (O8)
 
@@ -56,7 +84,26 @@ AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** 
 * Evaluation on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs (**AI2**) must document checks for training-data contamination.
 * Human effort (**AI3**), rejection/misleading-attempt rate (**AI4**) and compute cost (**AI6**) are recorded as manual `[[measurement]]` entries so AI speed-ups are backed by evidence rather than anecdote.
 
+### Monitoring prover runs
+
+An `eval` run reports to the [agent log](../../agentlog/README.md) as it works: the start and end of each attempt, obligations completed, and obligations left for a human. A run that crashes, hangs or is killed can therefore be seen from outside. The log is for watching runs. The SQLite run store and `summary.json` remain the evidence for metrics.
+
+### Premise search and held-out facts
+
+`python3 -m proofs.prover search` indexes the project’s theories with selected l4v and AFP sessions, at the versions pinned in `proofs/docker/Dockerfile`. It reads source text and does not run Isabelle, so it works without building l4v’s heaps. The [proofs README](../../proofs/README.md#searching-for-facts) describes its use and limits.
+
+A proof worker that can look up a held-out lemma makes pass@k (**AI2**) meaningless, so held-out facts are removed before the index is built and never reach the saved copy:
+
+* `benchmarks/proving/holdout.toml` lists the held-out facts, theories and sessions. It is empty until the benchmark (issue #32) is chosen.
+* Removing a fact also removes any declaration whose text contains the same proposition, such as a copy for another architecture or a locale assumption, and any `lemmas` alias that names it.
+* An entry that matches nothing in an indexed session is an error, so a misspelt name cannot leave its lemma in the index.
+* A lemma that was restated in different words, or that follows from a held-out one, is not detected. The benchmark has to list those itself.
+
+The `eval` command retrieves from the project’s own theories only, because `Agentic_seL4` cannot load l4v or AFP facts.
+
 ## Open questions
 
+* Should the monitor enforce the `tight` condition when objects are created, or should the reference model stop raising labels on writes?
+* Should `transfer` in the reference model compare the sender’s and recipient’s taints, and hide the reason for a refusal from the sender?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
 * What contamination-check protocol should govern the held-out seL4 and AFP benchmark for AI2?

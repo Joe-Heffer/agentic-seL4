@@ -8,17 +8,21 @@ import io
 import json
 import os
 import socket
+import sqlite3
 import sys
 import tempfile
 import threading
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "proofs"))
+sys.path.append(str(ROOT))
 
 import audit  # noqa: E402
+from agentlog import AgentLog, load_status  # noqa: E402
 from prover import (  # noqa: E402
     Budget,
     FailureCategory,
@@ -40,6 +44,13 @@ from prover import (  # noqa: E402
     run_ablation_suite,
     write_provenance,
 )
+
+
+def setUpModule():
+    # Commands under test must not write to the developer's own agent log.
+    tmp = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(tmp.cleanup)
+    unittest.enterModuleContext(mock.patch.dict(os.environ, {"AGENTLOG_DIR": tmp.name}))
 
 
 class FailureTaxonomyTests(unittest.TestCase):
@@ -238,6 +249,63 @@ class EvaluationTests(unittest.TestCase):
             self.assertIn("Ablation report:", md)
             self.assertIn("sketcher_parallel_4_rag", md)
             self.assertIn("Failure taxonomy", md)
+
+    def test_rerun_keeps_the_earlier_attempts(self):
+        suite_path = ROOT / "benchmarks" / "proving" / "dev_suite.toml"
+        with tempfile.TemporaryDirectory() as tmp:
+            for _ in range(2):
+                run_ablation_suite(
+                    suite_path=suite_path,
+                    configs=default_ablation_configs()[:1],
+                    output_dir=Path(tmp),
+                )
+            conn = sqlite3.connect(Path(tmp) / "runs.sqlite")
+            self.addCleanup(conn.close)
+            self.assertEqual(conn.execute("SELECT count(*) FROM runs").fetchone(), (2,))
+            self.assertEqual(conn.execute("SELECT count(*) FROM attempts").fetchone(), (18,))
+
+
+class AgentLogTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def test_log_totals_match_the_summary(self):
+        log = AgentLog.start(kind="prover", task="t", directory=self.dir)
+        summary = run_ablation_suite(
+            suite_path=ROOT / "benchmarks" / "proving" / "dev_suite.toml",
+            configs=default_ablation_configs(),
+            log=log,
+        )
+        status = load_status(self.dir, log.agent_id)
+        experiments = summary["experiments"]
+        self.assertEqual((status.done, status.total), (27, 27))
+        self.assertEqual(status.attempts, sum(e["attempts_total"] for e in experiments))
+        self.assertAlmostEqual(status.cost_usd, sum(e["total_cost_usd"] for e in experiments), places=5)
+        self.assertEqual(status.needs_human, sum(len(e["escalations"]) for e in experiments))
+        self.assertEqual(status.in_flight, [])
+
+    def test_crashed_attempt_is_logged_with_its_cost(self):
+        class BrokenIsabelle:
+            def check_snippet(self, *args, **kwargs):
+                raise ConnectionError("server went away")
+
+        log = AgentLog.start(kind="prover", task="t", directory=self.dir)
+        llm = ScriptedLLMBackend(
+            lambda *args: LLMResponse(text="by auto", model="m", prompt_tokens=7, cost_usd=0.5)
+        )
+        orch = Orchestrator(
+            isabelle=BrokenIsabelle(),
+            llm=llm,
+            config=OrchestratorConfig(use_sketcher=False, max_workers=1),
+            log=log,
+        )
+        with self.assertRaises(ConnectionError):
+            orch.prove("r", Obligation(id="o", name="n", theory="T", statement="lemma n: True"))
+        status = load_status(self.dir, log.agent_id)
+        self.assertEqual(status.failures, {"exception": 1})
+        self.assertEqual((status.cost_usd, status.tokens), (0.5, 7))
 
 
 class IsabelleServerBackendTests(unittest.TestCase):

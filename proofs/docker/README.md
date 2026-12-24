@@ -12,7 +12,7 @@ docker build -f proofs/docker/Dockerfile -t agentic-sel4-isabelle:2025-2 .
 
 Optional build arguments:
 
-* `WITH_AFP=1` (with `AFP_VERSION=2025-2`): downloads the Archive of Formal Proofs and pre-builds `Bounded_Deducibility_Security` (`THM-08`).
+* `WITH_AFP=1` (with `AFP_VERSION=2026-02-06`): downloads the Archive of Formal Proofs and pre-builds `Bounded_Deducibility_Security` (`THM-08`).
 * `WITH_L4V=1` (with `L4V_COMMIT=3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f`): fetches the pinned post–September 2026 `l4v` sources into `/opt/agentic-sel4/l4v`.
 
 ## Run a multi-worker pool

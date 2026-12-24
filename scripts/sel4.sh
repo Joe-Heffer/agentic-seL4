@@ -45,6 +45,9 @@ Environment:
   SEL4_PLAT    Target platform: pc99 (default) or zynq7000
   SEL4_IMAGE   Build container image (default: $SEL4_IMAGE)
   SEL4_NATIVE  Set to 1 to run directly instead of inside Docker
+  SEL4_CA_BUNDLE
+               CA bundle (PEM, absolute path) for the container to trust, for
+               networks whose proxy re-signs TLS. HTTPS_PROXY is passed on too.
 EOF
 }
 
@@ -59,6 +62,20 @@ run_in_docker() {
     command -v docker >/dev/null || die "docker not found; install Docker or set SEL4_NATIVE=1"
     local tty=()
     if [ -t 0 ] && [ -t 1 ]; then tty=(-it); fi
+    local net=()
+    if [ -n "${SEL4_CA_BUNDLE:-}" ]; then
+        [ -r "$SEL4_CA_BUNDLE" ] || die "SEL4_CA_BUNDLE is not readable: $SEL4_CA_BUNDLE"
+        # Python (repo), git and curl each read a different variable.
+        net=(-v "$SEL4_CA_BUNDLE:/etc/agentic-ca.crt:ro"
+            -e SSL_CERT_FILE=/etc/agentic-ca.crt
+            -e GIT_SSL_CAINFO=/etc/agentic-ca.crt
+            -e CURL_CA_BUNDLE=/etc/agentic-ca.crt)
+        # Such a proxy often listens on the host's loopback address, which a
+        # bridged container cannot reach.
+        if [ -n "${HTTPS_PROXY:-}" ]; then
+            net+=(--network host -e HTTPS_PROXY)
+        fi
+    fi
     # The images are amd64 only. On Apple Silicon this runs under emulation.
     exec docker run --rm ${tty[@]+"${tty[@]}"} \
         --platform linux/amd64 \
@@ -66,6 +83,7 @@ run_in_docker() {
         -v "$REPO_ROOT:/host" -w /host \
         -e SEL4_NATIVE=1 -e SEL4_PLAT \
         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+        ${net[@]+"${net[@]}"} \
         "$SEL4_IMAGE" bash /host/scripts/sel4.sh "$@"
 }
 

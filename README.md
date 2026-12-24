@@ -66,6 +66,7 @@ Other targets:
 | `evaluation/` | Agent-escape scenarios and their runner |
 | `benchmarks/` | Performance measurements (P1, P2); empty so far |
 | `proofs/` | Formal proving strand: Isabelle/HOL starter theories, provenance records and static auditor |
+| `agentlog/` | Activity log showing what the project’s AI agents are doing (`make agents`) |
 | `hpc/` | Snakemake HPC orchestration workflow, profiles and Stanage Slurm + Apptainer scripts |
 | `tutorials/<name>/` | Your solutions, copied over the generated tutorial before each build |
 | `docs/project/` | Objectives, metrics and the generated progress report |
