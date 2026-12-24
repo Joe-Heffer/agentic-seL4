@@ -4,7 +4,7 @@
 #   python3 -m proofs.prover search-eval
 #
 # W queries describe the fact in words. G queries are goals the fact would help
-# prove, with the variables renamed. They were written from the l4v sources
+# prove, with the variables renamed. They were written from the sources
 # before the search was run on them. Add queries, but do not reword one because
 # it ranks badly.
 
@@ -199,3 +199,51 @@ text = '''\<lbrace>\<lambda>s. \<forall>y \<in> A. R y s\<rbrace> select A \<lbr
 session = "Monads"
 theory = "Nondet_VCG"
 name = "select_wp"
+
+[[query]]
+id = "W-13"
+source = "afp"
+text = '''an observer cannot distinguish secrets related by the declassification bound'''
+session = "Bounded_Deducibility_Security"
+theory = "Abstract_BD_Security"
+name = "secure"
+
+[[query]]
+id = "W-14"
+source = "afp"
+text = '''unwinding relation proves bounded deducibility security'''
+session = "Bounded_Deducibility_Security"
+theory = "BD_Security_Unwinding"
+name = "unwind_secure"
+
+[[query]]
+id = "W-15"
+source = "afp"
+text = '''the list of secret values is no longer than the trace'''
+session = "Bounded_Deducibility_Security"
+theory = "BD_Security_TS"
+name = "length_V"
+
+[[query]]
+id = "G-13"
+source = "afp"
+text = '''\<lbrakk>secure; validSystemTrace t; TT t; B (V t) w\<rbrakk> \<Longrightarrow> \<exists>u. validSystemTrace u \<and> O u = O t \<and> V u = w'''
+session = "Bounded_Deducibility_Security"
+theory = "Abstract_BD_Security"
+name = "secureE"
+
+[[query]]
+id = "G-14"
+source = "afp"
+text = '''V (xs @ ys) = V xs @ V ys'''
+session = "Bounded_Deducibility_Security"
+theory = "BD_Security_TS"
+name = "V_append"
+
+[[query]]
+id = "G-15"
+source = "afp"
+text = '''O t = [] \<longleftrightarrow> never \<gamma> t'''
+session = "Bounded_Deducibility_Security"
+theory = "BD_Security_TS"
+name = "O_Nil_never"

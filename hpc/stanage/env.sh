@@ -5,7 +5,7 @@
 # Pinned container & source versions (kept in sync with proofs/docker/Dockerfile
 # and docs/spec/proofs.md; verified by scripts/test.sh).
 ISABELLE_IMAGE_URI="${ISABELLE_IMAGE_URI:-docker://makarius/isabelle:Isabelle2025-2}"
-AFP_VERSION="${AFP_VERSION:-2025-2}"
+AFP_VERSION="${AFP_VERSION:-2026-02-06}"
 L4V_COMMIT="${L4V_COMMIT:-3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f}"
 SEL4_COMMIT="${SEL4_COMMIT:-6afa59fbcddffdb7029ab5559c10a0cad5caaa74}"
 VLLM_IMAGE_URI="${VLLM_IMAGE_URI:-docker://vllm/vllm-openai:v0.8.5}"
