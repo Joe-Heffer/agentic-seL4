@@ -162,7 +162,8 @@ caught_by = "test_revoke_removes_copies_and_transferred_capabilities"
 [[model]]
 id = "model_buffer_not_wiped"
 description = "A buffer keeps its contents after its last client is revoked"
-find = 'if not (o.mapped - {o.server}) and o.contents:'
+find = '''if (holder != o.server and not o.mapped - {o.server} and o.contents
+                    and self.pds[holder].taint <= o.label):'''
 replace = 'if False:'
 caught_by = "RC-001"
 

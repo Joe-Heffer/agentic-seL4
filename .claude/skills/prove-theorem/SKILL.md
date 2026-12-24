@@ -7,6 +7,8 @@ description: State and prove Isabelle/HOL theorems registered in project/plan.to
 
 Workflow for stating and proving a `[[theorem]]` entry in `project/plan.toml`. `proofs/audit.py` matches theorems by name and checks axiom/sorry hygiene and that statements do not change unnoticed, **not** whether a statement matches the specification — semantic fidelity is your responsibility.
 
+Theorems not yet proved are stated in `proofs/theories/skeleton/`, with `sorry` in the lemmas they rest on. Start there: its [README](../../../proofs/theories/skeleton/README.md) says which lemmas are open and when a file can move to `proofs/theories/`.
+
 ## Workflow
 
 ### 1. Ground the statement before writing Isabelle

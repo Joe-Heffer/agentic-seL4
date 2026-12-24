@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static auditor for Isabelle/HOL theories, theorem status and AI provenance.
 
-Checks these invariants without requiring Isabelle to be installed:
+Checks five invariants without requiring Isabelle to be installed:
 
 1. No trust-bypassing constructs (``axiomatization``, ``oracle``,
    ``quick_and_dirty``, ``Skip_Proof``) appear outside comments, strings or
@@ -14,6 +14,9 @@ Checks these invariants without requiring Isabelle to be installed:
 4. Every proved theorem is in a theory that the ``Agentic_seL4`` session builds,
    is restated in ``Agentic_Checks.thy``, has a counterexample for each of its
    hypotheses, and matches its snapshot in ``proofs/statements/``.
+5. No theorem or witness in the proof skeleton (``proofs/theories/skeleton/``)
+   counts as proved. Its own text may contain no ``sorry`` while the lemmas it
+   rests on still do.
 
 Usage:
     audit.py [--strict] [--json]
@@ -32,6 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAN = ROOT / "project" / "plan.toml"
+SKELETON_PREFIX = "proofs/theories/skeleton/"
 
 THEOREM_STATUS_VALUES = ("planned", "stated", "proved")
 PROVED_BY_VALUES = ("none", "human", "ai-assisted", "ai-auto")
@@ -685,6 +689,11 @@ def audit(plan: dict | None = None, root: Path = ROOT) -> AuditResult:
                     f"theorem {tid} ({name}): marked 'proved' but contains sorry/oops "
                     f"in {decls[name].file}"
                 )
+            elif status == "proved" and decls[name].file.startswith(SKELETON_PREFIX):
+                result.errors.append(
+                    f"theorem {tid} ({name}): marked 'proved' but {decls[name].file} is in the "
+                    "proof skeleton, where lemmas may still be sorry"
+                )
 
         if status == "proved" and dynamic and witness:
             if witness not in decls:
@@ -696,6 +705,11 @@ def audit(plan: dict | None = None, root: Path = ROOT) -> AuditResult:
                 result.errors.append(
                     f"theorem {tid} ({name}): dynamic_policy witness {witness!r} "
                     f"contains sorry/oops in {decls[witness].file}"
+                )
+            elif decls[witness].file.startswith(SKELETON_PREFIX):
+                result.errors.append(
+                    f"theorem {tid} ({name}): dynamic_policy witness {witness!r} "
+                    "is in the proof skeleton"
                 )
 
         prov_rel = thm.get("provenance")

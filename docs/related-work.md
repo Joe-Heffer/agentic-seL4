@@ -12,6 +12,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Labels as sets of categories, joined by union, with flow allowed when L ⊆ C | Denning’s lattice model [5] | Applied to agents, tools and remote inference |
 | Tainting a domain when it reads, and restricting its outbound channels | Asbestos [6], HiStar [7] and Flume [8] | Enforced by revoking seL4 capabilities. A taint is never lowered |
 | Release only through a trusted sanitiser | Declassification in the decentralised label model [9]; survey by Sabelfeld and Sands [10] | The sanitiser is a separate protection domain, reached by a capability |
+| Hiding a taint from less tainted domains: transfers that silently fail, a cut-off that spares other domains’ copies, and requests that look the same to others when refused | No specific source identified yet | Applied to seL4 capabilities, badges and shared buffers |
 | Clean-up after revocation (wipe, drain, abort) | No specific source identified yet | Built on `seL4_CNode_Revoke`, which clears capability slots only |
 
 ## AI agents
@@ -30,12 +31,13 @@ The research that this project’s design builds on or resembles, and what the p
 | Information-flow proofs for seL4 | Integrity [18]; non-interference for kernels [19]; information-flow enforcement [20] | Permissions and labels change after boot (`THM-12`) |
 | Policies that change at run time | Eggert and van der Meyden [21] | A machine-checked proof about this monitor’s requests. Their definitions of security are not used |
 | The leak through a raised label (`label_upgrade_leaks`) | Austin and Flanagan [22] study the related problem of leaks through dynamically updated labels | The `tight` condition rules out label raises by configuration |
-| Bounds on what a sanitiser releases (planned, `THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | To be specialised to the sanitiser interface |
+| Bounds on what a sanitiser releases (planned, `THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | The skeleton bounds what may be learnt by the list of released messages. Not yet connected to the AFP framework |
+| Confidentiality up to what was released (stated, `THM-09`) | Gradual release [29] | Releases are compared event by event, in a system whose permissions change |
 | Counterexample checks before proving | Nitpick [25] | Used as a guard on AI-generated statements |
 | AI-assisted proof generation | Whole-proof generation and repair in Baldur [26]; proof sketches in Draft, Sketch, and Prove [27] | Every accepted proof also passes the project’s auditor and has a provenance record |
-| Planted errors that a proof must catch | Mutation analysis for Coq [29]; the draft standard of a Lean quantum topology library [30] requires tests that reject deliberately wrong definitions | A short, hand-picked list, applied to the theories and the Python model, with the lemma or test that must fail named for each |
-| Restating proved theorems and checking their axioms | The quantum topology library [30] has a check file per result that compares the proof with its statement and prints its axioms | Isabelle’s `Thm_Deps.all_oracles` fails the build. A text snapshot also covers the definitions |
-| A counterexample for each hypothesis | No specific source identified yet for the rule. Detecting vacuous passes is studied in model checking [31] | Required by the auditor for every proved theorem |
+| Planted errors that a proof must catch | Mutation analysis for Coq [30]; the draft standard of a Lean quantum topology library [31] requires tests that reject deliberately wrong definitions | A short, hand-picked list, applied to the theories and the Python model, with the lemma or test that must fail named for each |
+| Restating proved theorems and checking their axioms | The quantum topology library [31] has a check file per result that compares the proof with its statement and prints its axioms | Isabelle’s `Thm_Deps.all_oracles` fails the build. A text snapshot also covers the definitions |
+| A counterexample for each hypothesis | No specific source identified yet for the rule. Detecting vacuous passes is studied in model checking [32] | Required by the auditor for every proved theorem |
 | Benchmarks from seL4 proofs (planned, AI2) | Selene [28] | To be decided with the benchmark |
 
 ## References
@@ -68,9 +70,10 @@ The research that this project’s design builds on or resembles, and what the p
 26. E. First et al. Baldur: whole-proof generation and repair with large language models. 2023. [arXiv:2303.04910](https://arxiv.org/abs/2303.04910)
 27. A. Q. Jiang et al. Draft, sketch, and prove: guiding formal theorem provers with informal proofs. 2022. [arXiv:2210.12283](https://arxiv.org/abs/2210.12283)
 28. L. Zhang, S. Lu and N. Duan. Selene: pioneering automated proof in software verification. 2024. [arXiv:2401.07663](https://arxiv.org/abs/2401.07663)
-29. A. Celik et al. Mutation analysis for Coq. *Automated Software Engineering*, 2019. [doi:10.1109/ASE.2019.00057](https://doi.org/10.1109/ASE.2019.00057)
-30. D. Jordan, S. Longpre et al. Quantum topology in Lean 4, 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
-31. O. Kupferman and M. Y. Vardi. Vacuity detection in temporal model checking. *International Journal on Software Tools for Technology Transfer*, 2003. [doi:10.1007/s100090100062](https://doi.org/10.1007/s100090100062)
+29. A. Askarov and A. Sabelfeld. Gradual release: unifying declassification, encryption and key release policies. *IEEE Symposium on Security and Privacy*, 2007. [doi:10.1109/SP.2007.22](https://doi.org/10.1109/SP.2007.22)
+30. A. Celik et al. Mutation analysis for Coq. *Automated Software Engineering*, 2019. [doi:10.1109/ASE.2019.00057](https://doi.org/10.1109/ASE.2019.00057)
+31. D. Jordan, S. Longpre et al. Quantum topology in Lean 4, 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
+32. O. Kupferman and M. Y. Vardi. Vacuity detection in temporal model checking. *International Journal on Software Tools for Technology Transfer*, 2003. [doi:10.1007/s100090100062](https://doi.org/10.1007/s100090100062)
 
 ## Adding an entry
 

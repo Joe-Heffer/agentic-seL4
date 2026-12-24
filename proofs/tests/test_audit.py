@@ -237,6 +237,26 @@ class TheoremAndWitnessTests(unittest.TestCase):
             self.assertFalse(res.ok)
             self.assertTrue(any("sorry/oops" in e for e in res.errors))
 
+    def test_skeleton_theorem_can_be_stated_but_not_proved(self):
+        src = (
+            "theory S imports Main begin\n"
+            'lemma leaf: "False"\n  sorry\n'
+            'theorem top: "False"\n  by (rule leaf)\n'
+            "end\n"
+        )
+        thm = {
+            "id": "T1", "name": "top", "theory": "S", "dynamic_policy": False, "proved_by": "human",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "proofs" / "theories" / "skeleton").mkdir(parents=True)
+            _make_tree(root, {"skeleton/S.thy": src})
+            stated = audit.audit({"theorem": [thm | {"status": "stated"}]}, root)
+            self.assertTrue(stated.ok, stated.errors)
+            self.assertEqual(len(stated.sorries), 1)
+            proved = audit.audit({"theorem": [thm | {"status": "proved"}]}, root)
+            self.assertTrue(any("proof skeleton" in e for e in proved.errors))
+
     def test_dynamic_policy_requires_proved_witness(self):
         src_no_witness = "theory T imports Main begin\nlemma dyn: True by simp\nend\n"
         src_sorry_witness = (

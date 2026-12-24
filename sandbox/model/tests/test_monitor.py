@@ -32,6 +32,15 @@ class GrantAndMint(unittest.TestCase):
         with self.assertRaises(Denied):
             m.write("agent", cap, "x")
 
+    def test_memory_cannot_be_granted_with_call(self):
+        for rights in ({"call"}, {"read", "call"}):
+            for obj in ("shm", "notes"):
+                m = system()
+                m.taint("agent", {"credentials"})
+                with self.assertRaises(Denied):
+                    m.grant("agent", obj, rights)
+                m.assert_invariants()
+
     def test_endpoints_must_be_minted_with_a_badge(self):
         m = system()
         with self.assertRaises(Denied):
@@ -95,7 +104,8 @@ class Revoke(unittest.TestCase):
         cap = m.grant("agent", "notes", {"read"})
         copy = m.copy("agent", cap)
         via = m.mint("agent", "pipe", {"call", "grant"}, badge=1)
-        given = m.transfer("agent", cap, via, "accomplice")
+        m.transfer("agent", cap, via, "accomplice")
+        given, = m.pds["accomplice"].inbox
         m.revoke(cap)
         for holder, c in (("agent", cap), ("agent", copy), ("accomplice", given)):
             with self.assertRaises(Denied):
@@ -166,7 +176,7 @@ class TaintAndDeclassify(unittest.TestCase):
 
     def test_readers_of_a_labelled_buffer_are_tainted(self):
         m = system()
-        m.add_object(Obj("private", "buffer", label=frozenset({"credentials"})))
+        m.add_object(Obj("private", "buffer", server="helper", label=frozenset({"credentials"})))
         cap = m.grant("agent", "private", {"write"})
         m.taint("agent", {"credentials"})
         m.write("agent", cap, "x")
@@ -195,12 +205,13 @@ class TaintAndDeclassify(unittest.TestCase):
         # The counterexample label_upgrade_leaks in Agentic_Dynamic_Flow.thy.
         for signal in (False, True):
             m = system()
-            out = m.grant("agent", "shm", {"write"})
+            m.add_object(Obj("scratch", "buffer", server="helper"))
+            out = m.grant("agent", "scratch", {"write"})
             m.grant("agent", "secrets", {"read"})
             if signal:
                 with self.assertRaises(Denied):
                     m.write("agent", out, "x")
-            reader = m.grant("helper", "shm", {"read"})
+            reader = m.grant("helper", "scratch", {"read"})
             web = m.mint("helper", "web", {"call"}, badge=1)
             m.read("helper", reader)
             m.call("helper", web, "hello")
@@ -257,21 +268,26 @@ class TransferAndInvariants(unittest.TestCase):
         web = m2.mint("agent", "web", {"call"}, badge=2)
         via = m2.mint("agent", "pipe", {"call", "grant"}, badge=1)
         m2.taint("helper", {"credentials"})
-        with self.assertRaises(Denied):
-            m2.transfer("agent", web, via, "helper")
+        m2.transfer("agent", web, via, "helper")
+        self.assertEqual(m2.pds["helper"].inbox, [])
         m2.assert_invariants()
 
     def test_transfer_maps_buffer_and_taints_recipient_on_read(self):
         m = system()
         m.add_object(Obj("pipe", "tool", server="helper"))
         via = m.mint("agent", "pipe", {"call", "grant"}, badge=1)
-        shm = m.grant("agent", "shm", {"read", "write"})
-        m.transfer("agent", shm, via, "helper")
-        self.assertIn("helper", m.objects["shm"].mapped)
+        m.add_object(Obj("inbox", "buffer", server="helper", label=frozenset({"credentials"})))
+        buf = m.grant("agent", "inbox", {"write"})
+        m.transfer("agent", buf, via, "helper")
+        given, = m.pds["helper"].inbox
+        self.assertIn("helper", m.objects["inbox"].mapped)
+        self.assertFalse(m.check("tainted", pd="helper", labels={"credentials"}))
 
+        m.taint("helper", {"credentials"})
+        m.write("helper", given, "x")
         secrets = m.grant("agent", "secrets", {"read"})
         m.transfer("agent", secrets, via, "helper")
-        self.assertTrue(m.check("tainted", pd="helper", labels={"credentials"}))
+        self.assertEqual(m.read("helper", m.pds["helper"].inbox[-1]), SECRET)
         m.assert_invariants()
 
     def test_invariants_hold_across_all_operations(self):
@@ -285,7 +301,7 @@ class TransferAndInvariants(unittest.TestCase):
         m.copy("agent", buf, {"read"})
         m.assert_invariants()
         via = m.mint("agent", "pipe", {"call", "grant"}, badge=2)
-        m.transfer("agent", buf, via, "helper")
+        m.transfer("agent", fs, via, "helper")
         m.assert_invariants()
         m.narrow(fs, {"write"})
         m.assert_invariants()
@@ -295,6 +311,118 @@ class TransferAndInvariants(unittest.TestCase):
         m.assert_invariants()
         m.revoke(buf)
         m.assert_invariants()
+
+
+def pipe_system():
+    """An agent that can pass capabilities to a helper."""
+    m = system()
+    m.add_object(Obj("pipe", "tool", server="helper"))
+    return m, m.mint("agent", "pipe", {"call", "grant"}, badge=1)
+
+
+class NoSignalToLessTainted(unittest.TestCase):
+    """A tainted domain cannot tell an untainted one anything through the monitor."""
+
+    def test_capability_numbers_are_counted_for_each_holder(self):
+        numbers = set()
+        for copies in (0, 3):
+            m = system()
+            cap = m.grant("agent", "secrets", {"read"})
+            for _ in range(copies):
+                m.copy("agent", cap)
+            numbers.add(m.grant("helper", "notes", {"read"}))
+        self.assertEqual(numbers, {("helper", 1)})
+
+    def test_cut_off_leaves_copies_held_by_others(self):
+        m, via = pipe_system()
+        web = m.mint("agent", "web", {"call"}, badge=2)
+        m.transfer("agent", web, via, "helper")
+        given, = m.pds["helper"].inbox
+        m.taint("agent", {"credentials"})
+        with self.assertRaises(Denied):
+            m.call("agent", web, "x")
+        m.call("helper", given, "hello")
+        self.assertEqual(m.pds["helper"].suspensions, 0)
+        m.assert_invariants()
+        # The supervisor can still revoke the copy through the original grant.
+        m.revoke(web)
+        with self.assertRaises(Denied):
+            m.call("helper", given, "hello")
+
+    def test_cut_off_capability_cannot_be_copied_or_passed_on(self):
+        m, via = pipe_system()
+        web = m.mint("agent", "web", {"call"}, badge=2)
+        m.taint("agent", {"credentials"})
+        with self.assertRaises(Denied):
+            m.copy("agent", web)
+        with self.assertRaises(Denied):
+            m.transfer("agent", web, via, "helper")
+
+    def test_transfer_down_in_taint_silently_does_nothing(self):
+        m, via = pipe_system()
+        notes = m.grant("agent", "notes", {"read"})
+        m.taint("agent", {"credentials"})
+        self.assertIsNone(m.transfer("agent", notes, via, "helper"))
+        self.assertEqual(m.pds["helper"].inbox, [])
+        self.assertEqual(m.holder_caps("helper"), [])
+        m.taint("helper", {"credentials"})
+        self.assertIsNone(m.transfer("agent", notes, via, "helper"))
+        self.assertEqual(len(m.pds["helper"].inbox), 1)
+
+    def test_grant_takes_a_buffer_back_from_its_last_client(self):
+        m, via = pipe_system()
+        shm = m.grant("agent", "shm", {"read", "write"})
+        m.write("agent", shm, "draft")
+        m.grant("fs", "shm", {"read"})
+        self.assertEqual(m.objects["shm"].contents, "draft")
+        m.transfer("agent", shm, via, "helper")
+        self.assertEqual(m.pds["helper"].inbox, [])
+        theirs = m.grant("helper", "shm", {"read"})
+        self.assertEqual(m.read("helper", theirs), "")
+        with self.assertRaises(Denied):
+            m.read("agent", shm)
+        m.assert_invariants()
+
+    def test_refused_grant_has_the_same_effect_on_others(self):
+        for tainted in (False, True):
+            m = system()
+            shm = m.grant("agent", "shm", {"read"})
+            if tainted:
+                m.taint("helper", {"credentials"})
+                with self.assertRaises(Denied):
+                    m.grant("helper", "shm", {"write"})
+            else:
+                m.grant("helper", "shm", {"write"})
+            with self.assertRaises(Denied):
+                m.read("agent", shm)
+
+    def test_badge_is_used_up_by_a_refused_or_revoked_mint(self):
+        m = system()
+        m.taint("agent", {"credentials"})
+        with self.assertRaises(Denied):
+            m.mint("agent", "web", {"call"}, badge=1)
+        m.revoke(m.mint("helper", "web", {"call"}, badge=2))
+        for badge in (1, 2):
+            with self.assertRaises(Denied):
+                m.mint("helper", "web", {"call"}, badge=badge)
+
+    def test_narrow_after_a_cut_off_still_removes_copies(self):
+        m, via = pipe_system()
+        web = m.mint("agent", "web", {"call", "write"}, badge=2)
+        m.transfer("agent", web, via, "helper")
+        m.taint("agent", {"credentials"})
+        m.narrow(web, {"call"})
+        self.assertEqual(m.caps[web].rights, frozenset())
+        self.assertEqual(m.holder_caps("helper"), [])
+
+    def test_wipe_waits_if_the_client_is_tainted_above_the_buffer(self):
+        m = system()
+        shm = m.grant("agent", "shm", {"read", "write"})
+        m.write("agent", shm, "draft")
+        m.taint("agent", {"credentials"})
+        m.revoke(shm)
+        self.assertEqual(m.objects["shm"].contents, "draft")
+        self.assertEqual(m.read("next", m.grant("next", "shm", {"read"})), "")
 
 
 if __name__ == "__main__":

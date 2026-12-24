@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
 # Build and check the Agentic_seL4 Isabelle/HOL session with quick_and_dirty=false.
+# The skeleton command checks proofs/theories/skeleton, where sorry is allowed.
 # Uses makarius/isabelle:Isabelle2025-2 in Docker unless ISABELLE_NATIVE=1 is set.
 
 set -euo pipefail
@@ -20,9 +21,10 @@ usage() {
 Usage: scripts/isabelle.sh <command>
 
 Commands:
-  build   Build and check the ${ISABELLE_SESSION} Isabelle/HOL session (quick_and_dirty=false)
-  planted Plant each error in proofs/planted_errors.toml and check that a proof fails
-  help    Show this help message
+  build     Build and check the ${ISABELLE_SESSION} Isabelle/HOL session (quick_and_dirty=false)
+  skeleton  Check the proof skeleton (${ISABELLE_SESSION}_Skeleton), where sorry is allowed
+  planted   Plant each error in proofs/planted_errors.toml and check that a proof fails
+  help      Show this help message
 
 Environment:
   ISABELLE_IMAGE      Docker image (default: ${ISABELLE_IMAGE})
@@ -32,10 +34,11 @@ Environment:
 EOF
 }
 
-cmd_build() {
-    if [ "$#" -ne 0 ]; then
-        die "unexpected argument(s) for build: $*"
-    fi
+# Usage: run_build SESSION [isabelle build option ...]
+# Options may refer to the repository as @ROOT@.
+run_build() {
+    local session="$1"
+    shift
 
     local start_s end_s elapsed_s
     start_s="$(date +%s)"
@@ -44,7 +47,7 @@ cmd_build() {
         if ! command -v isabelle >/dev/null 2>&1; then
             die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"
         fi
-        isabelle build -v -D "$ROOT/proofs/theories" -o quick_and_dirty=false "$ISABELLE_SESSION"
+        isabelle build -v "${@//@ROOT@/$ROOT}" "$session"
     else
         if ! command -v docker >/dev/null 2>&1; then
             die "docker not found on PATH (install Docker or set ISABELLE_NATIVE=1)"
@@ -55,13 +58,30 @@ cmd_build() {
             docker_args+=(-v "$ISABELLE_CACHE_DIR:/home/isabelle/.isabelle")
         fi
         docker run "${docker_args[@]}" "$ISABELLE_IMAGE" \
-            -c '/home/isabelle/Isabelle/bin/isabelle build -v -D /work/proofs/theories -o quick_and_dirty=false "$1"' \
-            _ "$ISABELLE_SESSION"
+            -c '/home/isabelle/Isabelle/bin/isabelle build -v "$@"' \
+            _ "${@//@ROOT@//work}" "$session"
     fi
 
     end_s="$(date +%s)"
     elapsed_s=$((end_s - start_s))
-    printf 'isabelle: %s built cleanly in %ss\n' "$ISABELLE_SESSION" "$elapsed_s"
+    printf 'isabelle: %s built cleanly in %ss\n' "$session" "$elapsed_s"
+}
+
+cmd_build() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for build: $*"
+    fi
+    run_build "$ISABELLE_SESSION" -D "@ROOT@/proofs/theories" -o quick_and_dirty=false
+}
+
+cmd_skeleton() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for skeleton: $*"
+    fi
+    run_build "${ISABELLE_SESSION}_Skeleton" -d "@ROOT@/proofs/theories" \
+        -D "@ROOT@/proofs/theories/skeleton"
+    printf 'skeleton: %s sorry placeholder(s) remain, so nothing in it counts as proved\n' \
+        "$(python3 "$ROOT/proofs/audit.py" --json | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["sorries"]))')"
 }
 
 # Every session but the baseline is expected to fail, so the build's exit status
@@ -114,6 +134,9 @@ main() {
     case "$cmd" in
         build)
             cmd_build "$@"
+            ;;
+        skeleton)
+            cmd_skeleton "$@"
             ;;
         planted)
             cmd_planted "$@"

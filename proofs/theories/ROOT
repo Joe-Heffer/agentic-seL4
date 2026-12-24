@@ -3,6 +3,7 @@ session Agentic_seL4 = HOL +
   options [timeout = 300]
   theories
     Agentic_Model
+    Agentic_Semantics
     Agentic_Invariants
     Agentic_Dynamic_Flow
     Agentic_Checks
