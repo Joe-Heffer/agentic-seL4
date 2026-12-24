@@ -7,7 +7,9 @@ A lightweight, stdlib-only Python orchestrator that drives a pool of parallel, v
 Rather than an unconstrained chat swarm, the harness uses a deterministic orchestrator with fixed roles:
 
 * **`failure_taxonomy.py`**: classifies rejected proof attempts into `syntax_error`, `unknown_fact`, `type_error`, `nitpick_counterexample`, `timeout_or_unclosed`, `audit_failure` or `other` (metric `AI4`).
-* **`retrieval.py`**: BM25 premise index over `proofs/theories/*.thy` so workers receive relevant definitions and lemmas instead of hallucinating fact names.
+* **`retrieval.py`**: BM25 premise index so workers receive relevant definitions and lemmas instead of hallucinating fact names. `eval` indexes `proofs/theories/*.thy` only.
+* **`extraction.py`**: finds the declarations in a theory’s source, including l4v’s `crunch` and locale syntax.
+* **`library.py` & `library.toml`**: the `search` command’s saved index over l4v and the AFP, which facts a session can use, and the exclusion of held-out facts.
 * **`isabelle_backend.py`**: `IsabelleServerBackend` (TCP JSON-line client for headless `isabelle server`) and `MockIsabelleBackend` for offline tests and dry-run evaluations.
 * **`isabelle_tools.py`**: parses Isabelle messages into goals, counterexamples and Sledgehammer suggestions, and inserts the tool commands into a theory. Any code that runs these tools should use it.
 * **`check.py` & `server.py`**: the `check` command for one snippet, and the server and session it reuses between runs.
@@ -21,6 +23,12 @@ Check one snippet; [`proofs/README.md`](../README.md#checking-one-snippet) descr
 
 ```sh
 python3 -m proofs.prover check scratch.thy --nitpick --sledgehammer
+```
+
+Search the project, l4v and the AFP for facts; [`proofs/README.md`](../README.md#searching-for-facts) describes the set-up and the results:
+
+```sh
+python3 -m proofs.prover search "equiv_valid bind"
 ```
 
 Run the default 3-way ablation offline against the frozen dev suite:
@@ -44,4 +52,4 @@ Re-render a saved summary as Markdown:
 python3 -m proofs.prover report benchmarks/results/proving/dev-dry-run/summary.json
 ```
 
-`make test` runs [`test_prover.py`](../tests/test_prover.py) and [`test_check.py`](../tests/test_check.py) automatically alongside the proof auditor tests.
+`make test` runs [`test_prover.py`](../tests/test_prover.py), [`test_check.py`](../tests/test_check.py) and [`test_library.py`](../tests/test_library.py) automatically alongside the proof auditor tests.

@@ -58,6 +58,19 @@ AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** 
 * Evaluation on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs (**AI2**) must document checks for training-data contamination.
 * Human effort (**AI3**), rejection/misleading-attempt rate (**AI4**) and compute cost (**AI6**) are recorded as manual `[[measurement]]` entries so AI speed-ups are backed by evidence rather than anecdote.
 
+### Premise search and held-out facts
+
+`python3 -m proofs.prover search` indexes the project’s theories with selected l4v and AFP sessions, at the versions pinned in `proofs/docker/Dockerfile`. It reads source text and does not run Isabelle, so it works without building l4v’s heaps. The [proofs README](../../proofs/README.md#searching-for-facts) describes its use and limits.
+
+A proof worker that can look up a held-out lemma makes pass@k (**AI2**) meaningless, so held-out facts are removed before the index is built and never reach the saved copy:
+
+* `benchmarks/proving/holdout.toml` lists the held-out facts, theories and sessions. It is empty until the benchmark (issue #32) is chosen.
+* Removing a fact also removes any declaration whose text contains the same proposition, such as a copy for another architecture or a locale assumption, and any `lemmas` alias that names it.
+* An entry that matches nothing in an indexed session is an error, so a misspelt name cannot leave its lemma in the index.
+* A lemma that was restated in different words, or that follows from a held-out one, is not detected. The benchmark has to list those itself.
+
+The `eval` command retrieves from the project’s own theories only, because `Agentic_seL4` cannot load l4v or AFP facts.
+
 ## Open questions
 
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?

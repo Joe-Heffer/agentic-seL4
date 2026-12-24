@@ -1,0 +1,22 @@
+# Which l4v and AFP sessions the premise index covers. The versions are not set
+# here: they are the L4V_COMMIT and AFP_VERSION pins in proofs/docker/Dockerfile.
+# A session named here is indexed; sessions it imports are only read to work out
+# which theories a proof can see.
+
+# l4v keeps one copy of its architecture-specific theories per platform. Only
+# one can be loaded at a time.
+arch = "AARCH64"
+
+[[source]]
+id = "l4v"
+sessions = [
+  "Monads",    # Hoare logic for the nondeterministic monad, and wp rules
+  "Lib",       # equiv_valid (information flow) and corres (refinement)
+  "ASpec",     # abstract kernel specification
+  "Access",    # integrity and authority confinement
+  "InfoFlow",  # confidentiality and noninterference
+]
+
+[[source]]
+id = "afp"
+sessions = ["Bounded_Deducibility_Security"]

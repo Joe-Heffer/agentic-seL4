@@ -6,11 +6,13 @@ import argparse
 import json
 import sys
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 from .check import SnippetError, check_proof, format_report, load_snippet
 from .evaluate import default_ablation_configs, format_markdown_report, run_ablation_suite
 from .isabelle_backend import IsabelleServerBackend, IsabelleServerPool, MockIsabelleBackend
+from .library import DEFAULT_IMPORTS, PROJECT_SESSION, evaluate_queries, load_library
 from .llm_backend import OpenAICompatibleBackend
 from .retrieval import PremiseIndex
 from .server import CheckServer, ServerError, stop_servers
@@ -211,6 +213,57 @@ def _cmd_stop_server(args: argparse.Namespace) -> int:
     return 0
 
 
+def _missing_message(missing: tuple[str, ...]) -> str:
+    names = " ".join(missing)
+    return f"sources not downloaded: {names} (run scripts/fetch-proof-sources.sh {names})"
+
+
+def _cmd_search(args: argparse.Namespace) -> int:
+    try:
+        library = load_library(rebuild=args.rebuild)
+        check = library.availability(args.session, args.imports or DEFAULT_IMPORTS)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if library.missing:
+        print(f"warning: {_missing_message(library.missing)}", file=sys.stderr)
+    keep = (lambda p: check(p).status == "imported") if args.available else None
+    found = library.index.search(args.query, top_k=args.top, keep=keep)
+    if args.json:
+        rows = [{**asdict(p), "availability": asdict(check(p))} for p in found]
+        print(json.dumps(rows, indent=2))
+    else:
+        for p in found:
+            where = f", in locale {p.locale}" if p.locale else ""
+            print(f"{p.name}  ({p.kind}{where})  {p.file}:{p.line}")
+            print(f"    {check(p).describe()}")
+            statement = " ".join(p.statement.split())
+            print(f"    {statement[:397] + '...' if len(statement) > 400 else statement}")
+        if not found:
+            print("no matching facts")
+    return 0 if found else 1
+
+
+def _cmd_search_eval(args: argparse.Namespace) -> int:
+    try:
+        library = load_library()
+        result = evaluate_queries(library, Path(args.suite), top_k=args.top)
+    except (OSError, KeyError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    for row in result["queries"]:
+        rank = "skipped" if row["skipped"] else (row["rank"] or ">100")
+        print(f"{row['id']:<8} {rank!s:>7}  {row['name']}")
+    share = f" ({result['hits'] / result['asked']:.0%})" if result["asked"] else ""
+    print(f"found in the top {result['top_k']}: {result['hits']} of {result['asked']}{share}")
+    if result["skipped"]:
+        print(f"{result['skipped']} skipped; {_missing_message(library.missing)}")
+    return 0
+
+
 def _positive(kind):
     def parse(value: str):
         number = kind(value)
@@ -277,6 +330,26 @@ def main(argv: list[str] | None = None) -> int:
 
     p_stop = sub.add_parser("stop-server", help="stop the Isabelle server started by check")
     p_stop.set_defaults(func=_cmd_stop_server)
+
+    p_search = sub.add_parser(
+        "search",
+        help="search the project, l4v and the AFP for facts",
+        description="Exit status: 0 facts found, 1 none found, 2 usage or source error.",
+    )
+    p_search.add_argument("query", help="words, constants or a statement to search for")
+    p_search.add_argument("-k", "--top", type=_positive(int), default=8, help="number of results (default: 8)")
+    p_search.add_argument("--session", default=PROJECT_SESSION, help=f"session the proof is in (default: {PROJECT_SESSION})")
+    p_search.add_argument("--imports", action="append", default=None, help="theory the proof imports (repeatable; default: Agentic_Invariants)")
+    p_search.add_argument("--available", action="store_true", help="show only facts the proof can already use")
+    p_search.add_argument("--rebuild", action="store_true", help="rebuild the saved index")
+    p_search.add_argument("--json", action="store_true", help="emit the results as JSON")
+    p_search.set_defaults(func=_cmd_search)
+
+    p_seval = sub.add_parser("search-eval", help="measure search on known-item queries")
+    p_seval.add_argument("--suite", default=str(ROOT / "benchmarks" / "retrieval" / "known_items.toml"))
+    p_seval.add_argument("-k", "--top", type=_positive(int), default=8)
+    p_seval.add_argument("--json", action="store_true")
+    p_seval.set_defaults(func=_cmd_search_eval)
 
     args = ap.parse_args(argv)
     return args.func(args)

@@ -35,7 +35,8 @@ from .orchestrator import (
     tactic_fingerprint,
     write_provenance,
 )
-from .retrieval import Premise, PremiseIndex
+from .extraction import Premise
+from .retrieval import PremiseIndex
 
 __all__ = [
     "CheckReport",

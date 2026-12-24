@@ -21,8 +21,9 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `sandbox/monitor/include/agentic/monitor.h` | C11 supervisor–monitor control interface |
 | `evaluation/` | Agent-escape TOML scenarios (`scenarios/`) and runner (`run_scenarios.py`) |
 | `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
-| `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness |
-| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `install-linters.sh`, and `test.sh` |
+| `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness, and the held-out facts (`holdout.toml`) |
+| `benchmarks/retrieval/` | Known-item queries for premise search |
+| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `fetch-proof-sources.sh`, `install-linters.sh`, and `test.sh` |
 | `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
 | `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
 
@@ -48,6 +49,13 @@ To check one Isabelle snippet and see its remaining goals (needs Docker or a loc
 
 ```sh
 python3 -m proofs.prover check <file> --nitpick --sledgehammer
+```
+
+To find a fact in the project, l4v or the AFP, and whether a proof can use it (needs no Isabelle):
+
+```sh
+scripts/fetch-proof-sources.sh                       # once, to download the pinned sources
+python3 -m proofs.prover search "equiv_valid bind"
 ```
 
 seL4 tutorial targets run inside the `trustworthysystems/camkes` Docker container (unless `SEL4_NATIVE=1`):

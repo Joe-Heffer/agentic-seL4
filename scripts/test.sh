@@ -131,6 +131,34 @@ fi
 expect "isabelle.sh help exits 0" 0 "$ROOT/scripts/isabelle.sh" help
 expect "isabelle.sh unknown command is rejected" 1 "$ROOT/scripts/isabelle.sh" frobnicate
 
+# With a stub curl that serves a small archive: sources are fetched once, at the
+# pinned versions, and a failed download leaves nothing behind.
+FETCH="$ROOT/scripts/fetch-proof-sources.sh"
+mkdir -p "$FAKE/archive/top" "$FAKE/curl-bin"
+echo ok > "$FAKE/archive/top/ROOTS"
+tar -czf "$FAKE/sources.tar.gz" -C "$FAKE/archive" top
+cat > "$FAKE/curl-bin/curl" <<EOF
+#!/bin/sh
+echo "\$*" >> "$FAKE/curl.log"
+[ -z "\${FAIL:-}" ] || exit 22
+while [ "\$1" != -o ]; do shift; done
+cp "$FAKE/sources.tar.gz" "\$2"
+EOF
+chmod +x "$FAKE/curl-bin/curl"
+fetch_sources() { env PATH="$FAKE/curl-bin:$PATH" PROOF_SOURCES_DIR="$FAKE/src" "$@"; }
+fetch_ok() {
+    local commit
+    commit=$(sed -n 's/^ARG L4V_COMMIT=//p' "$ROOT/proofs/docker/Dockerfile")
+    fetch_sources "$FETCH" && fetch_sources "$FETCH" l4v || return 1
+    [ -f "$FAKE/src/l4v-$commit/ROOTS" ] && [ "$(wc -l < "$FAKE/curl.log")" -eq 2 ]
+}
+fetch_failure_is_clean() {
+    ! fetch_sources FAIL=1 PROOF_SOURCES_DIR="$FAKE/src2" "$FETCH" afp && [ -z "$(ls -A "$FAKE/src2")" ]
+}
+expect "fetch-proof-sources.sh fetches each pinned source once" 0 fetch_ok
+expect "fetch-proof-sources.sh leaves nothing after a failed download" 0 fetch_failure_is_clean
+expect "fetch-proof-sources.sh rejects an unknown source" 1 "$FETCH" frobnicate
+
 # The container image must be named identically everywhere it is used.
 images=$(grep -rhoE 'trustworthysystems/[a-z0-9]+(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]+)' \
     "$ROOT/scripts/sel4.sh" "$ROOT/.devcontainer/devcontainer.json" \
