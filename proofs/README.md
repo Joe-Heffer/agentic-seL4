@@ -12,7 +12,7 @@ Strand 2: the Isabelle/HOL proofs that the sandbox enforces its policy, and the 
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `../hpc/stanage/` | Reproducible Slurm + Apptainer workflows for University of Sheffield Stanage HPC (heap builds, CPU/GPU prover pools) | Working |
 | `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | Format documented; no proofs yet |
-| `prover/` | Proof orchestrator, BM25 retrieval, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
+| `prover/` | Snippet checker, proof orchestrator, BM25 retrieval, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses and provenance | Working |
 | `tests/` | Unit tests for `audit.py` and `prover/` | Working |
 
@@ -23,9 +23,47 @@ make audit-proofs                   # audit theories, ML blocks, plan.toml theor
 python3 proofs/audit.py --strict    # also fail if any sorry/oops exists
 python3 proofs/audit.py --json      # machine-readable output
 make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
+python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
 ```
 
 `make test` runs `proofs/tests/` and `proofs/audit.py` with Python 3.11+ (standard library only) and does not require Isabelle to be installed. Machine-checked builds run via `scripts/isabelle.sh build` (`makarius/isabelle:Isabelle2025-2`) and in GitHub Actions (`.github/workflows/isabelle.yml`, metric V5) with `quick_and_dirty=false`.
+
+### Checking one snippet
+
+`python3 -m proofs.prover check <file>` checks a theory file, or `-` for standard input, and reports each error with its line number and the goals that remain. It starts an Isabelle server on first use and leaves it running for later checks.
+
+```sh
+python3 -m proofs.prover check scratch.thy                            # errors and remaining goals
+python3 -m proofs.prover check scratch.thy --nitpick --sledgehammer   # also run the tools on open goals
+python3 -m proofs.prover check scratch.thy --json                     # the same report as JSON
+python3 -m proofs.prover stop-server                                  # stop the server
+```
+
+* **Input:** a file without a `theory` header is treated as a fragment that imports `Agentic_Invariants` (change this with `--imports`). Imports are read from the snippet’s own directory, then from `proofs/theories/`, so a check always uses the current sources. The file itself is not changed.
+* **Tools:** Nitpick and Sledgehammer run on the first three open proofs, just before the command that failed, or before `sorry` or `oops`. A counterexample refutes the goal at that point, which can be stronger than the lemma after an unsafe step. Suggestions that name a lemma whose own proof failed are left out.
+* **Time limits:** `--timeout` (60 s) covers the check, `--tool-timeout` (30 s) covers each tool on each goal, and `--start-timeout` (300 s) covers starting the server and session.
+* **Audit:** the snippet and its local imports go through the token checks in `audit.py`. Isabelle accepts `sorry` in a server session, so the audit is what rejects it.
+* **Server:** Docker by default, or a local `isabelle` with `ISABELLE_NATIVE=1` or when Docker is not installed. To use a server that is already running, pass `--isabelle-port` and `--isabelle-password`. The server’s address and password are kept in `workspace/isabelle-check/`, which git ignores.
+
+| Status | Exit code | Meaning |
+| --- | --- | --- |
+| `ok` | 0 | Isabelle and the audit accept the snippet |
+| `failed` | 1 | Isabelle reports an error |
+| `counterexample` | 1 | A tool refuted an open goal |
+| `audit_failed` | 1 | Isabelle accepts the snippet but the audit does not |
+| `error` | 2 | The input, server or session failed, so the snippet was not judged |
+| `timeout` | 3 | The time limit passed before the check finished |
+
+The JSON report records the time taken in `start_s`, `check_s`, `tools_s` and `total_s`. On a 4-core Linux container with Isabelle2025-2 (2026-12-24), for a one-line lemma:
+
+| Check | Snippet importing `Main` | Snippet importing `Agentic_Invariants` |
+| --- | --- | --- |
+| First, starting the server | not measured | 7.7 s native, 8.4 s Docker |
+| Repeat, on the running server | 0.4 s | 2.4 s to 2.9 s |
+
+A snippet that imports `Agentic_Invariants` is slower because each check reads the two project theories again.
+
+A snippet that passes here still needs `make check-proofs`, which builds the whole session.
 
 ## Starting points from strand 1
 

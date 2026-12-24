@@ -44,6 +44,12 @@ make progress      # regenerate docs/project/progress.md from project/plan.toml
 python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
 ```
 
+To check one Isabelle snippet and see its remaining goals (needs Docker or a local Isabelle):
+
+```sh
+python3 -m proofs.prover check <file> --nitpick --sledgehammer
+```
+
 seL4 tutorial targets run inside the `trustworthysystems/camkes` Docker container (unless `SEL4_NATIVE=1`):
 
 ```sh

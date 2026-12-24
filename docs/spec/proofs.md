@@ -12,6 +12,8 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
 
+While a proof is being developed, `python3 -m proofs.prover check` gives a quick answer about one snippet from a long-running Isabelle server, including the goals that remain, and applies the same token audit. The session build is still what decides whether a theorem is proved, because a server session accepts `sorry` and checks only the snippet and its imports.
+
 ## Dynamic policy model (C5)
 
 The 2013 seL4 information-flow proof and its RISC-V and AArch64 successors assume a static communication topology and a static partition schedule. Granting, narrowing or revoking cross-domain capabilities—and moving an agent monotonically from an untainted to a tainted state—breaks the static policy relation preserved by authority confinement.

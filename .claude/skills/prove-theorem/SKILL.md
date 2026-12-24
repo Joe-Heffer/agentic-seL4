@@ -18,9 +18,14 @@ Workflow for stating and proving a `[[theorem]]` entry in `project/plan.toml`. `
 ### 2. Check for counterexamples first
 
 * State the theorem in `proofs/theories/<theory>.thy` without weakening the specification.
-* Run `nitpick` on the goal before investing in a proof; investigate any counterexample against the Python reference model rather than patching around it.
+* Run Nitpick on the goal before investing in a proof. Write the statement with `sorry` as its proof and run `python3 -m proofs.prover check <file> --nitpick`. The check still fails because of the `sorry`; look at whether it reports a counterexample. Investigate any counterexample against the Python reference model rather than patching around it.
 
 ### 3. Prove cleanly
+
+* Check each attempt with `python3 -m proofs.prover check <file>` (`--json` for structured output). It lists the errors by line with the goals that remain, and reuses a running server, so it is quicker than `make check-proofs`. Exit code 3 means the time limit passed, not that the proof is wrong.
+* Add `--sledgehammer` to search for a proof of each open goal. Check a suggestion again after pasting it in.
+* Put helper lemmas in a scratch file outside `proofs/theories/` that imports the theory under development; a fragment without a `theory` header imports `Agentic_Invariants`.
+* Run `python3 -m proofs.prover stop-server` when finished.
 
 * Add **no axioms** (`axiomatization`, `oracle`, `quick_and_dirty`, `Skip_Proof`, or ML equivalents) and leave **no `sorry` or `oops`**.
 * **Never weaken a statement or add an assumption** to make a proof succeed. If the statement as specified is unprovable or needs an extra precondition, stop and report the gap for human review.

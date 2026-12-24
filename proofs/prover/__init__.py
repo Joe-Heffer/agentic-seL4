@@ -1,5 +1,6 @@
 """AI-assisted Isabelle/HOL proof orchestrator and evaluation harness."""
 
+from .check import CheckReport, Snippet, check_proof, load_snippet
 from .evaluate import (
     default_ablation_configs,
     format_markdown_report,
@@ -37,6 +38,10 @@ from .orchestrator import (
 from .retrieval import Premise, PremiseIndex
 
 __all__ = [
+    "CheckReport",
+    "Snippet",
+    "check_proof",
+    "load_snippet",
     "AttemptRecord",
     "Budget",
     "CheckResult",
