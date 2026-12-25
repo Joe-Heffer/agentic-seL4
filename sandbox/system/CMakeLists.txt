@@ -23,7 +23,8 @@ set(PROCESS_LIBS sel4runtime sel4 muslc utils sel4muslcsys sel4platsupport sel4u
 
 function(add_process name)
   add_executable(${name} ${ARGN})
-  target_include_directories(${name} PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include)
+  target_include_directories(${name} PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
+                                             ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_compile_options(${name} PRIVATE -Wall -Wextra -Werror)
   target_link_libraries(${name} ${PROCESS_LIBS})
 endfunction()
@@ -47,7 +48,8 @@ MakeCPIO(archive.o "$<TARGET_FILE:supervisor>;$<TARGET_FILE:agent>")
 add_executable(
   monitor archive.o src/boot.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
           ${SANDBOX}/monitor/src/platform_sel4.c)
-target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include)
+target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(
   monitor
   sel4

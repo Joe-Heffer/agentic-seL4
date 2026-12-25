@@ -16,10 +16,10 @@ States:
 | Specification | [`docs/spec/sandbox.md`](../spec/sandbox.md) | Partial | Answers to its remaining open questions (boot, kernel and buffers are settled) | [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) |
 | Reference model | [`sandbox/model/`](../../sandbox/README.md) | Works | | |
 | Policy core in C | `sandbox/monitor/src/core.c` | Partial | Capabilities that a domain copies or passes on | [#66](https://github.com/Joe-Heffer/agentic-seL4/issues/66) |
-| Kernel calls | `sandbox/monitor/src/platform_sel4.c` | Partial | Everything except suspend and resume | [#65](https://github.com/Joe-Heffer/agentic-seL4/issues/65), [#66](https://github.com/Joe-Heffer/agentic-seL4/issues/66) |
-| Boot and system image | `sandbox/system/` | Partial | A loader that gives the agent no spare capabilities; buffers and tool endpoints | [#63](https://github.com/Joe-Heffer/agentic-seL4/issues/63) |
+| Kernel calls | `sandbox/monitor/src/platform_sel4.c` | Partial | Stores, endpoints, `narrow`, cut-off, drain and abort. Buffers can be granted and revoked | [#65](https://github.com/Joe-Heffer/agentic-seL4/issues/65), [#66](https://github.com/Joe-Heffer/agentic-seL4/issues/66) |
+| Boot and system image | `sandbox/system/` | Partial | Stores and tool endpoints; a smaller loader | [#63](https://github.com/Joe-Heffer/agentic-seL4/issues/63) |
 | Supervisor | `sandbox/supervisor/` | Stub | A policy format and engine | [#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68) |
-| Agent | `sandbox/agent/` | Stub | A scripted agent, then a real LLM agent | [#64](https://github.com/Joe-Heffer/agentic-seL4/issues/64), [#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68) |
+| Agent | `sandbox/agent/` | Partial | Scenario steps for the scripted agent, then a real LLM agent | [#64](https://github.com/Joe-Heffer/agentic-seL4/issues/64), [#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68) |
 | Local tools | `sandbox/tools/{file-store,credential-store,sanitiser,code-exec}/` | Stub | Each tool, with drain and abort | [#67](https://github.com/Joe-Heffer/agentic-seL4/issues/67) |
 | Networked tools | `sandbox/tools/{web-fetch,email,llm-inference}/`, `sandbox/network/` | Stub | Driver, network stack, TLS and the tools | [#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68) |
 

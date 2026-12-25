@@ -86,6 +86,22 @@ static bool holder_has(const struct agentic_monitor *m, agentic_pd_id_t pd,
     return false;
 }
 
+/* The access that all of a domain's live grants to a buffer give it together.
+ * A domain has one mapping of a buffer, however many grants it holds. */
+static uint32_t memory_rights(const struct agentic_monitor *m, agentic_pd_id_t pd,
+                              agentic_object_id_t object)
+{
+    uint32_t rights = 0;
+
+    for (uint32_t s = 1; s <= m->pds[pd].slots; s++) {
+        const struct agentic_cap *c = &m->pds[pd].caps[s];
+        if (c->live && c->object == object) {
+            rights |= c->rights & MEMORY_RIGHTS;
+        }
+    }
+    return rights;
+}
+
 static bool has_client(const struct agentic_monitor *m, const struct agentic_object *o)
 {
     for (uint32_t pd = 0; pd < m->pd_count; pd++) {
@@ -103,8 +119,13 @@ static bool clean_up(struct agentic_monitor *m, agentic_pd_id_t holder, agentic_
     bool ok = true;
 
     if (o->kind == AGENTIC_KIND_BUFFER && (removed & MEMORY_RIGHTS) != 0) {
-        bool keeps = holder_has(m, holder, object, MEMORY_RIGHTS);
-        if (!keeps && o->mapped[holder]) {
+        uint32_t kept = memory_rights(m, holder, object);
+        if (kept != 0 && o->mapped[holder]) {
+            if (!agentic_plat_map(holder, object, kept)) {
+                ok = false;
+            }
+        }
+        if (kept == 0 && o->mapped[holder]) {
             if (agentic_plat_unmap(holder, object)) {
                 o->mapped[holder] = false;
             } else {
@@ -296,7 +317,7 @@ struct agentic_reply agentic_grant(struct agentic_monitor *m, agentic_pd_id_t ho
     }
     r = issue(m, holder, object, rights, 0);
     if (r.status == AGENTIC_OK && maps) {
-        if (agentic_plat_map(holder, object, rights)) {
+        if (agentic_plat_map(holder, object, memory_rights(m, holder, object))) {
             o->mapped[holder] = true;
         } else {
             ok = agentic_plat_revoke(holder, (uint32_t)r.value);

@@ -12,7 +12,7 @@
  * header with -Wall -Werror.
  *
  * Status: draft. src/core.c implements the policy; the kernel calls it needs
- * are not written yet (src/platform_sel4.c).
+ * are partly written (src/platform_sel4.c).
  */
 
 #ifndef AGENTIC_MONITOR_H

@@ -144,6 +144,19 @@ class Pair:
             "inflight": self._messages(lib.fake_inflight),
         }
 
+    # The server is left out: it has its buffers mapped from the start.
+    def mapped_access(self):
+        return {(pd, o): lib.fake_access(n, i) for i, pd in enumerate(PDS) if pd != "server"
+                for n, o in enumerate(self.names)}
+
+    def granted_access(self):
+        """What the model's capabilities to buffers allow each domain together."""
+        access = dict.fromkeys(self.mapped_access(), 0)
+        for c in self.model.caps.values():
+            if (c.holder, c.obj) in access and self.model.objects[c.obj].kind == "buffer":
+                access[c.holder, c.obj] |= bits(c.rights & {"read", "write"}, RIGHTS)
+        return access
+
     def _messages(self, count):
         return sorted((o, b) for n, o in enumerate(self.names)
                       for b in range(1, MAX_BADGE + 1) for _ in range(count(n, b)))
@@ -220,6 +233,7 @@ class CoreMatchesModel(unittest.TestCase):
                 core, model = pair.request(*request)
                 self.assertEqual(core, model, (seed, history))
                 self.assertEqual(pair.core_state(), pair.model_state(), (seed, history))
+                self.assertEqual(pair.mapped_access(), pair.granted_access(), (seed, history))
                 allowed[request[0]] += core[0]
         # Guards against a generator whose requests are all refused.
         for op, count in allowed.items():
