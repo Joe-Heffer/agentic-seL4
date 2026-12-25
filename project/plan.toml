@@ -572,8 +572,18 @@ invariant = "I5-I8"
 summary = "End-to-end confidentiality theorem covering dynamic tainting, revocation and sanitised declassification. Assumes that no other domain holds the capability behind a call in flight."
 dynamic_policy = true
 witness = "dynamic_confidentiality_nonvacuous"
-status = "stated"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-09.toml"
+
+[theorem.hypotheses]
+"tight_config g" = "needed_tight_run"
+"sys_ok g s" = "needed_sys_ok_run_s"
+"sys_ok g t" = "needed_sys_ok_run_t"
+"ylow g L s t" = "needed_ylow"
+"calls_unshared g prog es s" = "needed_unshared_s"
+"calls_unshared g prog es t" = "needed_unshared_t"
+"releases g L prog es s = releases g L prog es t" = "needed_same_releases"
 
 [[theorem]]
 id = "THM-10"

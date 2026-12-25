@@ -276,8 +276,54 @@ find = '\<not> y_taint s p \<subseteq> y_taint s q \<or> unsafe'
 replace = 'unsafe'
 caught_by = "high_dom"
 
+[[theory]]
+id = "flow_wipe_shows_taint"
+description = "A buffer in the flow system is wiped at once, even if that tells its server about the client's taint"
+file = "Agentic_Flow_System.thy"
+caught_by = "high_raise"
+
+[[theory.edit]]
+find = 'y_mem := \<lambda>x. if (\<exists>p. client g s x p \<and> y_taint t p \<subseteq> g_label g x)'
+replace = 'y_mem := \<lambda>x. if (\<exists>p. client g s x p)'
+
+[[theory.edit]]
+find = '(if (\<exists>p. client g s x p \<and> y_taint t p \<subseteq> g_label g x)'
+replace = '(if (\<exists>p. client g s x p)'
+
+[[theory]]
+id = "flow_refused_mint_frees_badge"
+description = "A mint that the flow system refuses because of a taint leaves its badge free"
+file = "Agentic_Flow_System.thy"
+find = 'if unsafe g s p x R then use_kbadge x b s'
+replace = 'if unsafe g s p x R then s'
+caught_by = "mint_consistent"
+
+[[theory]]
+id = "flow_narrow_checks_current_rights"
+description = "Whether the flow system accepts a narrowing depends on the rights left after a cut-off"
+file = "Agentic_Flow_System.thy"
+find = 'Some c \<Rightarrow> if R \<subseteq> k_issued c'
+replace = 'Some c \<Rightarrow> if R \<subseteq> k_rights c'
+caught_by = "narrow_consistent"
+
+[[theory]]
+id = "flow_read_without_taint"
+description = "Reading labelled data in the flow system does not raise the reader's taint"
+file = "Agentic_Flow_System.thy"
+find = 'then raise g p (g_label g x) (tell {p} (Data [y_mem s x]) s)'
+replace = 'then tell {p} (Data [y_mem s x]) s'
+caught_by = "low_consistent"
+
+[[theory]]
+id = "flow_give_shows_refusal"
+description = "The sender of a capability in the flow system learns that the recipient's taint refused it"
+file = "Agentic_Flow_System.thy"
+find = 'tell {p} Done (if refused_quietly g s p q c then s'
+replace = 'tell {p} (if refused_quietly g s p q c then Refused else Done) (if refused_quietly g s p q c then s'
+caught_by = "low_consistent"
+
 # ---------------------------------------------------------------------------
-# Definitions that decide what THM-08 says
+# Definitions that decide what THM-08 and THM-09 say
 # ---------------------------------------------------------------------------
 
 [[theory]]
@@ -312,6 +358,22 @@ find = 'then Some (y_mem s x, y_recv s x, y_resp s x, y_queue s x, y_calls s x) 
 replace = 'then None else None'
 caught_by = "sanitised_declassification_nonvacuous"
 
+[[theory]]
+id = "releases_not_compared"
+description = "Two runs count as releasing the same whatever their sanitisers released"
+file = "Agentic_Declassification.thy"
+find = 'visible g L (release g prog e s) # releases g L prog es (ystep g prog e s)"'
+replace = 'None # releases g L prog es (ystep g prog e s)"'
+caught_by = "high_run_bounded"
+
+[[theory]]
+id = "unshared_only_at_start"
+description = "Calls in flight need to be unshared at the start of a run only"
+file = "Agentic_Declassification.thy"
+find = '\<forall>n. sole_caller (yrun g prog (take n es) s)"'
+replace = '\<forall>n. sole_caller (yrun g prog (take (0 * n) es) s)"'
+caught_by = "calls_unshared_Cons"
+
 # ---------------------------------------------------------------------------
 # Weakened statements, which only Agentic_Checks.thy catches
 # ---------------------------------------------------------------------------
@@ -338,6 +400,32 @@ theorem dynamic_permission_noninterference:
     and "run clr prog es s = run clr prog es t"
   shows "low_equiv L (run clr prog es s) (run clr prog es t)"
   using assms(5) by (simp add: low_equiv_refl)
+'''
+
+[[theory]]
+id = "extra_assumption_confidentiality"
+description = "THM-09 also assumes that both runs end in the same state"
+file = "Agentic_Confidentiality.thy"
+caught_by = "check_dynamic_confidentiality"
+
+[[theory.edit]]
+find = 'theorem dynamic_confidentiality:'
+replace = 'theorem confidentiality_original:'
+
+[[theory.edit]]
+find = '(rule dynamic_confidentiality[OF assms(1)'
+replace = '(rule confidentiality_original[OF assms(1)'
+
+[[theory.edit]]
+find = 'section \<open>Non-vacuity witnesses\<close>'
+replace = '''
+theorem dynamic_confidentiality:
+  assumes "tight_config g" "sys_ok g s" "sys_ok g t" "ylow g L s t"
+    and "calls_unshared g prog es s" "calls_unshared g prog es t"
+    and "releases g L prog es s = releases g L prog es t"
+    and "yrun g prog es s = yrun g prog es t"
+  shows "ylow g L (yrun g prog es s) (yrun g prog es t)"
+  using assms(8) by (simp add: ylow_refl)
 '''
 
 [[theory]]

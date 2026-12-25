@@ -1,6 +1,6 @@
 # Proof skeleton
 
-The planned theorems, stated in Isabelle, with `sorry` where a proof is still missing. The theorems at the top are already derived from smaller lemmas, so filling in the lemmas finishes them.
+Planned theorems, stated in Isabelle, with `sorry` where a proof is still missing. No `sorry` is left at present.
 
 ```sh
 make check-skeleton    # Isabelle checks the statements and the proofs that connect them
@@ -12,10 +12,9 @@ Nothing here counts as proved. `sorry` tells Isabelle to accept a statement with
 
 | File | Theorems | `sorry` left |
 | --- | --- | --- |
-| `Agentic_Confidentiality.thy` | `THM-09` and `THM-10`: confidentiality end to end, and revocation is not a covert channel | 11 |
 | `Agentic_Refinement.thy` | `THM-11`: what an implementation must show, and what it gets in return | 0, but see below |
 
-`THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy), and `THM-08` in [`Agentic_Declassification.thy`](../Agentic_Declassification.thy). The model that `THM-08` to `THM-10` use is in [`Agentic_Flow_System.thy`](../Agentic_Flow_System.thy), and [`Agentic_Flow_Bridge.thy`](../Agentic_Flow_Bridge.thy) proves that every run of the reference semantics is a run of it.
+`THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy), `THM-08` in [`Agentic_Declassification.thy`](../Agentic_Declassification.thy), and `THM-09` in [`Agentic_Confidentiality.thy`](../Agentic_Confidentiality.thy). That file also has a complete proof of `THM-10`, which [stays `stated`](../../../docs/spec/proofs.md#limits-of-the-confidentiality-theorem) until its statement is reworded. The model that `THM-08` to `THM-10` use is in [`Agentic_Flow_System.thy`](../Agentic_Flow_System.thy), and [`Agentic_Flow_Bridge.thy`](../Agentic_Flow_Bridge.thy) proves that every run of the reference semantics is a run of it.
 
 ```mermaid
 flowchart BT
@@ -24,8 +23,7 @@ flowchart BT
     F["The flow model keeps I5<br/>(proved in Agentic_seL4)"] --> C
     F --> S["Semantics follow the flow model<br/>(proved in Agentic_seL4)"]
     S --> R
-    D --> C["THM-09, THM-10"]
-    E["One lemma per request<br/>(11 sorry)"] --> C
+    D --> C["THM-09, THM-10<br/>(proved in Agentic_seL4)"]
     P --> R["THM-11"]
     C --> R
     I["C monitor refines the semantics<br/>(locale assumptions)"] -.-> R

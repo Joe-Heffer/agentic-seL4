@@ -11,7 +11,7 @@
  *)
 
 theory Agentic_Checks
-  imports Agentic_Dynamic_Flow Agentic_Declassification Agentic_Preservation
+  imports Agentic_Dynamic_Flow Agentic_Confidentiality Agentic_Preservation
 begin
 
 section \<open>THM-01 to THM-07\<close>
@@ -354,6 +354,191 @@ lemma needed_visible_change:
        ylow g L (put snk d s) (ystep g prog (Go p) s)))"
   using d_ok(2) d_sole d_tight d_high d_no_release by (metis option.distinct(1))
 
+section \<open>THM-09\<close>
+
+lemma check_dynamic_confidentiality:
+  assumes "tight_config g" and "sys_ok g s" and "sys_ok g t" and "ylow g L s t"
+    and "calls_unshared g prog es s" and "calls_unshared g prog es t"
+    and "releases g L prog es s = releases g L prog es t"
+  shows "ylow g L (yrun g prog es s) (yrun g prog es t)"
+  by (fact dynamic_confidentiality[OF assms])
+
+lemma check_dynamic_confidentiality_nonvacuous:
+  "tight_config x_config \<and> sys_ok x_config (yboot (x_data ''0'') (\<lambda>_. '''')) \<and>
+   sys_ok x_config (yboot (x_data ''1'') (\<lambda>_. '''')) \<and>
+   ylow x_config {} (yboot (x_data ''0'') (\<lambda>_. '''')) (yboot (x_data ''1'') (\<lambda>_. '''')) \<and>
+   yboot (x_data ''0'') (\<lambda>_. '''') \<noteq> yboot (x_data ''1'') (\<lambda>_. '''')"
+  "calls_unshared x_config x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''0'') (\<lambda>_. '''')) \<and>
+   calls_unshared x_config x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''1'') (\<lambda>_. ''''))"
+  "releases x_config {} x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''0'') (\<lambda>_. '''')) =
+   releases x_config {} x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''1'') (\<lambda>_. ''''))"
+  "y_recv (yrun x_config x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''0'') (\<lambda>_. ''''))) ''net'' =
+   [''hello'', ''report'']"
+  "\<not> holds (yrun x_config x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''0'') (\<lambda>_. ''''))) ''agent'' ''net'' 7 Call"
+  by (fact dynamic_confidentiality_nonvacuous)+
+
+lemma yrun_one: "yrun g prog [e] s = ystep g prog e s"
+  by (simp add: yrun_def)
+
+lemma unshared_one:
+  assumes "sole_caller s" "sole_caller (ystep g prog e s)"
+  shows "calls_unshared g prog [e] s"
+  unfolding calls_unshared_def
+proof
+  fix n show "sole_caller (yrun g prog (take n [e]) s)"
+    using assms by (cases n) (simp_all add: yrun_def)
+qed
+
+lemma no_calls_sole: "y_calls s = (\<lambda>_. []) \<Longrightarrow> sole_caller s"
+  by (simp add: sole_caller_def)
+
+text \<open>
+  Domain p is above the observer. In one run it can write to the store that the
+  observer sees, and in the other it holds nothing.
+\<close>
+
+lemma d_differs:
+  defines "s \<equiv> d_state [1 \<mapsto> d_cap ''low'' Write None] []" and "t \<equiv> d_state Map.empty []"
+    and "prog \<equiv> \<lambda>_ _ _ _. DWrite 1 ''x''"
+  shows "ylow (d_config C) {} s t" "calls_unshared (d_config C) prog [Go ''p''] s"
+    "calls_unshared (d_config C) prog [Go ''p''] t"
+    "releases (d_config C) {} prog [Go ''p''] s = releases (d_config C) {} prog [Go ''p''] t"
+    "\<not> ylow (d_config C) {} (yrun (d_config C) prog [Go ''p''] s) (yrun (d_config C) prog [Go ''p''] t)"
+proof -
+  show "ylow (d_config C) {} s t"
+    by (simp add: s_def t_def ylow_def ydom_view_def yobj_view_def d_state_def yboot_def fun_eq_iff)
+  show "calls_unshared (d_config C) prog [Go ''p''] s" "calls_unshared (d_config C) prog [Go ''p''] t"
+    unfolding s_def t_def prog_def
+    by (rule unshared_one; rule no_calls_sole; simp add: d_defs is_mem_def tell_def Let_def)+
+  show "releases (d_config C) {} prog [Go ''p''] s = releases (d_config C) {} prog [Go ''p''] t"
+    by (simp add: d_no_release)
+  have "y_mem (ystep (d_config C) prog (Go ''p'') s) ''low'' \<noteq> y_mem (ystep (d_config C) prog (Go ''p'') t) ''low''"
+    by (simp add: s_def t_def prog_def d_defs is_mem_def tell_def Let_def)
+  moreover have "g_label (d_config C) ''low'' = {}" by (simp add: d_config_def)
+  ultimately show "\<not> ylow (d_config C) {} (yrun (d_config C) prog [Go ''p''] s) (yrun (d_config C) prog [Go ''p''] t)"
+    unfolding yrun_one using ylow_objD[of "d_config C" "{}" _ _ "''low''"]
+    by (auto simp: yobj_view_def simp del: ystep.simps)
+qed
+
+lemma needed_tight_run:
+  "\<not> (\<forall>g L prog es s t. sys_ok g s \<and> sys_ok g t \<and> ylow g L s t \<and> calls_unshared g prog es s \<and>
+     calls_unshared g prog es t \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+  using d_differs d_ok(1,2) by blast
+
+lemma needed_sys_ok_run_s:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g t \<and> ylow g L s t \<and> calls_unshared g prog es s \<and>
+     calls_unshared g prog es t \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+  using d_differs d_tight d_ok(2) by blast
+
+lemma needed_sys_ok_run_t:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g s \<and> ylow g L s t \<and> calls_unshared g prog es s \<and>
+     calls_unshared g prog es t \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+  using d_differs d_tight d_ok(2) ylow_sym by metis
+
+lemma needed_ylow:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g s \<and> sys_ok g t \<and> calls_unshared g prog es s \<and>
+     calls_unshared g prog es t \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+proof -
+  let ?g = "d_config (Some {})" and ?s = "\<lambda>v. yboot (\<lambda>_. v) (\<lambda>_. '''')"
+  have "\<not> ylow ?g {} (yrun ?g prog [] (?s ''0'')) (yrun ?g prog [] (?s ''1''))" for prog
+  proof
+    assume "ylow ?g {} (yrun ?g prog [] (?s ''0'')) (yrun ?g prog [] (?s ''1''))"
+    from ylow_objD[OF this, of "''low''"] show False
+      by (simp add: yrun_def yobj_view_def d_config_def yboot_def)
+  qed
+  moreover have "calls_unshared ?g prog [] (?s v)" for prog v
+    using private_sole[OF private_boot] by (simp add: calls_unshared_def yrun_def)
+  moreover have "releases ?g {} prog [] (?s ''0'') = releases ?g {} prog [] (?s ''1'')" for prog by simp
+  ultimately show ?thesis using d_tight sys_ok_boot by blast
+qed
+
+text \<open>
+  Domain r has a call in flight. The supervisor revokes the capability that r called
+  with. If p holds a copy, the call survives, and r sees that it does.
+\<close>
+
+definition c_state :: "(nat \<Rightarrow> kcap option) \<Rightarrow> sys" where
+  "c_state caps \<equiv> (d_state caps [(7, ''r'', ''m'')])\<lparr>y_caps := \<lambda>q. if q = ''p'' then caps
+    else if q = ''r'' then [1 \<mapsto> d_cap ''tool'' Call (Some 7)] else Map.empty\<rparr>"
+
+lemma c_differs:
+  defines "s \<equiv> c_state [1 \<mapsto> d_cap ''tool'' Call (Some 7)]" and "t \<equiv> c_state Map.empty"
+    and "g \<equiv> d_config (Some {})" and "es \<equiv> [Ask (SRevoke (''r'', 1))]"
+  shows "sys_ok g s" "sys_ok g t" "ylow g {} s t" "calls_unshared g prog es t"
+    "releases g {} prog es s = releases g {} prog es t"
+    "\<not> ylow g {} (yrun g prog es s) (yrun g prog es t)"
+proof -
+  show "sys_ok g s" "sys_ok g t"
+    by (auto simp: s_def t_def g_def c_state_def d_defs sys_ok_def caps_ok_def messages_ok_def lines_ok_def
+        one_client_def client_def holds_def outbound_def clears_def monitor_pd_def split: if_split_asm)
+  show "ylow g {} s t"
+    by (simp add: s_def t_def c_state_def ylow_def ydom_view_def yobj_view_def d_state_def yboot_def fun_eq_iff)
+  show "releases g {} prog es s = releases g {} prog es t"
+    by (simp add: es_def g_def d_no_release)
+  have t': "y_calls (ystep g prog (Ask (SRevoke (''r'', 1))) t) = (\<lambda>_. [])"
+    by (auto simp: t_def c_state_def d_defs kcap_at_def settle_calls drop_below_def set_kcap_def holds_def
+        fun_eq_iff)
+  show "calls_unshared g prog es t"
+    unfolding es_def
+  proof (rule unshared_one[OF _ no_calls_sole[OF t']])
+    show "sole_caller t"
+      by (auto simp: t_def c_state_def d_state_def yboot_def sole_caller_def holds_def split: if_split_asm)
+  qed
+  have s': "y_calls (ystep g prog (Ask (SRevoke (''r'', 1))) s) ''tool'' = [(7, ''r'', ''m'')]"
+    by (auto simp: s_def c_state_def d_defs kcap_at_def settle_calls drop_below_def set_kcap_def holds_def
+        intro!: exI[of _ "''p''"])
+  have low: "y_taint (ystep g prog (Ask (SRevoke (''r'', 1))) s) ''r'' \<subseteq> {}"
+    by (simp add: s_def c_state_def d_state_def yboot_def kcap_at_def drop_below_def set_kcap_def)
+  show "\<not> ylow g {} (yrun g prog es s) (yrun g prog es t)"
+    unfolding es_def yrun_one
+  proof
+    assume "ylow g {} (ystep g prog (Ask (SRevoke (''r'', 1))) s) (ystep g prog (Ask (SRevoke (''r'', 1))) t)"
+    from ylow_calls_own[OF this low, of "''tool''"] show False using s' t' by (simp del: ystep.simps)
+  qed
+qed
+
+lemma needed_unshared_s:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g s \<and> sys_ok g t \<and> ylow g L s t \<and>
+     calls_unshared g prog es t \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+  using c_differs d_tight by blast
+
+lemma needed_unshared_t:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g s \<and> sys_ok g t \<and> ylow g L s t \<and>
+     calls_unshared g prog es s \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+  using c_differs d_tight ylow_sym by metis
+
+text \<open>In one run the agent holds the capability to the sanitiser, and in the other it does not.\<close>
+
+lemma needed_same_releases:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g s \<and> sys_ok g t \<and> ylow g L s t \<and>
+     calls_unshared g prog es s \<and> calls_unshared g prog es t \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+proof -
+  let ?s = "\<lambda>caps. x_state '''' {''cred''} caps 4 [] [] {} {9}"
+  let ?with = "?s [3 \<mapsto> x_san]" and ?none = "?s Map.empty"
+  let ?prog = "\<lambda>_ _ _ _. DCall 3 ''report'' False"
+  have ok: "sys_ok x_config ?with" "sys_ok x_config ?none"
+    by (auto simp: x_step_defs sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def
+        split: if_split_asm)
+  have low: "ylow x_config {} ?with ?none"
+    by (simp add: ylow_def ydom_view_def yobj_view_def x_state_def fun_eq_iff)
+  have sole: "calls_unshared x_config ?prog [Go ''agent''] ?with" "calls_unshared x_config ?prog [Go ''agent''] ?none"
+    by (rule unshared_one; rule no_calls_sole; simp add: x_step_defs)+
+  have "y_recv (ystep x_config ?prog (Go ''agent'') ?with) ''net'' \<noteq> y_recv (ystep x_config ?prog (Go ''agent'') ?none) ''net''"
+    by (simp add: x_step_defs)
+  moreover have "g_label x_config ''net'' = {}" by (simp add: x_config_def)
+  ultimately have "\<not> ylow x_config {} (yrun x_config ?prog [Go ''agent''] ?with) (yrun x_config ?prog [Go ''agent''] ?none)"
+    unfolding yrun_one using ylow_objD[of x_config "{}" _ _ "''net''"]
+    by (auto simp: yobj_view_def simp del: ystep.simps)
+  then show ?thesis using x_tight ok low sole by blast
+qed
+
 section \<open>THM-12\<close>
 
 lemma check_dynamic_permission_noninterference:
@@ -436,6 +621,9 @@ ML \<open>
       check_sanitised_declassification check_sanitised_declassification_nonvacuous
       needed_sys_ok_release needed_sole_caller needed_tight_config needed_high_domain
       needed_visible_change
+      check_dynamic_confidentiality check_dynamic_confidentiality_nonvacuous
+      needed_tight_run needed_sys_ok_run_s needed_sys_ok_run_t needed_ylow needed_unshared_s
+      needed_unshared_t needed_same_releases
       check_dynamic_permission_noninterference
       check_dynamic_permission_noninterference_nonvacuous
       needed_tight needed_flow_ok_s needed_flow_ok_t needed_low_equiv};
@@ -610,6 +798,11 @@ ML \<open>
     @{thms sanitised_declassification_nonvacuous}
     @{thms needed_sys_ok_release needed_sole_caller needed_tight_config needed_high_domain
       needed_visible_change};
+  check_statement "THM-09"
+    @{thms dynamic_confidentiality}
+    @{thms dynamic_confidentiality_nonvacuous}
+    @{thms needed_tight_run needed_sys_ok_run_s needed_sys_ok_run_t needed_ylow needed_unshared_s
+      needed_unshared_t needed_same_releases};
   check_statement "THM-12"
     @{thms dynamic_permission_noninterference}
     @{thms dynamic_permission_noninterference_nonvacuous}

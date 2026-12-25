@@ -12,7 +12,7 @@
  *)
 
 theory Agentic_Refinement
-  imports Agentic_Confidentiality
+  imports Agentic_seL4.Agentic_Flow_Bridge Agentic_seL4.Agentic_Confidentiality
 begin
 
 locale monitor_implementation =
