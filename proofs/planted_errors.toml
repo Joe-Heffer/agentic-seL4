@@ -261,11 +261,11 @@ replace = 'if True then tell'
 caught_by = "sanitiser_call"
 
 [[theory]]
-id = "flow_sanitiser_changes_message"
-description = "A sanitiser in the flow system sends on more than the message it accepted"
+id = "flow_sanitiser_wrong_sink"
+description = "A sanitiser in the flow system delivers the message to an object other than its sink"
 file = "Agentic_Flow_System.thy"
 find = '(put snk d s) else tell'
-replace = '(put snk (d @ d) s) else tell'
+replace = '(put x d s) else tell'
 caught_by = "sanitiser_call"
 
 [[theory]]
