@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, tool endpoints and a minimal sanitiser; stores and the sel4-qemu scenario backend remain."
+note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, tool endpoints and a minimal sanitiser; 5 of 22 scenarios have a result on sel4-qemu. RC-004 and TM-002 differ from the model after narrowing to write, and TM-002 then has no result because the agent stops. Stores remain, and hold back most other scenarios."
 
 [[criterion]]
 id = "S3"
@@ -359,7 +359,7 @@ name = "mint"
 summary = "Give a badged capability to a tool endpoint, so the server can identify the client"
 design = "done"
 model = "done"
-sel4 = "in-progress"
+sel4 = "done"
 proof = "planned"
 
 [[operation]]
@@ -383,7 +383,7 @@ name = "taint"
 summary = "Join labels into a domain’s taint and cut off outbound access it no longer permits"
 design = "done"
 model = "done"
-sel4 = "in-progress"
+sel4 = "done"
 proof = "planned"
 
 [[operation]]
@@ -550,7 +550,7 @@ id = "THM-08"
 name = "sanitised_declassification"
 theory = "Agentic_Declassification"
 invariant = "I8"
-summary = "Labelled data reaches an external service only through a trusted sanitiser, under a bounded-deducibility policy. Assumes that no other domain holds the capability behind a call in flight."
+summary = "If a step by a domain tainted above an observer changes what the observer sees, the change is one message that a sanitiser accepted. Assumes that no other domain holds the capability behind a call in flight."
 dynamic_policy = true
 witness = "sanitised_declassification_nonvacuous"
 status = "proved"
@@ -558,11 +558,11 @@ proved_by = "ai-assisted"
 provenance = "proofs/provenance/thm-08.toml"
 
 [theorem.hypotheses]
-"sys_ok g s" = "needed_sys_ok_release"
+"sys_ok g s" = "needed_sys_ok"
 "sole_caller s" = "needed_sole_caller"
 "tight_config g" = "needed_tight_config"
-"\\<not> y_taint s p \\<subseteq> L" = "needed_high_domain"
-"\\<not> ylow g L s (ystep g prog (Go p) s)" = "needed_visible_change"
+'\<not> y_taint s p \<subseteq> L' = "needed_above_observer"
+'\<not> ylow g L s (ystep g prog (Go p) s)' = "needed_visible_change"
 
 [[theorem]]
 id = "THM-09"

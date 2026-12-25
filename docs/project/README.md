@@ -35,7 +35,7 @@ flowchart LR
 | Add an agent-escape scenario | Add a file under `evaluation/scenarios/`; see [`evaluation/README.md`](../../evaluation/README.md) |
 | Update a theorem’s proof status | Update `[[theorem]]` in the register (and add a provenance TOML for AI-generated proofs); run `make audit-proofs` |
 | Record a benchmark or baseline result | Add a `[[measurement]]` entry |
-| Record a red-team finding | Add a `[[redteam_issue]]` entry and a scenario that reproduces it |
+| Record a red-team finding | Add a `[[redteam_issue]]` entry and name the scenario that reproduces it. `make progress` fails if that scenario does not exist |
 | Mark a criterion met | Change its `status`, citing the evidence in `note` |
 
 Then run `make progress` and commit the register and the report together.

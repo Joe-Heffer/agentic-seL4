@@ -13,6 +13,9 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import build_docs  # noqa: E402
 
+sys.path.insert(0, str(SCRIPTS_DIR.parent / "docs-site"))
+import hooks  # noqa: E402
+
 
 class TestRewriteMarkdown(unittest.TestCase):
     def setUp(self) -> None:
@@ -174,6 +177,22 @@ class TestSlugAndRepoValidation(unittest.TestCase):
     def test_repository_docs_validate(self) -> None:
         errors = build_docs.validate_docs()
         self.assertEqual(errors, [])
+
+
+class TestPrimerVideos(unittest.TestCase):
+    def test_every_listed_video_has_captions_a_poster_and_a_player(self) -> None:
+        sums = (hooks.VIDEO_DIR / "SHA256SUMS").read_text(encoding="utf-8")
+        names = [line.split()[1].removesuffix(".mp4") for line in sums.splitlines()]
+        self.assertEqual(sorted(names), sorted(p.stem for p in hooks.VIDEO_DIR.glob("*.vtt")))
+        self.assertEqual(sorted(names), sorted(p.stem for p in hooks.VIDEO_DIR.glob("*.jpg")))
+        players = hooks.video_players()
+        for name in names:
+            self.assertIn(f'src="../assets/videos/{name}.mp4"', players)
+        self.assertIn("Part 1: Why agents need a sandbox</figcaption>", players)
+
+    def test_the_page_has_one_marker(self) -> None:
+        readme = (build_docs.ROOT / "videos" / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(len(hooks.PLAYERS_MARKER.findall(readme)), 1)
 
 
 if __name__ == "__main__":

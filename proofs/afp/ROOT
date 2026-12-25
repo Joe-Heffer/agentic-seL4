@@ -1,7 +1,0 @@
-session Agentic_seL4_AFP = Agentic_seL4 +
-  description "THM-08 as an instance of bounded-deducibility security from the Archive of Formal Proofs."
-  options [timeout = 300]
-  sessions
-    Bounded_Deducibility_Security
-  theories
-    Agentic_BD_Security

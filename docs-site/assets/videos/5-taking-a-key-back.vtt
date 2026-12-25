@@ -1,0 +1,82 @@
+WEBVTT
+
+00:00:00.600 --> 00:00:01.720
+Part five.
+
+00:00:01.960 --> 00:00:03.840
+Taking a key back.
+
+00:00:04.650 --> 00:00:06.810
+Taking back a key sounds simple.
+
+00:00:06.890 --> 00:00:09.130
+The kernel can do it in one call.
+
+00:00:09.290 --> 00:00:12.730
+But that call removes the key, and nothing else.
+
+00:00:13.540 --> 00:00:15.900
+Look at what the agent was in the middle of.
+
+00:00:15.940 --> 00:00:18.660
+It has left a note in some shared memory.
+
+00:00:18.740 --> 00:00:21.580
+It has a message waiting in a tool’s queue.
+
+00:00:21.700 --> 00:00:25.593
+And it has a request that the tool has only half finished.
+
+00:00:26.403 --> 00:00:28.643
+All three outlive the key.
+
+00:00:28.723 --> 00:00:31.763
+The next user of that memory could read the note.
+
+00:00:31.843 --> 00:00:34.616
+The tool could still act on the message.
+
+00:00:35.426 --> 00:00:37.746
+So the monitor follows a routine.
+
+00:00:37.986 --> 00:00:41.346
+Suspend the agent, if a tool has to help clean up.
+
+00:00:41.746 --> 00:00:42.786
+Remove the key.
+
+00:00:42.866 --> 00:00:44.626
+Wipe the shared memory.
+
+00:00:44.706 --> 00:00:46.999
+Drain the waiting messages.
+
+00:00:47.186 --> 00:00:49.266
+Abort the unfinished request.
+
+00:00:49.666 --> 00:00:51.586
+Then resume the agent.
+
+00:00:52.396 --> 00:00:55.436
+How does the tool know which messages to drop?
+
+00:00:55.836 --> 00:01:01.036
+Every key to a tool carries a badge, a number that the agent cannot change.
+
+00:01:01.116 --> 00:01:03.916
+The tool drops everything with that number.
+
+00:01:04.726 --> 00:01:08.433
+If any step fails, the agent stays suspended.
+
+00:01:08.485 --> 00:01:10.753
+A stopped agent is a nuisance.
+
+00:01:10.806 --> 00:01:14.326
+An agent running in an unknown state is a risk.
+
+00:01:15.136 --> 00:01:20.176
+When every step succeeds, the agent carries on with the permissions it has left.
+
+00:01:20.576 --> 00:01:22.576
+Nothing lingers from the ones it lost.

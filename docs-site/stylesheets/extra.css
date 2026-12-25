@@ -255,3 +255,26 @@
     font-size: 1.75rem;
   }
 }
+
+/* Primer videos */
+.agentic-primers {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  margin: 1.5rem 0;
+}
+
+.md-typeset .agentic-primer {
+  margin: 0;
+  max-width: none;
+  text-align: start;
+  width: 100%;
+}
+
+.agentic-primer video {
+  aspect-ratio: 16 / 9;
+  background: #0f4c4e;
+  border-radius: 0.4rem;
+  display: block;
+  width: 100%;
+}

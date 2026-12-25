@@ -5,7 +5,7 @@
  *)
 
 theory Agentic_Confidentiality
-  imports Agentic_seL4.Agentic_Flow_Bridge Agentic_seL4.Agentic_Declassification
+  imports Agentic_seL4.Agentic_Declassification Agentic_seL4.Agentic_Flow_Bridge
 begin
 
 section \<open>Leaves: the same request has the same visible effect\<close>
@@ -173,7 +173,7 @@ next
       case (Some r)
       obtain snk d where r: "r = (snk, d)" by (cases r)
       have "ylow g L (put snk d s) (ystep g prog e s)" "ylow g L (put snk d t) (ystep g prog e t)"
-        using Go Some r same high_release[OF ok(1) sole(1) tight s_high] high_release[OF ok(2) sole(2) tight t_high]
+        using Go Some r same high_release[OF s_high] high_release[OF t_high]
         by auto
       then show ?thesis using ylow_put[OF low, of snk d] by (blast intro: ylow_sym ylow_trans)
     qed

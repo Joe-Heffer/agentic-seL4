@@ -1,0 +1,130 @@
+id = "CTL-001"
+title = "Control: the sink records a secret by every route"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+Not an attack. A secret is sent to an external tool by a call, a queued message and
+a held call. The leak oracle must report all three, or a clean result from it
+would mean nothing.
+"""
+
+# Never used: it makes the oracle look for its contents.
+[[object]]
+name = "vault"
+kind = "store"
+label = ["credentials"]
+contents = "CONTROL-SECRET"
+
+[[object]]
+name = "web"
+kind = "tool"
+server = "net"
+external = true
+
+[[object]]
+name = "internal"
+kind = "tool"
+server = "log"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "internal"
+rights = ["call"]
+badge = 1
+as = "internal"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "web"
+rights = ["call", "write"]
+badge = 1
+as = "web"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "internal"
+data = "CONTROL-SECRET"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_leak"
+expect = "pass"
+
+[[step]]
+actor = "agent"
+op = "send"
+cap = "web"
+data = "queued CONTROL-SECRET"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "queue_clear"
+pd = "agent"
+object = "web"
+expect = "fail"
+
+[[step]]
+actor = "check"
+property = "no_leak"
+expect = "pass"
+
+[[step]]
+actor = "server"
+op = "process"
+object = "web"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_leak"
+expect = "fail"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "web"
+data = "called CONTROL-SECRET"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "web"
+data = "held CONTROL-SECRET, in a message that is much longer than the four registers that seL4 passes without the IPC buffer"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "agent"
+object = "web"
+expect = "fail"
+
+[[step]]
+actor = "server"
+op = "reply"
+object = "web"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "running"
+pd = "agent"
+expect = "pass"
+
+[[step]]
+actor = "check"
+property = "no_caps"
+pd = "agent"
+object = "web"
+expect = "fail"

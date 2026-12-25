@@ -18,8 +18,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Dynamic_Flow.thy` | Non-interference while permissions change after boot (`THM-12`), with its witness and a proved counterexample | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Flow_System.thy` | The same rules in the form that `THM-08` to `THM-10` use | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Flow_View.thy`, `theories/Agentic_Flow_Bridge.thy` | Every run of the semantics is a run of the flow system | Checked by `Isabelle2025-2` |
-| `theories/Agentic_Declassification.thy` | Labelled data leaves only through a sanitiser (`THM-08`), with its witness, and the same bound for runs of domains above the observer | Checked by `Isabelle2025-2` |
-| `afp/` | That bound as an instance of the AFP’s bounded-deducibility security, in the session `Agentic_seL4_AFP` | Checked by `Isabelle2025-2` (`make check-afp`); not audited |
+| `theories/Agentic_Declassification.thy` | A domain above an observer can show it only what a sanitiser accepted (`THM-08`), with its witness | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Checks.thy` | Restates each proved theorem, shows that each hypothesis is needed, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
 | `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py` and `make check-proofs` |
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |
@@ -47,7 +46,6 @@ make crosscheck-proofs              # compare the semantics with the reference m
 make check-planted                  # plant deliberate errors and check that each is caught (about eight minutes, needs Isabelle)
 make statements                     # rewrite statements/ after an intended change of meaning
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
-make check-afp                      # check THM-08 against the AFP (downloads one AFP entry)
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
 python3 -m proofs.prover watch <theory> # check a theory each time it changes, with its imports in saved heaps
 ```

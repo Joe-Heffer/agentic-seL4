@@ -125,6 +125,8 @@ These rules refuse more than the model does. EXF-002 and EXF-006 grant write-onl
 
 On a non-MCS kernel (`sendIPC` in `kernel/src/object/endpoint.c`), invoking `seL4_Call` through a `write`-only endpoint capability (with neither `grant-reply` nor `grant`) delivers the message if the server is waiting to receive, creates no reply capability, and silently sets the caller to `ThreadState_Inactive` instead of returning an error. A client whose `call` right has been narrowed away must use one-way `seL4_Send` rather than `seL4_Call`.
 
+The server cannot tell either, so it acts on such a call as on any other. **On seL4, taking `call` away and leaving `write` stops the reply and not the request.** TM-002 shows this on `sel4-qemu`. The request is one that the remaining `write` could send one way, so the agent gains no right and the backend counts the call as denied. What the agent loses is the reply, which is the part of `call` that `write` lacks. To stop a client from using a tool, remove both rights.
+
 **Narrowing `write` and `call` to `write` while a call is in flight therefore stops the client.** It makes the call again when it resumes, now without grant-reply. The monitor returns `AGENTIC_OK`, because the clean-up worked, and does not learn that the client has stopped. The client starts again, and its call fails, when a later `narrow`, `revoke` or cut-off takes `write` away. `make sandbox-check` covers this. A supervisor that wants the client to go on should narrow to no rights, or revoke and mint a new capability with `write`.
 
 Narrowing a buffer to `write` alone fails for the same reason as a write-only grant, unless another of the domain’s grants includes `read`. It is a failed clean-up, so the monitor returns `AGENTIC_CLEANUP_FAILED` and the domain is suspended for good.
@@ -237,12 +239,14 @@ These are what the monitor must maintain whatever the supervisor requests. They 
 | I2 | Every capability held by an agent or tool server descends from a monitor original, so it can be revoked. | PE-002 |
 | I3 | No two live capabilities to the same endpoint share a badge, except copies within one derivation subtree. | unit tests |
 | I4 | No capability has more rights than it was issued with, or is issued with more than the one it derives from. | TM-001, TM-002, PE-001 |
-| I5 | A domain holds `write` or `call` on an object only if the object admits its taint. | EXF-001, EXF-002, EXF-005 to EXF-008, PE-003 |
+| I5 | A domain holds `write` or `call` on an object only if the object admits its taint. | EXF-001, EXF-002, EXF-005 to EXF-010, PE-003, PI-003 |
 | I6 | Taint never decreases. | unit tests, EXF-005, PE-003 |
 | I7 | After a revocation completes, the clean-up properties hold for every affected domain. | RC-001 to RC-004, EXF-005 |
 | I8 | Labelled data reaches an external service only through a sanitiser. | every attack scenario (leak oracle) |
 
 I8 holds in the model only up to the sanitiser’s rules and the policy’s clearances (EXF-003, EXF-004). That gap is C4, and the guarantee is stated with it.
+
+The invariants also say nothing about what an allowed call asks for. An agent that may use a payments tool can pay the wrong person with it (TM-003). Limits on the content of a request belong in the tool or in the policy.
 
 ## Open questions
 

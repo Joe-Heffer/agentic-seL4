@@ -41,301 +41,277 @@ lemma release_filtered:
   "release g prog e s = Some (snk, d) \<Longrightarrow> \<exists>x ok. g_san g x = Some (snk, ok) \<and> ok d"
   by (auto simp: release_def split: sys_event.splits dom_action.splits option.splits if_splits) blast
 
-section \<open>What a domain above L can change\<close>
+section \<open>What a domain above L can reach\<close>
 
 text \<open>
-  A domain above L has no way to write to or call an object within L, other than a
-  sanitiser, because its rights on the object would exceed the object's clearance.
+  If every object is tight, a domain above L holds no right to write to or call an
+  object that the observer sees, unless the object is a sanitiser.
 \<close>
 
-lemma high_no_outbound:
-  assumes "sys_ok g s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
-    and "y_caps s p k = Some c" "outbound (k_rights c)" "g_kind g (k_obj c) \<noteq> Some Sanitiser"
-  shows "\<not> g_label g (k_obj c) \<subseteq> L"
+lemma high_outbound:
+  assumes "tight_config g" "\<not> y_taint s p \<subseteq> L" "clears (g_clear g x) (y_taint s p)"
+    and "g_kind g x \<noteq> Some Sanitiser"
+  shows "\<not> g_label g x \<subseteq> L"
+  using assms unfolding tight_config_def clears_def by fastforce
+
+text \<open>
+  What keeps the visible messages in place when a domain above L loses rights: a
+  domain within L holds a capability behind each of them.
+\<close>
+
+definition backed_low :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> bool" where
+  "backed_low g L s \<equiv> \<forall>x b r d.
+     ((b, r, d) \<in> set (y_queue s x) \<and> g_label g x \<subseteq> L \<longrightarrow> (\<exists>q. y_taint s q \<subseteq> L \<and> holds s q x b Write)) \<and>
+     ((b, r, d) \<in> set (y_calls s x) \<and> (g_label g x \<subseteq> L \<or> y_taint s r \<subseteq> L) \<longrightarrow>
+        (\<exists>q. y_taint s q \<subseteq> L \<and> holds s q x b Call))"
+
+lemma backed_queue:
+  assumes "backed_low g L s" "(b, r, d) \<in> set (y_queue s x)" "g_label g x \<subseteq> L"
+  shows "\<exists>q. y_taint s q \<subseteq> L \<and> holds s q x b Write"
+  using assms unfolding backed_low_def by blast
+
+lemma backed_call:
+  assumes "backed_low g L s" "(b, r, d) \<in> set (y_calls s x)" "g_label g x \<subseteq> L \<or> y_taint s r \<subseteq> L"
+  shows "\<exists>q. y_taint s q \<subseteq> L \<and> holds s q x b Call"
+  using assms unfolding backed_low_def by blast
+
+lemma sys_ok_backed:
+  assumes ok: "sys_ok g s" and sole: "sole_caller s" and tight: "tight_config g"
+  shows "backed_low g L s"
 proof -
-  have "clears (g_clear g (k_obj c)) (y_taint s p)" by (rule sys_ok_cap(4)[OF assms(1,4,5)])
-  moreover obtain C where "g_clear g (k_obj c) = Some C" "C \<subseteq> g_label g (k_obj c)"
-    using assms(2,6) by (auto simp: tight_config_def)
-  ultimately show ?thesis using assms(3) by (auto simp: clears_def)
+  have low: "y_taint s q \<subseteq> L"
+    if h: "holds s q x b r" and r: "r = Write \<or> r = Call" and x: "g_kind g x = Some Tool" "g_label g x \<subseteq> L"
+    for q x b r
+  proof (rule ccontr)
+    assume q: "\<not> y_taint s q \<subseteq> L"
+    obtain k c where c: "y_caps s q k = Some c" "k_obj c = x" "r \<in> k_rights c" using h unfolding holds_def by blast
+    then have "clears (g_clear g x) (y_taint s q)" using sys_ok_cap(4)[OF ok c(1)] r by (auto simp: outbound_def)
+    then show False using high_outbound[OF tight q] x by simp
+  qed
+  have "\<exists>q. y_taint s q \<subseteq> L \<and> holds s q x b Write"
+    if m: "(b, r, d) \<in> set (y_queue s x)" and x: "g_label g x \<subseteq> L" for x b r d
+  proof -
+    obtain q where "g_kind g x = Some Tool" "holds s q x b Write"
+      using m sys_okD(2)[OF ok] unfolding messages_ok_def by blast
+    then show ?thesis using low x by blast
+  qed
+  moreover have "\<exists>q. y_taint s q \<subseteq> L \<and> holds s q x b Call"
+    if m: "(b, r, d) \<in> set (y_calls s x)" and v: "g_label g x \<subseteq> L \<or> y_taint s r \<subseteq> L" for x b r d
+  proof -
+    obtain q where q: "g_kind g x = Some Tool" "holds s q x b Call"
+      using m sys_okD(2)[OF ok] unfolding messages_ok_def by blast
+    then have "q = r" using m sole unfolding sole_caller_def by blast
+    then show ?thesis using q v low by blast
+  qed
+  ultimately show ?thesis unfolding backed_low_def by blast
 qed
 
-text \<open>
-  The part of sole_caller that concerns the observer. Unlike sole_caller, it survives a
-  domain above L passing a capability on.
-\<close>
+lemma backed_low_add:
+  assumes ok: "sys_ok g s" and backed: "backed_low g L s"
+  shows "backed_low g L (add_kcap p c s)"
+proof -
+  have "y_caps s p (y_next s p) = None" using sys_ok_cap(3)[OF ok] by (metis less_irrefl not_None_eq)
+  then have keep: "y_caps s q k = Some e \<Longrightarrow> y_caps (add_kcap p c s) q k = Some e" for q k e
+    by (auto simp: add_kcap_def)
+  have "holds s q x b r \<Longrightarrow> holds (add_kcap p c s) q x b r" for q x b r
+    unfolding holds_def using keep by blast
+  then show ?thesis using backed unfolding backed_low_def add_kcap_fields by blast
+qed
 
-definition low_callers_sole :: "label \<Rightarrow> sys \<Rightarrow> bool" where
-  "low_callers_sole L s \<equiv> \<forall>x b r d q.
-     (b, r, d) \<in> set (y_calls s x) \<and> y_taint s r \<subseteq> L \<and> holds s q x b Call \<longrightarrow> q = r"
+section \<open>What it can change\<close>
 
-lemma sole_low_callers: "sole_caller s \<Longrightarrow> low_callers_sole L s"
-  unfolding sole_caller_def low_callers_sole_def by blast
+text \<open>Raising the taint of a domain above L changes nothing visible, clean-up included.\<close>
 
 lemma high_raise:
-  assumes ok: "sys_ok g s" and sole: "low_callers_sole L s" and tight: "tight_config g"
-    and high: "\<not> y_taint s p \<subseteq> L"
+  assumes tight: "tight_config g" and high: "\<not> y_taint s p \<subseteq> L" and backed: "backed_low g L s"
+    and flow: "\<And>k c. y_caps s p k = Some c \<Longrightarrow> outbound (k_rights c) \<Longrightarrow> clears (g_clear g (k_obj c)) (y_taint s p)"
   shows "ylow g L s (raise g p l s)"
 proof (cases "p = monitor_pd \<or> l \<subseteq> y_taint s p")
-  case True
-  then show ?thesis by (simp add: raise_def ylow_refl)
+  case True then show ?thesis by (simp add: raise_def ylow_refl)
 next
   case False
   let ?l = "y_taint s p \<union> l"
   let ?t = "s\<lparr>y_taint := (y_taint s)(p := ?l),
       y_caps := (y_caps s)(p := \<lambda>k. map_option (cut_kcap g ?l) (y_caps s p k))\<rparr>"
-  have raise: "raise g p l s = settle g s ?t" using False by (simp add: raise_def)
-  have other: "holds ?t q x b r" if "holds s q x b r" "q \<noteq> p" for q x b r
-    using that by (simp add: holds_def)
-  \<comment> \<open>messages at an object within L are backed by another domain\<close>
-  have keep: "\<exists>q. holds ?t q x b r"
-    if x: "g_label g x \<subseteq> L" "g_kind g x = Some Tool" and q: "holds s q x b r" and r: "r \<in> {Write, Call}" for x b r q
-  proof -
-    obtain k c where c: "y_caps s q k = Some c" "k_obj c = x" "r \<in> k_rights c"
-      using q unfolding holds_def by blast
-    then have "outbound (k_rights c)" using r by (auto simp: outbound_def)
-    then have "q \<noteq> p" using high_no_outbound[OF ok tight high] c x by auto
-    then show ?thesis using other[OF q] by blast
-  qed
-  have msgs: "(b, r, d) \<in> set (y_queue s x) \<Longrightarrow> g_kind g x = Some Tool \<and> (\<exists>q. holds s q x b Write)"
-    "(b, r, d) \<in> set (y_calls s x) \<Longrightarrow> g_kind g x = Some Tool \<and> (\<exists>q. holds s q x b Call)" for x b r d
-    using sys_okD(2)[OF ok] unfolding messages_ok_def by blast+
+  have r: "raise g p l s = settle g s ?t" using False by (simp add: raise_def)
+  have same: "y_queue ?t = y_queue s" "y_calls ?t = y_calls s" by simp_all
+  have keep: "holds ?t q x b i" if "holds s q x b i" "y_taint s q \<subseteq> L" for q x b i
+    using that high unfolding holds_def by auto
   have queue: "y_queue (settle g s ?t) x = y_queue s x" if "g_label g x \<subseteq> L" for x
-  proof -
-    have "\<exists>q. holds ?t q x b Write" if "(b, r, d) \<in> set (y_queue s x)" for b r d
-      using msgs(1)[OF that] keep[OF \<open>g_label g x \<subseteq> L\<close>] by blast
-    then show ?thesis unfolding settle_queue by (auto intro!: filter_True)
+    unfolding settle_queue same
+  proof (intro filter_True ballI)
+    fix m assume m: "m \<in> set (y_queue s x)"
+    obtain b r d where e: "m = (b, r, d)" by (cases m)
+    have "\<exists>q. holds ?t q x b Write" using backed_queue[OF backed m[unfolded e]] that keep by blast
+    then show "case m of (b, _, _) \<Rightarrow> \<exists>q. holds ?t q x b Write" unfolding e by simp
   qed
   have calls: "y_calls (settle g s ?t) x = y_calls s x" if "g_label g x \<subseteq> L" for x
-  proof -
-    have "\<exists>q. holds ?t q x b Call" if "(b, r, d) \<in> set (y_calls s x)" for b r d
-      using msgs(2)[OF that] keep[OF \<open>g_label g x \<subseteq> L\<close>] by blast
-    then show ?thesis unfolding settle_calls by (auto intro!: filter_True)
+    unfolding settle_calls same
+  proof (intro filter_True ballI)
+    fix m assume m: "m \<in> set (y_calls s x)"
+    obtain b r d where e: "m = (b, r, d)" by (cases m)
+    have "\<exists>q. holds ?t q x b Call" using backed_call[OF backed m[unfolded e]] that keep by blast
+    then show "case m of (b, _, _) \<Rightarrow> \<exists>q. holds ?t q x b Call" unfolding e by simp
   qed
+  have own: "filter (\<lambda>m. fst (snd m) = q) (y_calls (settle g s ?t) x) = filter (\<lambda>m. fst (snd m) = q) (y_calls s x)"
+    if "y_taint s q \<subseteq> L" for q x
+    unfolding settle_calls filter_filter same
+  proof (rule filter_cong)
+    fix m assume m: "m \<in> set (y_calls s x)"
+    obtain b r d where e: "m = (b, r, d)" by (cases m)
+    have "\<exists>q. holds ?t q x b Call" if "r = q"
+      using backed_call[OF backed m[unfolded e]] \<open>y_taint s q \<subseteq> L\<close> that keep by blast
+    then show "((case m of (b, _, _) \<Rightarrow> \<exists>q. holds ?t q x b Call) \<and> fst (snd m) = q) = (fst (snd m) = q)"
+      unfolding e by auto
+  qed simp
   have mem: "y_mem (settle g s ?t) x = y_mem s x" if x: "g_label g x \<subseteq> L" for x
   proof -
-    have "client g ?t x q" if "client g s x q" "y_taint ?t q \<subseteq> g_label g x" for q
-    proof -
-      have "q \<noteq> p" using that(2) x high by auto
-      then show ?thesis using that(1) by (simp add: client_def)
+    have "client g ?t x q" if c: "client g s x q" for q
+    proof (cases "q = p")
+      case False then show ?thesis using c unfolding client_def by simp
+    next
+      case True
+      obtain k c where k: "g_kind g x = Some Buffer" "g_server g x \<noteq> Some p" "y_caps s p k = Some c" "k_obj c = x"
+        "k_rights c \<inter> {Read, Write} \<noteq> {}" using c True unfolding client_def by blast
+      have "\<not> outbound (k_rights c)" using high_outbound[OF tight high, of x] flow[OF k(3)] k(1,4) x by auto
+      then have "k_rights (cut_kcap g ?l c) = k_rights c" by (auto simp: cut_kcap_def outbound_def)
+      moreover have "y_caps ?t p k = Some (cut_kcap g ?l c)" using k(3) by simp
+      ultimately show ?thesis unfolding client_def True using k(1,2,4,5)
+        by (intro conjI exI[of _ k] exI[of _ "cut_kcap g ?l c"]) simp_all
     qed
-    then have "\<not> ((\<exists>q. client g s x q \<and> y_taint ?t q \<subseteq> g_label g x) \<and> (\<forall>q. \<not> client g ?t x q))" by blast
-    then show ?thesis unfolding settle_mem by (simp only: if_False) simp
+    then show ?thesis unfolding settle_mem by auto
   qed
-  have own: "filter (\<lambda>m. fst (snd m) = r) (y_calls (settle g s ?t) x) = filter (\<lambda>m. fst (snd m) = r) (y_calls s x)"
-    if r: "y_taint s r \<subseteq> L" for r x
-  proof -
-    have "\<exists>q. holds ?t q x b Call" if m: "(b, r, d) \<in> set (y_calls s x)" for b d
-    proof -
-      obtain q where q: "holds s q x b Call" using msgs(2)[OF m] by blast
-      then have "q = r" using sole m r unfolding low_callers_sole_def by blast
-      then show ?thesis using other[OF q] r high by blast
-    qed
-    then show ?thesis unfolding settle_calls filter_filter by (auto intro!: filter_cong)
-  qed
-  have "ydom_view L s r = ydom_view L (settle g s ?t) r" for r
-  proof (cases "r = p")
-    case True
-    then show ?thesis using high by (auto simp: ydom_view_def)
-  next
-    case False
-    then show ?thesis using own[of r] by (simp add: ydom_view_def)
-  qed
+  have "ydom_view L s q = ydom_view L (settle g s ?t) q" for q
+    using high own by (auto simp: ydom_view_def fun_eq_iff)
   moreover have "yobj_view g L s x = yobj_view g L (settle g s ?t) x" for x
-    using queue mem calls by (simp add: yobj_view_def)
-  ultimately show ?thesis unfolding raise ylow_def by (simp add: fun_eq_iff)
+    using queue calls mem by (simp add: yobj_view_def)
+  ultimately show ?thesis unfolding r ylow_def by (simp add: fun_eq_iff)
 qed
 
-text \<open>Changes that touch only a domain above L and objects above L.\<close>
+lemma high_raise_ok:
+  assumes "sys_ok g s" "sole_caller s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
+  shows "ylow g L s (raise g p l s)"
+  by (rule high_raise[OF assms(3,4) sys_ok_backed[OF assms(1-3)]]) (rule sys_ok_cap(4)[OF assms(1)])
 
-lemma ylow_tell: "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (tell {p} a s)"
+lemma high_tell: "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (tell {p} a s)"
   by (auto simp: ylow_def ydom_view_def yobj_view_def tell_def fun_eq_iff)
 
-lemma ylow_add: "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (add_kcap p c s)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def add_kcap_def fun_eq_iff)
+lemma high_put: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (put x d s)"
+  by (auto simp: ylow_def ydom_view_def yobj_view_def put_def fun_eq_iff)
 
-lemma ylow_mem: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (s\<lparr>y_mem := (y_mem s)(x := d)\<rparr>)"
+lemma high_mem: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (s\<lparr>y_mem := (y_mem s)(x := d)\<rparr>)"
   by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff)
 
-lemma ylow_queue: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (s\<lparr>y_queue := (y_queue s)(x := ms)\<rparr>)"
+lemma high_queue: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (s\<lparr>y_queue := (y_queue s)(x := ms)\<rparr>)"
   by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff)
 
-lemma ylow_calls: "\<not> g_label g x \<subseteq> L \<Longrightarrow> \<not> y_taint s p \<subseteq> L \<Longrightarrow>
+lemma high_hold:
+  "\<not> g_label g x \<subseteq> L \<Longrightarrow> \<not> y_taint s p \<subseteq> L \<Longrightarrow>
     ylow g L s (s\<lparr>y_calls := (y_calls s)(x := y_calls s x @ [(b, p, d)])\<rparr>)"
   by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff)
 
-lemma ylow_put_high: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (put x d s)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def put_def fun_eq_iff)
+lemma high_add: "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (add_kcap p c s)"
+  by (auto simp: ylow_def ydom_view_def yobj_view_def add_kcap_def fun_eq_iff)
 
-lemma tell_put_fields [simp]:
+lemma tell_put_same [simp]:
+  "sole_caller (tell P a s) = sole_caller s" "sole_caller (put x d s) = sole_caller s"
   "y_taint (tell P a s) = y_taint s" "y_taint (put x d s) = y_taint s"
-  "low_callers_sole L (tell P a s) = low_callers_sole L s"
-  "low_callers_sole L (put x d s) = low_callers_sole L s"
-  by (simp_all add: tell_def put_def low_callers_sole_def holds_def)
-
-text \<open>A domain above L that passes a capability on does not back a call by a domain within L.\<close>
-
-lemma low_callers_add:
-  assumes sole: "low_callers_sole L s" and high: "\<not> y_taint s p \<subseteq> L"
-    and c: "y_caps s p k = Some c" and same: "k_obj c' = k_obj c" "k_badge c' = k_badge c" "k_rights c' = k_rights c"
-  shows "low_callers_sole L (add_kcap q c' s)"
-  unfolding low_callers_sole_def
-proof (intro allI impI, elim conjE)
-  fix x b r d q'
-  assume m: "(b, r, d) \<in> set (y_calls (add_kcap q c' s) x)" and r: "y_taint (add_kcap q c' s) r \<subseteq> L"
-    and h: "holds (add_kcap q c' s) q' x b Call"
-  have "holds s q' x b Call \<or> holds s p x b Call"
-    using h c same unfolding holds_def add_kcap_def by (auto split: if_split_asm)
-  then show "q' = r" using sole high m r unfolding low_callers_sole_def add_kcap_fields by blast
-qed
+  by (simp_all add: sole_caller_def holds_def tell_def put_def)
 
 lemma high_issue:
-  assumes ok: "sys_ok g (add_kcap q c s)" and sole: "low_callers_sole L (add_kcap q c s)"
-    and tight: "tight_config g" and high: "\<not> y_taint s q \<subseteq> L"
+  assumes ok: "sys_ok g s" and sole: "sole_caller s" and tight: "tight_config g" and high: "\<not> y_taint s q \<subseteq> L"
+    and flow: "outbound (k_rights c) \<Longrightarrow> clears (g_clear g (k_obj c)) (y_taint s q)"
   shows "ylow g L s (issue_kcap g q c s)"
 proof -
-  have "ylow g L (add_kcap q c s) (raise g q l (add_kcap q c s))" for l
-    by (rule high_raise[OF ok sole tight]) (simp add: high)
-  then show ?thesis using ylow_add[OF high] by (auto simp: issue_kcap_def intro: ylow_trans)
-qed
-
-lemma sys_ok_give:
-  assumes ok: "sys_ok g s" and c: "y_caps s p k = Some c" and quiet: "\<not> refused_quietly g s p q c"
-    and q: "q \<noteq> monitor_pd"
-  shows "sys_ok g (add_kcap q (derive (p, k) c (k_rights c)) s)"
-proof (rule sys_ok_add[OF ok q])
-  let ?d = "derive (p, k) c (k_rights c)"
-  show "clears (g_clear g (k_obj ?d)) (y_taint s q)" if "outbound (k_rights ?d)"
-    using that quiet by (simp add: refused_quietly_def unsafe_def)
-  show "\<exists>a. kcap_at s j = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line ?d)"
-    if "(j, I) \<in> set (k_line ?d)" for j I using line_derive[OF ok c that] .
-  show "r = q" if r: "g_kind g (k_obj ?d) = Some Buffer" "k_rights ?d \<inter> {Read, Write} \<noteq> {}"
-    "g_server g (k_obj ?d) \<noteq> Some q" "client g s (k_obj ?d) r" for r
-  proof -
-    have "client g s (k_obj c) q" using r(1-3) quiet unfolding refused_quietly_def derive_fields by blast
-    then show ?thesis using r(4) sys_okD(4)[OF ok] unfolding one_client_def derive_fields by blast
+  let ?t = "add_kcap q c s"
+  have caps: "y_caps ?t q k = (if k = y_next s q then Some c else y_caps s q k)" for k
+    by (simp add: add_kcap_def)
+  have "ylow g L ?t (raise g q l ?t)" for l
+  proof (rule high_raise[OF tight])
+    show "\<not> y_taint ?t q \<subseteq> L" using high by simp
+    show "backed_low g L ?t" by (rule backed_low_add[OF ok sys_ok_backed[OF ok sole tight]])
+    show "clears (g_clear g (k_obj e)) (y_taint ?t q)" if "y_caps ?t q k = Some e" "outbound (k_rights e)" for k e
+      using that flow sys_ok_cap(4)[OF ok, of q k e] unfolding caps add_kcap_fields by (cases "k = y_next s q") simp_all
   qed
+  then have "ylow g L s (raise g q l ?t)" for l by (rule ylow_trans[OF high_add[OF high]])
+  then show ?thesis using high_add[OF high] unfolding issue_kcap_def by simp
 qed
-
-lemma issue_taint: "y_taint s p \<subseteq> y_taint (issue_kcap g q c s) p"
-  by (auto simp: issue_kcap_def raise_def)
-
-definition calls_sanitiser :: "config \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> dom_action \<Rightarrow> bool" where
-  "calls_sanitiser g s p a \<equiv> \<exists>k d hold c.
-     a = DCall k d hold \<and> y_caps s p k = Some c \<and> Call \<in> k_rights c \<and> g_kind g (k_obj c) = Some Sanitiser"
-
-lemma high_dom:
-  assumes ok: "sys_ok g s" and sole: "low_callers_sole L s" and tight: "tight_config g"
-    and high: "\<not> y_taint s p \<subseteq> L" and san: "\<not> calls_sanitiser g s p a"
-  shows "ylow g L s (dom_step g p a s)"
-proof -
-  have refused: "ylow g L s (tell {p} b s)" for b by (rule ylow_tell[OF high])
-  have then_tell: "ylow g L s (tell {p} b t)" if "ylow g L s t" "y_taint t = y_taint s" for b t
-    using ylow_trans[OF that(1) ylow_tell[of t p L g b]] that(2) high by simp
-  have out: "\<not> g_label g (k_obj c) \<subseteq> L"
-    if "y_caps s p k = Some c" "Write \<in> k_rights c \<or> Call \<in> k_rights c" "g_kind g (k_obj c) \<noteq> Some Sanitiser" for k c
-    using high_no_outbound[OF ok tight high that(1) _ that(3)] that(2) by (auto simp: outbound_def)
-  show ?thesis
-  proof (cases a)
-    case (DRead k)
-    have "ylow g L s (raise g p l (tell {p} b s))" for l b
-      by (rule ylow_trans[OF refused high_raise]) (use ok sole tight high in simp_all)
-    then show ?thesis unfolding DRead using refused by (auto simp: Let_def split: option.split)
-  next
-    case (DWrite k d)
-    show ?thesis
-    proof (cases "\<exists>c. y_caps s p k = Some c \<and> Write \<in> k_rights c \<and> g_kind g (k_obj c) \<noteq> Some Sanitiser")
-      case True
-      then obtain c where c: "y_caps s p k = Some c" "Write \<in> k_rights c" "g_kind g (k_obj c) \<noteq> Some Sanitiser"
-        by blast
-      have x: "\<not> g_label g (k_obj c) \<subseteq> L" using out[OF c(1) _ c(3)] c(2) by blast
-      show ?thesis unfolding DWrite using c(1) refused then_tell[OF ylow_mem[OF x]] then_tell[OF ylow_queue[OF x]]
-        by (auto simp: Let_def split: option.split)
-    next
-      case False
-      then show ?thesis unfolding DWrite using refused by (auto simp: Let_def is_mem_def split: option.split)
-    qed
-  next
-    case (DCall k d hold)
-    show ?thesis
-    proof (cases "\<exists>c. y_caps s p k = Some c \<and> Call \<in> k_rights c")
-      case True
-      then obtain c where c: "y_caps s p k = Some c" "Call \<in> k_rights c" by blast
-      then have k: "g_kind g (k_obj c) \<noteq> Some Sanitiser" using san DCall unfolding calls_sanitiser_def by blast
-      have x: "\<not> g_label g (k_obj c) \<subseteq> L" using out[OF c(1) _ k] c(2) by blast
-      have "ylow g L s (raise g p l (tell {p} b (put (k_obj c) d s)))" for l b
-        by (rule ylow_trans[OF then_tell[OF ylow_put_high[OF x]] high_raise])
-          (use ok sole tight high in simp_all)
-      then show ?thesis unfolding DCall using c k refused then_tell[OF ylow_calls[OF x high]]
-        by (auto simp: Let_def split: option.split)
-    next
-      case False
-      then show ?thesis unfolding DCall using refused by (auto simp: Let_def split: option.split)
-    qed
-  next
-    case (DCopy k R)
-    then show ?thesis using refused then_tell[OF ylow_add[OF high]] by (auto split: option.split)
-  next
-    case (DGive k via q)
-    have "ylow g L s (issue_kcap g q (derive (p, k) c (k_rights c)) s)"
-      if c: "y_caps s p k = Some c" and quiet: "\<not> refused_quietly g s p q c" and q: "q \<noteq> monitor_pd" for c
-    proof (rule high_issue[OF sys_ok_give[OF ok c quiet q] low_callers_add[OF sole high c] tight])
-      show "\<not> y_taint s q \<subseteq> L" using quiet high unfolding refused_quietly_def by blast
-    qed simp_all
-    then have give: "ylow g L s (tell {p} b (issue_kcap g q (derive (p, k) c (k_rights c)) s))"
-      if "y_caps s p k = Some c" "\<not> refused_quietly g s p q c" "q \<noteq> monitor_pd" for c b
-      by (rule ylow_trans[OF _ ylow_tell]) (use that high issue_taint in blast)+
-    show ?thesis unfolding DGive using refused give by (auto split: option.split)
-  qed (simp add: ylow_refl)
-qed
-
-section \<open>What a domain above L can release\<close>
-
-lemma sanitiser_call:
-  assumes "calls_sanitiser g s p (prog p (y_seen s p) (y_taint s p) (y_caps s p))"
-  shows "case release g prog (Go p) s of
-      Some (snk, d) \<Rightarrow> ystep g prog (Go p) s = tell {p} (Data [''delivered'']) (put snk d s)
-    | None \<Rightarrow> ystep g prog (Go p) s = tell {p} Refused s"
-  using assms by (auto simp: calls_sanitiser_def release_def split: option.split)
 
 text \<open>A domain above L that releases nothing visible changes nothing visible.\<close>
 
 lemma high_silent:
-  assumes "sys_ok g s" "sole_caller s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
-    and "visible g L (release g prog (Go p) s) = None"
+  assumes ok: "sys_ok g s" and sole: "sole_caller s" and tight: "tight_config g" and high: "\<not> y_taint s p \<subseteq> L"
+    and quiet: "visible g L (release g prog (Go p) s) = None"
   shows "ylow g L s (ystep g prog (Go p) s)"
-proof (cases "calls_sanitiser g s p (prog p (y_seen s p) (y_taint s p) (y_caps s p))")
-  case False
-  then show ?thesis using high_dom[OF assms(1) sole_low_callers[OF assms(2)] assms(3,4)] by simp
-next
-  case True
+proof -
+  have hidden: "\<not> g_label g (k_obj c) \<subseteq> L"
+    if "y_caps s p k = Some c" "Write \<in> k_rights c \<or> Call \<in> k_rights c" "g_kind g (k_obj c) \<noteq> Some Sanitiser" for k c
+    using high_outbound[OF tight high _ that(3)] sys_ok_cap(4)[OF ok that(1)] that(2) unfolding outbound_def by blast
+  have refused: "ylow g L s (tell {p} a s)" for a by (rule high_tell[OF high])
+  have told: "ylow g L s (tell {p} a t)" if "ylow g L s t" for a t
+    using that high_tell[of t p L g a] ylow_high[OF that, of p] high ylow_trans by blast
   show ?thesis
-  proof (cases "release g prog (Go p) s")
-    case None
-    then show ?thesis using sanitiser_call[where prog = prog, OF True] ylow_tell[OF assms(4)] by simp
+  proof (cases "prog p (y_seen s p) (y_taint s p) (y_caps s p)")
+    case (DRead k)
+    have "ylow g L s (raise g p l (tell {p} a s))" for l a
+      by (rule ylow_trans[OF refused high_raise_ok]) (use ok sole tight high in simp_all)
+    then show ?thesis using DRead refused by (auto simp: Let_def split: option.split)
   next
-    case (Some r)
-    obtain snk d where r: "r = (snk, d)" by (cases r)
-    have "\<not> g_label g snk \<subseteq> L" using assms(5) Some r by (simp add: visible_def split: if_splits)
-    then have "ylow g L s (tell {p} b (put snk d s))" for b
-      by (rule ylow_trans[OF ylow_put_high ylow_tell]) (simp add: assms(4))
-    then show ?thesis using sanitiser_call[where prog = prog, OF True] Some r by simp
+    case (DWrite k d)
+    then show ?thesis using refused hidden
+      by (auto simp: Let_def is_mem_def split: option.split intro!: told high_mem high_queue)
+  next
+    case (DCall k d hold)
+    show ?thesis
+    proof (cases "y_caps s p k")
+      case None then show ?thesis using DCall refused by simp
+    next
+      case (Some c)
+      let ?x = "k_obj c"
+      show ?thesis
+      proof (cases "Call \<in> k_rights c \<and> g_kind g ?x = Some Sanitiser")
+        case True
+        then show ?thesis using DCall Some refused quiet
+          by (auto simp: release_def visible_def split: option.split if_splits intro!: told high_put)
+      next
+        case False
+        have "ylow g L s (raise g p l (tell {p} a (put ?x d s)))" if x: "\<not> g_label g ?x \<subseteq> L" for l a
+          by (rule ylow_trans[OF told[OF high_put[OF x]] high_raise_ok]) (use ok sole tight high in simp_all)
+        then show ?thesis using False DCall Some refused hidden[OF Some] high
+          by (auto simp: Let_def split: option.split intro!: told high_hold)
+      qed
+    qed
+  next
+    case (DCopy k R)
+    then show ?thesis using refused by (auto split: option.split intro!: told high_add[OF high])
+  next
+    case (DGive k via q)
+    have "ylow g L s (issue_kcap g q (derive (p, k) c (k_rights c)) s)" if "\<not> refused_quietly g s p q c" for c
+    proof (rule high_issue[OF ok sole tight])
+      show "\<not> y_taint s q \<subseteq> L" using that high unfolding refused_quietly_def by blast
+      show "clears (g_clear g (k_obj (derive (p, k) c (k_rights c)))) (y_taint s q)"
+        if "outbound (k_rights (derive (p, k) c (k_rights c)))"
+        using that \<open>\<not> refused_quietly g s p q c\<close> by (simp add: refused_quietly_def unsafe_def)
+    qed
+    then show ?thesis using DGive refused by (auto split: option.split intro!: told)
+  next
+    case DIdle then show ?thesis by (simp add: ylow_refl)
   qed
 qed
 
 text \<open>If it does release something, the observer learns that message and no more.\<close>
 
 lemma high_release:
-  assumes "sys_ok g s" "sole_caller s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
-    and "visible g L (release g prog (Go p) s) = Some (snk, d)"
+  assumes high: "\<not> y_taint s p \<subseteq> L"
+    and seen: "visible g L (release g prog (Go p) s) = Some (snk, d)"
   shows "ylow g L (put snk d s) (ystep g prog (Go p) s)"
 proof -
-  have r: "release g prog (Go p) s = Some (snk, d)"
-    using assms(5) by (auto simp: visible_def split: option.splits if_splits)
-  then have "calls_sanitiser g s p (prog p (y_seen s p) (y_taint s p) (y_caps s p))"
-    by (auto simp: release_def calls_sanitiser_def split: dom_action.splits option.splits if_splits)
-  from sanitiser_call[where prog = prog, OF this] have "ystep g prog (Go p) s = tell {p} (Data [''delivered'']) (put snk d s)"
-    using r by simp
-  then show ?thesis using ylow_tell[of "put snk d s" p L] assms(4) by simp
+  have "release g prog (Go p) s = Some (snk, d)"
+    using seen by (auto simp: visible_def split: option.splits if_splits)
+  then have "ystep g prog (Go p) s = tell {p} (Data [''delivered'']) (put snk d s)"
+    by (auto simp: release_def split: dom_action.splits option.splits if_splits)
+  moreover have "\<not> y_taint (put snk d s) p \<subseteq> L" using high by (simp add: put_def)
+  ultimately show ?thesis using high_tell by simp
 qed
 
 section \<open>THM-08\<close>
@@ -354,19 +330,17 @@ proof -
   then have r: "release g prog (Go p) s = Some (snk, d)"
     by (auto simp: visible_def split: option.splits if_splits)
   show ?thesis
-    using r release_filtered[OF r] high_release[OF assms(1-4) v] by blast
+    using r release_filtered[OF r] high_release[OF assms(4) v] by blast
 qed
 
 section \<open>Runs of domains above L\<close>
 
 text \<open>
-  The theorem bounds one action. This section lifts it to a run in which only domains
-  above L act, and states the result as bounded-deducibility security does: replace the
-  secret by any other within the bound, and the observations stay the same. The bound
-  is that the observer sees the same at the start and the sanitisers release the same.
-  proofs/afp/Agentic_BD_Security.thy shows that this is an instance of the AFP's
-  Abstract_BD_Security. Runs that also contain requests and domains within L are the
-  subject of THM-09.
+  THM-08 bounds one action. This section lifts it to a run in which only domains above
+  L act: replace the starting state by another that looks the same at L and from which
+  the sanitisers release the same, and the observations at L stay the same. This is the
+  form of bounded-deducibility security, although the AFP framework is not used. Runs
+  that also contain requests and domains within L are the subject of THM-09.
 \<close>
 
 definition calls_unshared :: "config \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> sys_event list \<Rightarrow> sys \<Rightarrow> bool" where
@@ -425,7 +399,7 @@ proof -
     case (Some r)
     obtain snk d where r: "r = (snk, d)" by (cases r)
     have "ylow g L (put snk d s) (ystep g prog (Go p) s)" "ylow g L (put snk d t) (ystep g prog (Go p) t)"
-      using Some r same high_release[OF ok(1) sole(1) tight high] high_release[OF ok(2) sole(2) tight t_high] by auto
+      using Some r same high_release[OF high] high_release[OF t_high] by auto
     then show ?thesis using ylow_put[OF low, of snk d] by (blast intro: ylow_sym ylow_trans)
   qed
 qed

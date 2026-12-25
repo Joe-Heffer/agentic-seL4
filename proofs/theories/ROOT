@@ -11,8 +11,8 @@ session Agentic_seL4 = HOL +
     Agentic_Actions
     Agentic_Preservation
     Agentic_Flow_System
+    Agentic_Declassification
     Agentic_Flow_View
     Agentic_Flow_Bridge
-    Agentic_Declassification
     Agentic_Export
     Agentic_Checks
