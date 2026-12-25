@@ -160,6 +160,7 @@ I8 holds in the model only up to the sanitiser’s rules and the policy’s clea
 * How should the seL4 mechanisms in the operations table be confirmed against the reference manual, particularly for `narrow` (reduced copy, then revoke and move) and for reply objects under the MCS kernel?
 * Which tool servers need to report labels on replies, and how is a server’s labelling checked?
 * Should a remote inference service be allowed for tainted agents under any policy, or only local inference?
+* How is a buffer revoked? Revoking the monitor’s intermediate copy of a frame capability leaves the holder’s copy in place, because the two are siblings in the kernel’s derivation tree. It works for badged endpoint capabilities ([#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) has the experiment).
 * A cut-off needs to replace one capability and keep those derived from it. Which seL4 operations give this?
 * Must a tool server ever accept a capability from a tainted agent? If so, it needs its own instance for each taint, or it must accept the taint.
 * Can step 4 of the clean-up use `seL4_CNode_CancelBadgedSends` for messages still blocked on the endpoint? The kernel manual says that it cancels outstanding sends with the capability’s badge, so it would not depend on the server. The server would still have to drop messages it has already received.
