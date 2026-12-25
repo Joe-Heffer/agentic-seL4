@@ -1,7 +1,8 @@
 name: Isabelle proofs
 
 # Pushes run only on main: branches with a pull request are covered by the
-# pull_request event.
+# pull_request event. The style check (proofs/lint.py) needs no Isabelle and runs
+# in lint.yml. Documentation inside these directories does not affect a proof.
 on:
   push:
     branches: [main]
@@ -18,8 +19,10 @@ on:
       - "evaluation/**"
       - "sandbox/model/**"
       - "proofs/docker/**"
+      - "project/plan.toml"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
+      - "!**/*.md"
   pull_request:
     paths:
       - "proofs/theories/**"
@@ -34,8 +37,10 @@ on:
       - "evaluation/**"
       - "sandbox/model/**"
       - "proofs/docker/**"
+      - "project/plan.toml"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:

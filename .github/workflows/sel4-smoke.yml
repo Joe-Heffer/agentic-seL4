@@ -2,22 +2,29 @@ name: seL4 smoke test
 
 # Pushes run only on main: a branch with a pull request is already covered by
 # the pull_request event, so running on both would build everything twice.
+# The Python model and host tests are not part of the image; lint.yml runs them.
 on:
   push:
     branches: [main]
     paths:
-      - "scripts/**"
+      - "scripts/sel4.sh"
+      - "scripts/check_run.py"
       - "sel4/**"
       - "sandbox/**"
-      - "Makefile"
       - ".github/workflows/sel4-smoke.yml"
+      - "!sandbox/model/**"
+      - "!sandbox/tests/**"
+      - "!**/*.md"
   pull_request:
     paths:
-      - "scripts/**"
+      - "scripts/sel4.sh"
+      - "scripts/check_run.py"
       - "sel4/**"
       - "sandbox/**"
-      - "Makefile"
       - ".github/workflows/sel4-smoke.yml"
+      - "!sandbox/model/**"
+      - "!sandbox/tests/**"
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:

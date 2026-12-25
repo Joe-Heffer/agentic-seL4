@@ -174,17 +174,20 @@ text \<open>
   behaviour, provided the sanitisers released the same visible messages.
 \<close>
 
+lemma releases_outputs:
+  "releases g L prog es s = outputs (ystep g prog) (\<lambda>e s. visible g L (release g prog e s)) es s"
+  by (induction es arbitrary: s) simp_all
+
 theorem dynamic_confidentiality:
   assumes "tight_config g" "sys_ok g s" "sys_ok g t" "ylow g L s t"
     and "releases g L prog es s = releases g L prog es t"
   shows "ylow g L (yrun g prog es s) (yrun g prog es t)"
-  using assms unfolding yrun_def
-proof (induction es arbitrary: s t)
-  case (Cons e es)
-  have "ylow g L (ystep g prog e s) (ystep g prog e t)"
-    using Cons.prems by (intro ystep_consistent) simp_all
-  then show ?case using Cons.prems by (simp add: Cons.IH sys_ok_step)
-qed simp
+proof -
+  interpret unwinding "ystep g prog" "sys_ok g" "ylow g L" "\<lambda>e s. visible g L (release g prog e s)"
+    by unfold_locales (auto simp: sys_ok_step intro: ystep_consistent assms(1))
+  show ?thesis
+    unfolding yrun_def using assms by (intro related_run) (simp_all add: releases_outputs)
+qed
 
 text \<open>From boot: an external service learns no more about the secrets than was released.\<close>
 
