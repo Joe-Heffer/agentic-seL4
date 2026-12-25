@@ -10,7 +10,7 @@ description: Propagate a behaviour change to a monitor operation or invariant ac
 ## Layers
 
 1. **Specification (`docs/spec/sandbox.md`):** Update the operation table, clean-up protocol, or invariants in the present tense. Move resolved points out of **Open questions** and add any new ones there.
-2. **Reference model (`sandbox/model/`):** Update `sandbox/model/agentic_model/monitor.py` (and `OPERATIONS` if adding or renaming an operation) and add or update unit tests in `sandbox/model/tests/`.
+2. **Reference model (`sandbox/model/`):** Update `sandbox/model/agentic_model/monitor.py` (and `OPERATIONS` if adding or renaming an operation) and add or update unit tests in `sandbox/model/tests/`. Then run `python3 sandbox/model/leak_search.py`, which looks for leaks by comparing pairs of random runs.
 3. **C interface and monitor (`sandbox/monitor/`):** Update `sandbox/monitor/include/agentic/monitor.h` and `src/core.c`, then check that the core still matches the model:
 
    ```sh

@@ -260,11 +260,14 @@ class IsabelleServerBackend:
         *,
         timeout_s: float = 30.0,
         extra_theories: Mapping[str, str] | None = None,
+        stall_s: float | None = None,
         run_nitpick: bool = False,
         run_sledgehammer: bool = False,
         tool_timeout_s: int | None = None,
     ) -> CheckResult:
-        """Check a theory, with ``extra_theories`` placed beside it for its imports."""
+        """Check a theory, with ``extra_theories`` placed beside it for its imports.
+
+        ``stall_s`` ends the check early when nothing has progressed for that long."""
         t0 = time.monotonic()
         effective_tool_timeout = (
             self.tool_timeout_s if tool_timeout_s is None else tool_timeout_s
@@ -294,6 +297,7 @@ class IsabelleServerBackend:
                     thy_dir,
                     master_dir,
                     timeout_s,
+                    stall_s=stall_s,
                     extra_theories=extra_theories,
                     run_nitpick=run_nitpick,
                     run_sledgehammer=run_sledgehammer,
@@ -322,6 +326,7 @@ class IsabelleServerBackend:
         master_dir: str,
         timeout_s: float,
         *,
+        stall_s: float | None = None,
         extra_theories: Mapping[str, str] | None = None,
         run_nitpick: bool = False,
         run_sledgehammer: bool = False,
@@ -339,6 +344,8 @@ class IsabelleServerBackend:
                 # for this long, so it fires a little before the hard deadline.
                 remaining = conn.deadline - time.monotonic()
                 watchdog = max(1, int(remaining - max(1.0, remaining / 10)))
+                if stall_s is not None:
+                    watchdog = min(watchdog, max(1, round(stall_s)))
                 use_args = {
                     "session_id": session_id,
                     "theories": [theory_name],

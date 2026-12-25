@@ -459,5 +459,44 @@ class NoSignalToLessTainted(unittest.TestCase):
         self.assertEqual(m.read("next", m.grant("next", "shm", {"read"})), "")
 
 
+class KnownLeaks(unittest.TestCase):
+    """Behaviour that docs/spec/proofs.md records as a leak (Shared call capabilities)."""
+
+    def test_shared_call_capability_leaks(self):
+        # Clean-up goes by badge, so the helper's copy decides whether the agent's call survives.
+        def agent_reaches_the_network(secret):
+            m = Monitor()
+            m.add_pd("agent")
+            m.add_pd("helper")
+            for name, label in (("tool", {"b"}), ("both", {"b", "c"}), ("pipe", set()), ("net", set())):
+                m.add_object(Obj(name, "tool", label=frozenset(label), clearance=frozenset(label),
+                                 server="agent" if name == "pipe" else None))
+            m.add_object(Obj("vault", "store", label=frozenset({"b"}), clearance=frozenset({"b"}),
+                             contents=secret))
+            shared = m.mint("helper", "tool", {"call"}, badge=1)
+            pipe = m.mint("helper", "pipe", {"grant"}, badge=1)
+            both = m.mint("helper", "both", {"call"}, badge=1)
+            net = m.mint("agent", "net", {"call"}, badge=1)
+            m.transfer("helper", shared, pipe, "agent")
+            copy = m.pds["agent"].inbox[0]
+            m.call("agent", copy, "hello", hold=True)
+            if m.read("helper", m.grant("helper", "vault", {"read"})) == "1":
+                m.call("helper", both, "x")  # raises the helper's taint, which cuts off its own copy
+            m.revoke(copy)
+            m.reply("tool")
+            self.assertEqual(m.check_invariants(), [])
+            for obj in m.objects.values():
+                self.assertIsNotNone(obj.clearance)
+                self.assertLessEqual(obj.clearance, obj.label)
+            try:
+                m.call("agent", net, "ping")
+            except Denied:
+                return False
+            return True
+
+        self.assertFalse(agent_reaches_the_network("0"))
+        self.assertTrue(agent_reaches_the_network("1"))
+
+
 if __name__ == "__main__":
     unittest.main()

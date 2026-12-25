@@ -12,26 +12,27 @@ Nothing here counts as proved. `sorry` tells Isabelle to accept a statement with
 
 | File | Theorems | `sorry` left |
 | --- | --- | --- |
-| `Agentic_Flow_System.thy` | The model used by the next two files | 2 |
 | `Agentic_Declassification.thy` | `THM-08`: labelled data leaves only through a sanitiser | 2 |
-| `Agentic_Confidentiality.thy` | `THM-09` and `THM-10`: confidentiality end to end, and revocation is not a covert channel | 9 |
+| `Agentic_Confidentiality.thy` | `THM-09` and `THM-10`: confidentiality end to end, and revocation is not a covert channel | 11 |
 | `Agentic_Refinement.thy` | `THM-11`: what an implementation must show, and what it gets in return | 0, but see below |
 
-`THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy).
+`THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy). The model that `THM-08` to `THM-10` use is in [`Agentic_Flow_System.thy`](../Agentic_Flow_System.thy), and [`Agentic_Flow_Bridge.thy`](../Agentic_Flow_Bridge.thy) proves that every run of the reference semantics is a run of it.
 
 ```mermaid
 flowchart BT
     P["THM-01 to THM-07<br/>(proved in Agentic_seL4)"]
     B["What a domain above L can change<br/>(2 sorry)"] --> D["THM-08"]
-    F["The model keeps I5<br/>(2 sorry)"] --> C
+    F["The flow model keeps I5<br/>(proved in Agentic_seL4)"] --> C
+    F --> S["Semantics follow the flow model<br/>(proved in Agentic_seL4)"]
+    S --> R
     D --> C["THM-09, THM-10"]
-    E["One lemma per request<br/>(9 sorry)"] --> C
+    E["One lemma per request<br/>(11 sorry)"] --> C
     P --> R["THM-11"]
     C --> R
-    I["C monitor refines both models<br/>(locale assumptions)"] -.-> R
+    I["C monitor refines the semantics<br/>(locale assumptions)"] -.-> R
 ```
 
-`Agentic_Refinement.thy` has no `sorry` because its missing part is not a lemma. There is no C monitor to reason about, so the refinement proof is a list of locale assumptions that a future C proof must discharge. `THM-11` stays `planned` until then.
+`Agentic_Refinement.thy` has no `sorry` because its missing part is not a lemma. No proof about the C code exists yet, so the refinement proof is a list of locale assumptions that a future C proof must discharge. `THM-11` stays `planned` until then.
 
 ## Filling in a blank
 
@@ -40,8 +41,6 @@ flowchart BT
 3. Run `make check-skeleton`, then `make progress`.
 4. When a file has no `sorry`, and neither does any file it imports, move it to `proofs/theories/`, add it to that `ROOT`, and mark its theorems `proved` with their provenance records.
 
-## Known gap
+## The condition on shared calls
 
-This needs a decision, not a proof.
-
-**The two models are not connected.** `THM-01` to `THM-07` are about `Agentic_Semantics`, which mirrors the reference model. `THM-08` to `THM-10` are about `Agentic_Flow_System`, which differs from it in how it wipes buffers and cleans up messages. [The specification](../../../docs/spec/proofs.md#where-the-models-differ) lists the differences. An implementation cannot meet both sets of assumptions in `Agentic_Refinement.thy` until they are settled.
+`THM-08` to `THM-10` assume `sole_caller`: no call in flight is backed by a capability that another domain holds as well. Without it confidentiality fails, because clean-up goes by badge. [The specification](../../../docs/spec/proofs.md#shared-call-capabilities) describes the leak and when the condition holds.

@@ -42,7 +42,8 @@ SESSION = "Agentic_seL4"
 BASELINE = "baseline"
 CHECK_STATEMENT = "check_statement"
 # A broken proof can loop, so give up on a session well before the build job does.
-SESSION_TIMEOUT_S = 240
+SESSION_TIMEOUT_S = 600
+_IMPORTS_RE = re.compile(r"\bimports\b(.*?)\bbegin\b", re.DOTALL)
 
 
 class PlantError(ValueError):
@@ -109,10 +110,45 @@ def theory_of(lemma: str, theories: Path) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
+def _theory_imports(theory: str, theories: Path) -> set[str]:
+    """Transitively imported project theories, including ``theory`` itself."""
+    seen: set[str] = set()
+    stack = [theory]
+    while stack:
+        name = stack.pop()
+        if name in seen:
+            continue
+        path = theories / f"{name}.thy"
+        if not path.exists():
+            continue
+        seen.add(name)
+        masked = mask_source(path.read_text(encoding="utf-8"))[0]
+        if match := _IMPORTS_RE.search(masked):
+            for imp in match.group(1).split():
+                stem = imp.rsplit(".", 1)[-1]
+                if stem not in seen and (theories / f"{stem}.thy").exists():
+                    stack.append(stem)
+    return seen
+
+
+def target_theory(kind: str, entry: dict, theories: Path) -> str | None:
+    """The single root theory needed to judge a planted error, if narrower than ROOT."""
+    checks_exists = (theories / f"{CHECK_THEORY}.thy").exists()
+    if kind == "theory":
+        if entry["caught_by"] == CHECK_STATEMENT:
+            return CHECK_THEORY if checks_exists else None
+        return theory_of(entry["caught_by"], theories)
+    if kind == "audit" and checks_exists:
+        edited = {Path(f).stem for f in edits_by_file(entry)}
+        if edited <= _theory_imports(CHECK_THEORY, theories):
+            return CHECK_THEORY
+    return None
+
+
 def prepare(directory: Path, data: dict, theories: Path = THEORIES) -> None:
     root = (theories / "ROOT").read_text(encoding="utf-8")
-    entries = [*data.get("theory", []), *data.get("audit", [])]
-    for entry in [None, *entries]:
+    entries = [("theory", e) for e in data.get("theory", [])] + [("audit", e) for e in data.get("audit", [])]
+    for kind, entry in [(None, None), *entries]:
         name = entry["id"] if entry else BASELINE
         target = directory / name
         target.mkdir(parents=True)
@@ -126,12 +162,12 @@ def prepare(directory: Path, data: dict, theories: Path = THEORIES) -> None:
         if (renamed, timed) != (1, 1):
             raise PlantError("proofs/theories/ROOT no longer has the expected session and timeout")
         # Theories after the one that must catch the error cannot change the result.
-        if entry and (last := theory_of(entry["caught_by"], theories)):
+        if entry and kind and (last := target_theory(kind, entry, theories)):
             text, trimmed = re.subn(r"(?<=\n  theories\n)(?:    \w+\n)+", f"    {last}\n", text)
             if trimmed != 1:
                 raise PlantError("proofs/theories/ROOT no longer has one list of theories")
         (target / "ROOT").write_text(text, encoding="utf-8")
-    names = [BASELINE, *(e["id"] for e in entries)]
+    names = [BASELINE, *(e["id"] for _, e in entries)]
     (directory / "ROOTS").write_text("\n".join(names) + "\n", encoding="utf-8")
 
 

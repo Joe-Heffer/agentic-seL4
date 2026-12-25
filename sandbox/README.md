@@ -81,6 +81,16 @@ m.call("agent", web, "secret")        # raises Denied
 
 Run the tests with `make test`, or on their own with `python3 -m unittest discover -s sandbox/model/tests`.
 
+[`leak_search.py`](model/leak_search.py) looks for leaks by comparing pairs of random runs that differ only in their secrets. The [specification](../docs/spec/proofs.md#searching-for-leaks) says what it covers. 20,000 pairs take about 10 seconds on four cores:
+
+```sh
+python3 sandbox/model/leak_search.py                                    # exit status 1 if there is a leak
+python3 sandbox/model/leak_search.py --shared-calls                     # include the states with a known leak
+python3 sandbox/model/leak_search.py --shared-calls --replay 1202       # show one pair of runs
+```
+
+Run it after a change to `monitor.py`, and before trying to prove a statement about confidentiality.
+
 The operation names in `agentic_model.OPERATIONS` must match the `AGENTIC_OP_*` values in `monitor.h` and the `[[operation]]` tables in `project/plan.toml`. `make test` checks all three.
 
 What the model leaves out is listed at the end of the specification.

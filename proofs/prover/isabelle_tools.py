@@ -19,6 +19,9 @@ import audit as proof_audit  # noqa: E402
 
 MAX_TOOL_SITES = 3
 _PLACEHOLDER_RE = re.compile(r"\b(sorry|oops)\b")
+_LEMMA_START_RE = re.compile(
+    r"^[ \t]*(?:lemma|theorem|corollary|proposition|schematic_goal)\b", re.MULTILINE
+)
 _SYMBOL_RE = re.compile(r"\\<\^?[A-Za-z][A-Za-z0-9_']*>|\r\n|.", re.DOTALL)
 _GOAL_HEADER_RE = re.compile(r"^goal(?: \(\d+ subgoals?\))?:\s*$", re.MULTILINE)
 _GOAL_ITEM_RE = re.compile(r"^ ?\d+\. ")
@@ -226,6 +229,15 @@ def find_placeholders(source: str) -> list[tuple[int, int, str]]:
     ]
 
 
+def proof_boundaries(source: str) -> list[int]:
+    """Symbol offsets where a previous proof ends (at ``oops`` or a new lemma).
+
+    A proof state from before one of these belongs to another lemma."""
+    masked = proof_audit.strip_isabelle_comments_and_strings(source)
+    lemmas = [char_to_symbol_offset(source, m.start()) for m in _LEMMA_START_RE.finditer(masked)]
+    return [offset for offset, _, token in find_placeholders(source) if token == "oops"] + lemmas
+
+
 def find_open_proofs(
     theory_name: str,
     source: str,
@@ -237,7 +249,7 @@ def find_open_proofs(
     """Find deduplicated open proof sites in ``theory_name`` where tools can run."""
     own = [m for m in messages if m.theory in (theory_name, None)]
     placeholders = find_placeholders(source)
-    abandoned = [offset for offset, _, token in placeholders if token == "oops"]
+    boundaries = proof_boundaries(source)
 
     proofs: list[OpenProof] = []
     for msg in own:
@@ -249,13 +261,13 @@ def find_open_proofs(
             else source.count("\n", 0, symbol_to_char_offset(source, msg.offset)) + 1
         )
         proofs.append(
-            open_proof_at(own, msg.offset, line, error_text=msg.text, boundaries=abandoned)
+            open_proof_at(own, msg.offset, line, error_text=msg.text, boundaries=boundaries)
         )
 
     if include_placeholders:
         for offset, index, _ in placeholders:
             line = source.count("\n", 0, index) + 1
-            proofs.append(open_proof_at(own, offset, line, boundaries=abandoned))
+            proofs.append(open_proof_at(own, offset, line, boundaries=boundaries))
 
     sites: dict[int, OpenProof] = {}
     for proof in sorted(proofs, key=lambda p: p.offset):

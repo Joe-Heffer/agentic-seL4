@@ -16,7 +16,6 @@ The proof would assume that each function in [`platform.h`](../../sandbox/monito
 ## Next steps
 
 1. Build AutoCorres from the pinned l4v sources in a container, and find out whether `core.c` parses. It avoids what the [C parser’s documentation](https://github.com/seL4/l4v/tree/master/tools/c-parser#supported-c-subset) rules out, but that has not been tried.
-2. Decide how the [two abstract models](../theories/skeleton/README.md#known-gap) fit together. Until then, no implementation can meet both.
-3. Prove the operations, starting with `taint`.
+2. Prove the operations, starting with `taint`.
 
 Work is tracked in issue #30.
