@@ -41,7 +41,7 @@ The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) has the pla
 
 These need Python 3.11 or later and nothing else: no Docker, Isabelle or seL4 sources. See [docs/project/README.md](docs/project/README.md) for how objectives, criteria, metrics and the report fit together.
 
-Optional [pre-commit](https://pre-commit.com) hooks run quick file checks, ShellCheck, actionlint and markdownlint on staged files. Set them up with `pip install pre-commit && pre-commit install`.
+Optional [pre-commit](https://pre-commit.com) hooks run quick file checks, ShellCheck, actionlint and markdownlint on staged files. Set them up with `scripts/setup-env.sh`, which Claude Code cloud sessions and the devcontainer run automatically.
 
 ## seL4 tutorials
 
@@ -81,7 +81,7 @@ Other targets:
 | `sel4/tutorials-manifest.xml` | Pinned `repo` manifest for the tutorial sources |
 | `scripts/sel4.sh` | Fetch, generate, build, simulate and check |
 | `scripts/check_run.py` | Boots a built tutorial and decides pass or fail (stricter than upstream’s `check`) |
-| `.pre-commit-config.yaml` | Optional Git pre-commit hooks |
+| `.pre-commit-config.yaml` | Git pre-commit hooks, installed by `scripts/setup-env.sh` |
 | `scripts/test.sh` | Fast checks of the scripts, reference model, scenarios and progress report |
 | `scripts/progress.py` | Validates the register and writes the progress report |
 | `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |

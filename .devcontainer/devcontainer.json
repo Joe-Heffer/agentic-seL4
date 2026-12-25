@@ -6,5 +6,5 @@
     "SEL4_NATIVE": "1"
   },
   "remoteUser": "root",
-  "postCreateCommand": "scripts/sel4.sh fetch"
+  "postCreateCommand": "scripts/setup-env.sh && scripts/sel4.sh fetch"
 }

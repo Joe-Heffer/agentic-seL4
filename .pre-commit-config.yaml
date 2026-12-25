@@ -1,5 +1,5 @@
 # Quick local checks on staged files. `make test` and CI remain the full suite.
-# Set up once with: pip install pre-commit && pre-commit install
+# Set up once with: scripts/setup-env.sh
 # Keep the actionlint and markdownlint-cli2 versions in step with
 # .github/workflows/lint.yml.
 repos:
