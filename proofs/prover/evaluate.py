@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .failure_taxonomy import FAILURE_CATEGORIES
 from .isabelle_backend import IsabelleBackend, MockIsabelleBackend
-from .llm_backend import LLMBackend, LLMResponse, ScriptedLLMBackend
+from .llm_backend import BudgetExhausted, LLMBackend, LLMResponse, OpenAICompatibleBackend, ScriptedLLMBackend
 from .orchestrator import (
     AgentLog,
     Budget,
@@ -313,6 +313,7 @@ def run_ablation_suite(
         else RunStore(":memory:")
     )
     experiments: list[dict] = []
+    stopped: str | None = None
     # Unique per invocation, so a rerun into the same directory adds to the
     # run store and does not overwrite or mix with the earlier attempts.
     invocation = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(3)}"
@@ -333,13 +334,20 @@ def run_ablation_suite(
             )
             results = []
             for ob in obligations:
-                results.append(orch.prove(run_id, ob))
+                try:
+                    results.append(orch.prove(run_id, ob))
+                except BudgetExhausted as exc:
+                    stopped = f"{cfg.name}/{ob.id}: {exc}"
+                    break
                 done += 1
                 if log is not None:
                     log.emit("progress", done=done, total=total)
-            experiments.append(summarize_experiment(cfg, results))
+            if results:
+                experiments.append(summarize_experiment(cfg, results))
             if output_dir is not None:
                 store.export_attempts_jsonl(run_id, output_dir / f"{cfg.name}.attempts.jsonl")
+            if stopped is not None:
+                break
     finally:
         store.close()
 
@@ -348,8 +356,15 @@ def run_ablation_suite(
         "suite_path": str(suite_path),
         "date": date.today().isoformat(),
         "git_sha": _git_sha(),
+        "obligations_finished": done,
+        "obligations_planned": total,
+        "stopped": stopped,
         "experiments": experiments,
     }
+    if isinstance(llm_backend, OpenAICompatibleBackend):
+        summary["llm"] = llm_backend.describe()
+        # Includes calls for an obligation that the limit cut short.
+        summary["run_cost_usd"] = round(llm_backend.spent_usd, 6)
     if output_dir is not None:
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / "summary.json").write_text(
@@ -366,6 +381,20 @@ def format_markdown_report(summary: dict) -> str:
         "",
         f"Date: {summary.get('date', 'unknown')} | Commit: `{summary.get('git_sha', 'unknown')}`",
         "",
+        *(
+            [f"Model: `{summary['llm']['model']}` | Run cost: ${summary['run_cost_usd']:.4f}", ""]
+            if "llm" in summary
+            else []
+        ),
+        *(
+            [
+                f"**Stopped early** after {summary['obligations_finished']} of "
+                f"{summary['obligations_planned']} obligations: {summary['stopped']}",
+                "",
+            ]
+            if summary.get("stopped")
+            else []
+        ),
         "| Experiment | Solved | Solve rate | pass@1 | pass@4 | Cost (USD) | Cost/proof | Diversity | Sketch valid | Wall (s) |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]

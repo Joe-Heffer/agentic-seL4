@@ -115,14 +115,25 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
-        llm = OpenAICompatibleBackend(
-            model=args.llm_model,
-            base_url=args.llm_base_url,
-            api_key_env=args.llm_api_key_env or None,
-            input_cost_per_1m=args.llm_input_cost,
-            output_cost_per_1m=args.llm_output_cost,
-            timeout_s=args.llm_timeout,
-        )
+        try:
+            extra_body = json.loads(args.llm_extra_body)
+            if not isinstance(extra_body, dict):
+                raise ValueError("--llm-extra-body must be a JSON object")
+            llm = OpenAICompatibleBackend(
+                model=args.llm_model,
+                base_url=args.llm_base_url,
+                api_key_env=args.llm_api_key_env or None,
+                input_cost_per_1m=args.llm_input_cost,
+                output_cost_per_1m=args.llm_output_cost,
+                timeout_s=args.llm_timeout,
+                max_tokens=args.llm_max_tokens,
+                send_sampling=not args.llm_no_sampling,
+                extra_body=extra_body,
+                max_cost_usd=args.max_run_cost,
+            )
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
 
     configs = [
         replace(
@@ -415,6 +426,10 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--llm-input-cost", type=float, default=0.0, help="input token cost per 1M tokens (USD)")
     p_eval.add_argument("--llm-output-cost", type=float, default=0.0, help="output token cost per 1M tokens (USD)")
     p_eval.add_argument("--llm-timeout", type=float, default=120.0, help="HTTP timeout per LLM request in seconds")
+    p_eval.add_argument("--llm-max-tokens", type=_positive(int), default=None, help="most tokens a reply may use, reasoning included")
+    p_eval.add_argument("--llm-no-sampling", action="store_true", help="leave temperature and seed out of requests, for models that reject them")
+    p_eval.add_argument("--llm-extra-body", default="{}", help="JSON object merged into each request, such as provider routing")
+    p_eval.add_argument("--max-run-cost", type=_positive(float), default=None, help="stop the run before it can spend more than this (USD); needs both prices and --llm-max-tokens")
     p_eval.add_argument("--tool-timeout", type=_positive(int), default=10, help="time limit for each Nitpick or Sledgehammer call in seconds (default: 10)")
     p_eval.add_argument("--no-nitpick", action="store_true", help="disable automatic Nitpick checks on Sketcher claims")
     p_eval.add_argument("--no-sledgehammer", action="store_true", help="disable automatic Sledgehammer hints on unclosed subgoals")

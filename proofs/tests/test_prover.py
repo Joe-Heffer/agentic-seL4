@@ -37,6 +37,7 @@ from prover import (  # noqa: E402
     PremiseIndex,
     RunStore,
     ScriptedLLMBackend,
+    assemble_theory,
     classify_failure,
     default_ablation_configs,
     format_markdown_report,
@@ -52,6 +53,7 @@ from prover.isabelle_tools import (  # noqa: E402
     char_to_symbol_offset,
     find_open_proofs,
 )
+from prover.llm_backend import BudgetExhausted, LLMCallError  # noqa: E402
 from prover.orchestrator import AttemptRecord  # noqa: E402
 
 
@@ -588,6 +590,162 @@ class LiveCLITests(unittest.TestCase):
                 rc2 = cli.main(["eval", "--suite", str(suite), "--isabelle-port", "9999"])
             self.assertEqual(rc2, 1)
             self.assertIn("--llm-model", err2.getvalue())
+
+
+class LiveModelClientTests(unittest.TestCase):
+    """The client's handling of replies, failures and the run's spending limit."""
+
+    def _serve(self, replies: list[tuple[int, dict]]):
+        """Answer each request with the next reply, repeating the last one."""
+        seen: list[dict] = []
+        lock = threading.Lock()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                with lock:
+                    status, reply = replies[min(len(seen), len(replies) - 1)]
+                    seen.append(payload)
+                body = json.dumps(reply).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        return f"http://127.0.0.1:{httpd.server_address[1]}/v1", seen
+
+    @staticmethod
+    def _reply(text: str | None = "by simp", finish: str = "stop", **usage) -> dict:
+        return {
+            "model": "m",
+            "choices": [{"message": {"content": text}, "finish_reason": finish}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 1000, **usage},
+        }
+
+    def _backend(self, url: str, **kwargs) -> OpenAICompatibleBackend:
+        settings = {"input_cost_per_1m": 4.0, "output_cost_per_1m": 20.0, "max_tokens": 1000}
+        return OpenAICompatibleBackend(
+            model="m", base_url=url, api_key_env=None, **{**settings, **kwargs}
+        )
+
+    @staticmethod
+    def _ask(backend: OpenAICompatibleBackend):
+        return backend.generate(role="worker", strategy="s", prompt="p", temperature=0.3, seed=1)
+
+    def test_sampling_parameters_can_be_left_out(self):
+        url, seen = self._serve([(200, self._reply())])
+        self._ask(self._backend(url))
+        self._ask(self._backend(url, send_sampling=False, extra_body={"provider": {"order": ["x"]}}))
+        self.assertEqual((seen[0]["temperature"], seen[0]["seed"]), (0.3, 1))
+        self.assertNotIn("temperature", seen[1])
+        self.assertNotIn("seed", seen[1])
+        self.assertEqual(seen[1]["provider"], {"order": ["x"]})
+        self.assertEqual(seen[1]["max_tokens"], 1000)
+
+    def test_markdown_fences_are_removed(self):
+        url, _ = self._serve([(200, self._reply("Here it is:\n```isabelle\nby simp\n```\nDone."))])
+        self.assertEqual(self._ask(self._backend(url)).text, "by simp")
+
+    def test_the_cost_charged_by_the_provider_is_used_when_higher(self):
+        url, _ = self._serve([(200, self._reply()), (200, self._reply(cost=0.5))])
+        backend = self._backend(url)
+        self.assertAlmostEqual(self._ask(backend).cost_usd, 0.0204)
+        self.assertAlmostEqual(self._ask(backend).cost_usd, 0.5)
+        self.assertAlmostEqual(backend.spent_usd, 0.5204)
+
+    def test_empty_and_truncated_replies_are_failures_that_still_cost(self):
+        url, _ = self._serve([(200, self._reply(None)), (200, self._reply("by (si", "length"))])
+        backend = self._backend(url)
+        for _ in range(2):
+            with self.assertRaises(LLMCallError) as caught:
+                self._ask(backend)
+            self.assertAlmostEqual(caught.exception.response.cost_usd, 0.0204)
+        self.assertAlmostEqual(backend.spent_usd, 0.0408)
+
+    def test_busy_provider_is_retried_and_a_rejected_request_ends_the_run(self):
+        url, seen = self._serve([(429, {}), (200, self._reply()), (401, {})])
+        backend = self._backend(url)
+        with mock.patch("prover.llm_backend.time.sleep"):
+            self.assertEqual(self._ask(backend).text, "by simp")
+            self.assertEqual(len(seen), 2)
+            with self.assertRaises(RuntimeError) as caught:
+                self._ask(backend)
+        self.assertNotIsInstance(caught.exception, LLMCallError)
+
+    def test_a_call_that_may_have_been_billed_is_charged_in_full(self):
+        backend = self._backend("http://127.0.0.1:9/v1")
+        with self.assertRaises(LLMCallError):
+            self._ask(backend)
+        self.assertGreater(backend.spent_usd, 0.02)
+
+    def test_parallel_calls_cannot_pass_the_spending_limit(self):
+        url, seen = self._serve([(200, self._reply())])
+        backend = self._backend(url, max_cost_usd=0.07)
+        stopped = []
+
+        def call() -> None:
+            try:
+                self._ask(backend)
+            except BudgetExhausted:
+                stopped.append(1)
+
+        threads = [threading.Thread(target=call) for _ in range(12)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10)
+        self.assertGreaterEqual(len(seen), 1)
+        self.assertEqual(len(seen) + len(stopped), 12)
+        self.assertLessEqual(backend.spent_usd, 0.07)
+
+    def test_a_spending_limit_needs_prices_and_max_tokens(self):
+        for missing in ({"input_cost_per_1m": 0.0}, {"output_cost_per_1m": 0.0}, {"max_tokens": None}):
+            with self.assertRaises(ValueError):
+                self._backend("http://unused", max_cost_usd=1.0, **missing)
+
+    def test_the_limit_stops_a_suite_and_keeps_its_results(self):
+        url, _ = self._serve([(200, self._reply())])
+        backend = self._backend(url, max_cost_usd=0.07)
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = run_ablation_suite(
+                suite_path=ROOT / "benchmarks" / "proving" / "dev_suite.toml", configs=default_ablation_configs(),
+                isabelle=MockIsabelleBackend(), llm=backend, output_dir=Path(tmp),
+            )
+            saved = json.loads((Path(tmp) / "summary.json").read_text(encoding="utf-8"))
+            trace = (Path(tmp) / "single_no_rag.attempts.jsonl").read_text(encoding="utf-8")
+        self.assertIn("spending limit", saved["stopped"])
+        self.assertLess(saved["obligations_finished"], saved["obligations_planned"])
+        self.assertGreater(saved["obligations_finished"], 0)
+        self.assertLessEqual(saved["run_cost_usd"], 0.07)
+        self.assertEqual(saved["llm"]["model"], "m")
+        self.assertEqual(json.loads(trace.splitlines()[0])["proof_text"], "by simp")
+        self.assertIn("Stopped early", format_markdown_report(summary))
+
+    def test_a_failed_call_is_a_failed_attempt(self):
+        url, _ = self._serve([(200, self._reply(None))])
+        isabelle = MockIsabelleBackend()
+        orch = Orchestrator(
+            isabelle=isabelle, llm=self._backend(url), config=default_ablation_configs()[0],
+        )
+        res = orch.prove("r", Obligation(id="X-1", name="x", theory="T", statement='lemma x: "True"'))
+        self.assertEqual(res.status, "needs_human")
+        self.assertIn("no complete reply", res.attempts[0].errors[0])
+        self.assertAlmostEqual(res.total_cost_usd, 0.0204)
+        self.assertEqual(isabelle.calls, 0)
+
+    def test_an_attempt_imports_the_theory_of_its_obligation(self):
+        ob = Obligation(id="DEV-01", name="x", theory="Agentic_Model", statement='lemma x: "True"')
+        source = assemble_theory(ob, "by simp")
+        self.assertIn("theory Attempt_DEV_01\n  imports Agentic_seL4.Agentic_Model\nbegin", source)
 
 
 class FeedbackLoopBackendTests(unittest.TestCase):
