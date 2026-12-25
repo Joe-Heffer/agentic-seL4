@@ -32,6 +32,7 @@ from .orchestrator import (
     OrchestratorConfig,
     RunStore,
     assemble_theory,
+    format_retry_diagnostics,
     tactic_fingerprint,
     write_provenance,
 )
@@ -68,6 +69,7 @@ __all__ = [
     "classify_failure",
     "default_ablation_configs",
     "format_markdown_report",
+    "format_retry_diagnostics",
     "load_suite",
     "pass_at_k",
     "run_ablation_suite",

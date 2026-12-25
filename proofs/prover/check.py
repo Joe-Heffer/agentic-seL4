@@ -15,14 +15,18 @@ from pathlib import Path
 
 from .isabelle_backend import CheckResult, IsabelleBackend
 from .isabelle_tools import (
+    MAX_TOOL_SITES,
     IsabelleMessage,
     OpenProof,
     ToolFindings,
     char_to_symbol_offset,
     extract_goals,
+    find_placeholders,
     insert_tools,
     open_proof_at,
+    suggestion_uses_unproved,
     tool_findings,
+    unproved_lemmas,
 )
 from .orchestrator import _audit_theory_source
 
@@ -34,7 +38,6 @@ import audit as proof_audit  # noqa: E402
 THEORIES_DIR = ROOT / "proofs" / "theories"
 PROJECT_SESSION = "Agentic_seL4"
 SNIPPET_THEORY = "Snippet"
-MAX_TOOL_SITES = 3
 
 EXIT_CODES = {
     "ok": 0,
@@ -48,7 +51,6 @@ EXIT_CODES = {
 _HEADER_RE = re.compile(r"\btheory\s+(\"[^\"\n]+\"|[A-Za-z][\w']*)(?=\s)")
 _IMPORTS_RE = re.compile(r"\bimports\b(.*?)\b(?:keywords|abbrevs|begin)\b", re.DOTALL)
 _IMPORT_NAME_RE = re.compile(r"\"([^\"\n]+)\"|([A-Za-z][\w'.]*)")
-_PLACEHOLDER_RE = re.compile(r"\b(sorry|oops)\b")
 
 
 class SnippetError(ValueError):
@@ -189,11 +191,7 @@ def _failures(
 ) -> tuple[list[ReportedError], list[OpenProof]]:
     """Attach the remaining goals to each error, and find where the tools can run."""
     own = [m for m in messages if m.theory in (snippet.theory, None)]
-    masked = _masked(snippet.source)
-    placeholders = [
-        (char_to_symbol_offset(snippet.source, m.start()), m.start(), m.group(1))
-        for m in _PLACEHOLDER_RE.finditer(masked)
-    ]
+    placeholders = find_placeholders(snippet.source)
     abandoned = [offset for offset, _, token in placeholders if token == "oops"]
     end_offset = char_to_symbol_offset(snippet.source, len(snippet.source))
     end_line = _line_at(snippet.source, len(snippet.source.rstrip()))
@@ -230,33 +228,11 @@ def _failures(
 
 
 def _unproved_lemmas(snippet: Snippet, errors: list[ReportedError]) -> set[str]:
-    """Names of lemmas with an error in their statement or proof.
-
-    Isabelle records a lemma before its proof is checked, so Sledgehammer can use one
-    whose proof fails.
-    """
-    source = _code_with_strings(snippet.source)
-    begin = re.search(r"\bbegin\b", _masked(source))
-    if begin:  # a fragment's first lemma is on the same line as its added header
-        source = re.sub(r"[^\n]", " ", source[: begin.end()]) + source[begin.end():]
-    masked = _masked(source)
-    starts = [
-        (_line_at(masked, m.start()), m.start())
-        for m in proof_audit._TOP_LEVEL_CMD_RE.finditer(masked)
-    ]
-    unproved = set()
-    for m in proof_audit._THEOREM_DECL_RE.finditer(source):
-        first = _line_at(masked, m.start())
-        last = next((line for line, pos in starts if pos > m.start()), sys.maxsize)
-        # An error at the next command counts only if it says that this proof is open.
-        if any(
-            first <= e.line < max(last, first + 1)
-            or (e.line == last and e.message.startswith("Bad context for command"))
-            for e in errors
-            if e.theory is None and e.line is not None
-        ):
-            unproved.add(m.group(1) or m.group(2))
-    return unproved
+    """Names of lemmas with an error in their statement or proof."""
+    return unproved_lemmas(
+        snippet.source,
+        ((e.line, e.message) for e in errors if e.theory is None),
+    )
 
 
 def _run_tools(
@@ -349,7 +325,7 @@ def check_proof(
 
     unproved = _unproved_lemmas(snippet, report.errors)
     for line, suggestion in found.suggestions:
-        used = sorted(unproved & set(re.findall(r"[A-Za-z][\w']*", suggestion)))
+        used = suggestion_uses_unproved(suggestion, unproved)
         if used:
             note = f"suggestions that use the unproved lemma {', '.join(used)} were left out"
             if note not in report.notes:

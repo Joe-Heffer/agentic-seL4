@@ -241,6 +241,15 @@ AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** 
 * Evaluation on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs (**AI2**) must document checks for training-data contamination.
 * Human effort (**AI3**), rejection/misleading-attempt rate (**AI4**) and compute cost (**AI6**) are recorded as manual `[[measurement]]` entries so AI speed-ups are backed by evidence rather than anecdote.
 
+### Feedback loops
+
+`IsabelleServerBackend` enables `show_states=true` by default and reuses the shared helpers in `isabelle_tools.py` to run an optional second pass in the same Isabelle session (under a `_tools/` subdirectory, after purging the first pass). `MockIsabelleBackend` mirrors this two-pass behaviour offline.
+
+* **Sketcher Nitpick guard:** `Orchestrator` passes `run_nitpick=True` for Sketcher attempts when `use_nitpick` is enabled. Because an interactive Isabelle server accepts `sorry` with `ok=true`, open `sorry` sites are still checked by Nitpick; a confirmed counterexample rejects the sketch and marks the attempt failed.
+* **Worker Sledgehammer hints:** `Orchestrator` passes `run_sledgehammer=True` for worker attempts when `use_sledgehammer` is enabled. Suggestions that reference an unproved lemma in the same snippet are filtered out before merging.
+* **Bounded graceful fallback:** tool calls run on at most `max_tool_sites` open proofs (default 3) with a per-tool timeout (`tool_timeout_s`, default 10 s). If the second pass times out or drops the connection, the backend cancels the task, stops the session, and preserves the first pass’s errors and subgoals.
+* **Structured retry prompts:** failed attempts record their `subgoals` and `sledgehammer_hints` in `AttemptRecord`, the SQLite `RunStore` (migrating older `attempts` tables in place), JSONL exports, and `needs_human` escalation payloads. When `use_feedback` is enabled, subsequent worker waves receive deterministic formatted diagnostics covering failure category, proof snippet, errors, remaining subgoals, Nitpick counterexamples, and Sledgehammer hints.
+
 ### Monitoring prover runs
 
 An `eval` run reports to the [agent log](../../agentlog/README.md) as it works: the start and end of each attempt, obligations completed, and obligations left for a human. A run that crashes, hangs or is killed can therefore be seen from outside. The log is for watching runs. The SQLite run store and `summary.json` remain the evidence for metrics.

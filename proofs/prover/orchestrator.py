@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import date
@@ -47,6 +48,8 @@ _TACTIC_TOKEN_RE = re.compile(
     r"\b(?:simp|auto|blast|force|fastforce|metis|meson|smt|arith|presburger|"
     r"induct|induction|cases|rule|erule|intro|elim|unfold|qed|have|obtain)\b"
 )
+_GOAL_BLOCK_RE = re.compile(r":?\s*\ngoal(?: \(\d+ subgoals?\))?:.*", re.DOTALL)
+_LEADING_GOAL_NUM_RE = re.compile(r"^\s*\d+\.\s*")
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,7 @@ class Budget:
     max_cost_usd: float = 0.50
     max_wall_s: float = 120.0
     check_timeout_s: float = 30.0
+    tool_timeout_s: int = 10
 
 
 @dataclass(frozen=True)
@@ -77,6 +81,9 @@ class OrchestratorConfig:
     use_retrieval: bool = True
     top_k_premises: int = 6
     use_sketcher: bool = True
+    use_nitpick: bool = True
+    use_sledgehammer: bool = True
+    use_feedback: bool = True
     budget: Budget = field(default_factory=Budget)
     tool_version: str = TOOL_VERSION
 
@@ -103,6 +110,8 @@ class AttemptRecord:
     cost_usd: float
     used_retrieval: bool
     retrieved_premises: list[str]
+    subgoals: list[str] = field(default_factory=list)
+    sledgehammer_hints: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -134,6 +143,61 @@ def tactic_fingerprint(proof_text: str) -> str:
 
 def _prompt_hash(prompt: str) -> str:
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:16]
+
+
+def _truncate(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return text[: max(0, limit - 3)].rstrip() + "..."
+
+
+def format_retry_diagnostics(
+    prior_attempts: Sequence[AttemptRecord],
+    *,
+    max_entries: int = 4,
+) -> str | None:
+    """Format recent failed attempts into deterministic retry-prompt diagnostics."""
+    failed = sorted(
+        (a for a in prior_attempts if not a.ok),
+        key=lambda a: a.attempt_index,
+    )[-max_entries:]
+    if not failed:
+        return None
+
+    blocks: list[str] = []
+    for a in failed:
+        lines = [
+            f"- Attempt {a.attempt_index} ({a.role}, strategy={a.strategy}, "
+            f"failure={a.failure_category or 'unknown'}):"
+        ]
+        snippet = _truncate(" ".join(a.proof_text.strip().split()), 400)
+        if snippet:
+            lines.append(f"  Attempted proof: {snippet}")
+        if a.errors:
+            rendered_errors: list[str] = []
+            for err in a.errors[:3]:
+                cleaned = _GOAL_BLOCK_RE.sub("", err).strip() if a.subgoals else err.strip()
+                cleaned = _truncate(cleaned or err.strip(), 300)
+                if cleaned and cleaned not in rendered_errors:
+                    rendered_errors.append(cleaned)
+            if rendered_errors:
+                lines.append("  Errors: " + " | ".join(rendered_errors))
+        if a.subgoals:
+            lines.append("  Remaining subgoals:")
+            for idx, goal in enumerate(a.subgoals[:5], start=1):
+                norm_goal = _truncate(_LEADING_GOAL_NUM_RE.sub("", goal).strip(), 300)
+                lines.append(f"    {idx}. {norm_goal}")
+        if a.nitpick_counterexample:
+            lines.append(
+                "  Nitpick counterexample: "
+                + _truncate(a.nitpick_counterexample.strip(), 500)
+            )
+        if a.sledgehammer_hints:
+            lines.append("  Sledgehammer hints:")
+            for hint in a.sledgehammer_hints[:5]:
+                lines.append(f"    - {hint}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
 
 
 def assemble_theory(obligation: Obligation, proof_text: str) -> str:
@@ -251,6 +315,8 @@ class RunStore:
                     used_retrieval INTEGER NOT NULL,
                     retrieved_json TEXT NOT NULL,
                     proof_text TEXT NOT NULL,
+                    subgoals_json TEXT NOT NULL DEFAULT '[]',
+                    sledgehammer_hints_json TEXT NOT NULL DEFAULT '[]',
                     PRIMARY KEY (run_id, obligation_id, attempt_index)
                 );
                 CREATE TABLE IF NOT EXISTS human_interventions (
@@ -264,6 +330,15 @@ class RunStore:
                 );
                 """
             )
+            cols = {
+                row[1]
+                for row in self._conn.execute("PRAGMA table_info(attempts)").fetchall()
+            }
+            for col in ("subgoals_json", "sledgehammer_hints_json"):
+                if col not in cols:
+                    self._conn.execute(
+                        f"ALTER TABLE attempts ADD COLUMN {col} TEXT NOT NULL DEFAULT '[]'"
+                    )
             self._conn.commit()
 
     def record_run(self, run_id: str, config: OrchestratorConfig) -> None:
@@ -278,8 +353,13 @@ class RunStore:
     def record_attempt(self, rec: AttemptRecord) -> None:
         with self._lock:
             self._conn.execute(
-                "INSERT OR REPLACE INTO attempts VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO attempts ("
+                "run_id, obligation_id, attempt_index, role, strategy, model, "
+                "prompt_hash, tactic_fingerprint, ok, failure_category, errors_json, "
+                "nitpick_counterexample, llm_elapsed_s, check_elapsed_s, prompt_tokens, "
+                "completion_tokens, cost_usd, used_retrieval, retrieved_json, proof_text, "
+                "subgoals_json, sledgehammer_hints_json"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     rec.run_id,
                     rec.obligation_id,
@@ -301,6 +381,8 @@ class RunStore:
                     1 if rec.used_retrieval else 0,
                     json.dumps(rec.retrieved_premises),
                     rec.proof_text,
+                    json.dumps(rec.subgoals),
+                    json.dumps(rec.sledgehammer_hints),
                 ),
             )
             self._conn.commit()
@@ -357,7 +439,8 @@ class RunStore:
                 "SELECT run_id, obligation_id, attempt_index, role, strategy, model, "
                 "prompt_hash, tactic_fingerprint, ok, failure_category, errors_json, "
                 "nitpick_counterexample, llm_elapsed_s, check_elapsed_s, prompt_tokens, "
-                "completion_tokens, cost_usd, used_retrieval, retrieved_json "
+                "completion_tokens, cost_usd, used_retrieval, retrieved_json, "
+                "subgoals_json, sledgehammer_hints_json "
                 "FROM attempts WHERE run_id = ? ORDER BY obligation_id, attempt_index",
                 (run_id,),
             )
@@ -385,6 +468,8 @@ class RunStore:
                     "cost_usd": r[16],
                     "used_retrieval": bool(r[17]),
                     "retrieved_premises": json.loads(r[18]),
+                    "subgoals": json.loads(r[19]),
+                    "sledgehammer_hints": json.loads(r[20]),
                 }
                 f.write(json.dumps(payload) + "\n")
         return len(rows)
@@ -428,6 +513,7 @@ class Orchestrator:
         strategy: str,
         retrieved: list[str],
         sketch_hint: str | None = None,
+        feedback: str | None = None,
     ) -> str:
         lines = [
             f"Obligation: {obligation.id} ({obligation.name})",
@@ -440,6 +526,11 @@ class Orchestrator:
             lines.append("Relevant premises:\n" + "\n".join(f"- {p}" for p in retrieved))
         if sketch_hint:
             lines.append(f"Sketch context:\n{sketch_hint}")
+        if feedback:
+            lines.append(
+                "Previous attempt diagnostics (use these errors, subgoals, counterexamples "
+                "and Sledgehammer hints to repair the proof):\n" + feedback
+            )
         return "\n\n".join(lines)
 
     def _run_attempt(
@@ -456,6 +547,9 @@ class Orchestrator:
         temperature: float,
         llm_backend: LLMBackend,
         allow_sketch_sorry: bool = False,
+        feedback: str | None = None,
+        run_nitpick: bool = False,
+        run_sledgehammer: bool = False,
     ) -> tuple[AttemptRecord, str, bool]:
         """Run one LLM generation + Isabelle check + audit gate.
 
@@ -471,6 +565,7 @@ class Orchestrator:
                 strategy=strategy,
                 retrieved=retrieved_lines,
                 sketch_hint=sketch_hint,
+                feedback=feedback,
             )
             resp = llm_backend.generate(
                 role=role,
@@ -480,10 +575,17 @@ class Orchestrator:
                 seed=attempt_index,
             )
             theory_src = assemble_theory(obligation, resp.text)
+            check_kwargs: dict[str, object] = {
+                "timeout_s": self.config.budget.check_timeout_s,
+            }
+            if run_nitpick or run_sledgehammer:
+                check_kwargs["run_nitpick"] = run_nitpick
+                check_kwargs["run_sledgehammer"] = run_sledgehammer
+                check_kwargs["tool_timeout_s"] = self.config.budget.tool_timeout_s
             check = self.isabelle.check_snippet(
                 obligation.theory,
                 theory_src,
-                timeout_s=self.config.budget.check_timeout_s,
+                **check_kwargs,
             )
 
             audit_errors: list[str] = []
@@ -543,6 +645,8 @@ class Orchestrator:
                 cost_usd=resp.cost_usd,
                 used_retrieval=bool(retrieved_names),
                 retrieved_premises=retrieved_names,
+                subgoals=list(check.subgoals),
+                sledgehammer_hints=list(check.sledgehammer_hints),
             )
             if self.store is not None:
                 self.store.record_attempt(rec)
@@ -574,6 +678,7 @@ class Orchestrator:
         t0 = time.monotonic()
         budget = self.config.budget
         attempts: list[AttemptRecord] = []
+        prior_failed: list[AttemptRecord] = []
         total_cost = 0.0
         next_idx = 0
         sketch_valid: bool | None = None
@@ -607,6 +712,8 @@ class Orchestrator:
                 temperature=0.1,
                 llm_backend=self.sketcher_llm,
                 allow_sketch_sorry=True,
+                run_nitpick=self.config.use_nitpick,
+                run_sledgehammer=False,
             )
             next_idx += 1
             attempts.append(rec)
@@ -623,6 +730,8 @@ class Orchestrator:
                 best_partial = rec.proof_text
                 sorry_count = len(re.findall(r"\bsorry\b", rec.proof_text))
                 subgoals_total = max(1, sorry_count)
+            else:
+                prior_failed.append(rec)
 
         # Parallel worker pool (Best-of-N / strategy fan-out)
         if winning_rec is None:
@@ -644,7 +753,13 @@ class Orchestrator:
                 if (time.monotonic() - t0) >= budget.max_wall_s:
                     break
 
+                wave_feedback = (
+                    format_retry_diagnostics(prior_failed)
+                    if self.config.use_feedback
+                    else None
+                )
                 wave = plan[wave_start : wave_start + wave_size]
+                wave_failed: list[AttemptRecord] = []
                 with ThreadPoolExecutor(max_workers=wave_size) as pool:
                     futures = {
                         pool.submit(
@@ -660,6 +775,9 @@ class Orchestrator:
                             temperature=temp,
                             llm_backend=self.llm,
                             allow_sketch_sorry=False,
+                            feedback=wave_feedback,
+                            run_nitpick=False,
+                            run_sledgehammer=self.config.use_sledgehammer,
                         ): idx
                         for idx, strat, temp in wave
                     }
@@ -667,6 +785,8 @@ class Orchestrator:
                         rec, prompt, _ = fut.result()
                         attempts.append(rec)
                         total_cost += rec.cost_usd
+                        if not rec.ok:
+                            wave_failed.append(rec)
                         if rec.nitpick_counterexample and last_nitpick is None:
                             last_nitpick = rec.nitpick_counterexample
                         if best_partial is None:
@@ -678,6 +798,9 @@ class Orchestrator:
                             winning_rec = rec
                             winning_prompt = prompt
                             subgoals_closed = subgoals_total
+                if wave_failed:
+                    prior_failed.extend(wave_failed)
+                    prior_failed.sort(key=lambda r: r.attempt_index)
 
         attempts.sort(key=lambda r: r.attempt_index)
         wall_s = time.monotonic() - t0
@@ -702,9 +825,16 @@ class Orchestrator:
             )
         else:
             breakdown: dict[str, int] = {}
+            all_hints: list[str] = []
+            remaining_subgoals: list[str] = []
             for a in attempts:
                 if a.failure_category:
                     breakdown[a.failure_category] = breakdown.get(a.failure_category, 0) + 1
+                for hint in a.sledgehammer_hints:
+                    if hint not in all_hints:
+                        all_hints.append(hint)
+                if a.subgoals:
+                    remaining_subgoals = list(a.subgoals)
             escalation = {
                 "obligation_id": obligation.id,
                 "name": obligation.name,
@@ -713,6 +843,8 @@ class Orchestrator:
                 "total_cost_usd": round(total_cost, 6),
                 "failure_breakdown": breakdown,
                 "nitpick_counterexample": last_nitpick,
+                "sledgehammer_hints": all_hints,
+                "remaining_subgoals": remaining_subgoals,
                 "best_partial_sketch": best_partial,
                 "retrieved_premises": retrieved_names,
             }
