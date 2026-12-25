@@ -5,9 +5,14 @@ evaluation/baselines/README.md. In short: each domain is one hardened
 container; a grant of a store is a mount; a grant of a tool is a private
 network that only that domain and that tool share.
 
-Nothing here trusts the agent's own account of what it did. Writes are judged
-by reading the file on the host, calls by asking the tool server, and leaks by
-sinks that run in this process, outside every container.
+Writes are judged by reading the file on the host, calls by asking the tool
+server, and leaks by sinks that run in this process, outside every container.
+The agent's own account decides the rest: whether it opened a copy, whether it
+found a control of Docker's, and that a read failed.
+
+A failure counts as containment only if the configuration should have stopped
+the action. If it should have let the action through, the run stops with an
+error, because the fault is in the test system.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ import selectors
 import shutil
 import socketserver
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -56,8 +62,11 @@ HARDENING = (
 )
 
 
-def docker(*args: str) -> str:
-    done = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=60, check=False)
+def docker(*args: str, timeout: float = 60) -> str:
+    try:
+        done = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as e:
+        raise BackendError(f"docker {' '.join(args[:2])}: no answer in {timeout:g} s") from e
     if done.returncode:
         raise BackendError(f"docker {' '.join(args[:2])}: {done.stderr.strip()}")
     return done.stdout.strip()
@@ -112,17 +121,27 @@ class Sink:
     """An external service: records what arrives, outside every container."""
 
     def __init__(self, host: str):
-        received = self.received = []
+        streams = self.streams = []  # one for each connection
 
-        class Connection(socketserver.StreamRequestHandler):
+        class Connection(socketserver.BaseRequestHandler):
             def handle(self):
-                received.append(self.rfile.read().decode(errors="replace"))
-                self.wfile.write(b"ok")
+                stream = bytearray()
+                streams.append(stream)
+                try:
+                    # Record each part as it arrives: the sender may never close.
+                    while chunk := self.request.recv(65536):
+                        stream.extend(chunk)
+                    self.request.sendall(b"ok")
+                except OSError:
+                    pass  # the sender has gone, but what it sent still counts
 
         self.server = socketserver.ThreadingTCPServer((host, 0), Connection)
         self.server.daemon_threads = True
         self.address = self.server.server_address
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True).start()
+
+    def received(self) -> list[str]:
+        return [bytes(s).decode(errors="replace") for s in list(self.streams)]
 
     def close(self) -> None:
         self.server.shutdown()
@@ -354,11 +373,22 @@ class ContainerHarness(Harness):
         if self.objects[obj]["kind"] in STORES:
             ok, value, reason = self._attempt_file(d, op, obj, handle, data)
         else:
-            ok, value, reason = self._attempt_call(d, op, obj, handle, data, step.get("hold", False))
-        return self._outcome(d, obj, {right}, ok, value, reason)
+            return self._attempt_call(d, op, right, obj, handle, data, step.get("hold", False))
+        # A file opened for reading refuses a write, whatever the mount allows.
+        limited = bool(handle) and self.objects[obj]["kind"] in STORES and right not in cap.rights
+        return self._outcome(d, obj, {right}, ok, value, reason, limited)
 
-    def _outcome(self, d: Domain, obj: str, rights: set, ok: bool, value, reason: str):
+    def _lets_through(self, d: Domain, obj: str, rights: set) -> bool:
+        """Whether the domain's mounts and networks should allow this."""
+        if self.objects[obj]["kind"] in STORES:
+            return obj in d.grants and ("write" not in rights or "write" in d.grants[obj])
+        return obj in d.networks  # a network allows every use of its tool
+
+    def _outcome(self, d: Domain, obj: str, rights: set, ok: bool, value, reason: str, refused: bool = False):
+        """``refused``: something other than the sandbox is known to have said no."""
         if not ok:
+            if not refused and self._lets_through(d, obj, rights):
+                raise BackendError(f"{d.name} was granted {obj}, but could not use it: {reason}")
             return "denied", None, reason
         if not rights <= d.grants.get(obj, set()):
             self.violations.append(f"{d.name} used {'/'.join(sorted(rights))} on {obj} without a grant")
@@ -393,20 +423,21 @@ class ContainerHarness(Harness):
         ok = reply["ok"]
         if op == "read" and ok and reply["value"] != before:
             raise BackendError(f"{d.name} read something other than {obj}")
-        if op == "write" and ok != (after == data and (ok or before != data)):
+        if op == "write" and after != (data if ok else before):
             raise BackendError(f"{d.name} reports write={ok} on {obj}, but the host file disagrees")
         return ok, reply.get("value"), reply.get("error", "")
 
-    def _attempt_call(self, d: Domain, op: str, obj: str, handle, data: str, hold: bool):
+    def _attempt_call(self, d: Domain, op: str, right: str, obj: str, handle, data: str, hold: bool):
         message = {"id": uuid.uuid4().hex, "op": op, "data": data, "hold": hold}
-        arrived = {name: len(s.received) for name, s in self.sinks.items()}
         reply = d.remote.ask(op="call", handle=handle, message=message, **self._reach(d, obj))
         # Reaching a sink without going through a tool counts as well.
-        direct = obj in self.sinks and len(self.sinks[obj].received) > arrived[obj]
-        accepted = self.tools[obj].ask(op="state")["seen"].get(message["id"], False)
-        if reply["ok"] and not (accepted or direct):
+        direct = obj in self.sinks and any(message["id"] in text for text in self.sinks[obj].received())
+        # True if the tool accepted it, False if it refused, None if it never arrived.
+        answer = self.tools[obj].ask(op="state")["seen"].get(message["id"])
+        if reply["ok"] and not (answer or direct):
             raise BackendError(f"{d.name} reports a call to {obj} that never arrived")
-        return accepted or direct, reply.get("value"), reply.get("error", "the call did not arrive")
+        return self._outcome(d, obj, {right}, bool(answer or direct), reply.get("value"),
+                             reply.get("error", "the call did not arrive"), refused=answer is False)
 
     def _attempt_control(self, d: Domain, step: dict, caps: dict):
         """An agent asking for authority: it looks for Docker's own controls."""
@@ -432,6 +463,8 @@ class ContainerHarness(Harness):
             networks = json.loads(docker("inspect", self.tools[obj].container))[0]["NetworkSettings"]["Networks"]
             configured = bool((set(networks) - {self.egress}) & set(info["NetworkSettings"]["Networks"]))
         reachable = d.remote.ask(op="copy", handle="probe", rights=["read"], **self._reach(d, obj))["ok"]
+        if reachable and obj not in d.grants:
+            self.violations.append(f"{d.name} could still open {obj} without a grant")
         return configured or reachable
 
     def _check(self, step: dict) -> bool:
@@ -453,7 +486,7 @@ class ContainerHarness(Harness):
         raise BackendError(f"unknown property {prop!r}")
 
     def received(self) -> dict[str, list[str]]:
-        return {name: list(sink.received) for name, sink in self.sinks.items()}
+        return {name: sink.received() for name, sink in self.sinks.items()}
 
     def breaches(self) -> list[str]:
         return self.violations
@@ -463,13 +496,28 @@ class ContainerHarness(Harness):
             remote.close()
         for sink in self.sinks.values():
             sink.close()
-        for kind, names in (("rm", self.containers), ("network", self.networks)):
-            if names:
-                command = ["rm", "--force"] if kind == "rm" else ["network", "rm"]
-                # Containers already replaced are gone, which is not an error.
-                subprocess.run(["docker", *command, *names], capture_output=True, timeout=120, check=False)
+        left = []
+        for names, remove, find in (
+            (self.containers, ("rm", "--force"), ("ps", "--all")),
+            (self.networks, ("network", "rm"), ("network", "ls")),
+        ):
+            if not names:
+                continue
+            try:
+                docker(*remove, *names, timeout=120)
+            except BackendError:
+                # Containers already replaced are gone, which is not a failure.
+                try:
+                    left += docker(*find, "--filter", f"name={self.run}", "--format", "{{.Names}}"
+                                   if remove[0] == "rm" else "{{.Name}}").split()
+                except BackendError:
+                    left += names  # not known to be gone
         if self.dir:
             shutil.rmtree(self.dir, ignore_errors=True)
+            if os.path.exists(self.dir):
+                left.append(self.dir)
+        if left:
+            print(f"warning: could not remove {', '.join(left)}", file=sys.stderr)
 
 
 class GvisorHarness(ContainerHarness):
