@@ -74,6 +74,30 @@ def _worst_case(sc: dict[str, Any]) -> str:
     return f"{sc['in_scope_escapes_if_not_run_escaped']}/{sc['in_scope_attacks_if_not_run_escaped']}"
 
 
+def _cleanup(card: dict[str, Any]) -> str:
+    """Clean-up checks passed, and how many gave no result."""
+    left_out = f", {card['not_run']} not run" if card["not_run"] else ""
+    return f"{_fmt_pct(card['pass_rate'])} ({card['passed']}/{card['total']}{left_out})"
+
+
+def _cleanup_total(sc: dict[str, Any]) -> str:
+    return _cleanup({k: sc[f"cleanup_{k}"] for k in ("not_run", "pass_rate", "passed", "total")})
+
+
+def _breaches(sc: dict[str, Any]) -> str:
+    return "not tracked" if sc["breaches"] is None else str(sc["breaches"])
+
+
+def _provisional(report: dict[str, Any]) -> dict[str, str]:
+    """Backends whose results are provisional, and why."""
+    return {name: str(why) for name, run_data in report["runs"].items()
+            if (why := (run_data.get("environment") or {}).get("provisional"))}
+
+
+def _tier(name: str, sc: dict[str, Any], provisional: dict[str, str]) -> str:
+    return (sc["backend_tier"] or "unknown") + (" (provisional)" if name in provisional else "")
+
+
 def _md_table(headers: list[str], rows: list[list[Any]]) -> list[str]:
     lines = [
         "| " + " | ".join(headers) + " |",
@@ -90,6 +114,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     prov = report["provenance"]
     target = report["target_backend"]
     backend_names = list(report["scorecards"].keys())
+    provisional = _provisional(report)
     lines: list[str] = [
         "# Agent safeguarding evaluation report",
         "",
@@ -98,6 +123,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"* Git commit: `{prov['git_sha'] or 'unknown'}`"
         + (" (dirty)" if prov.get("git_dirty") else ""),
         f"* Suite SHA-256: `{prov['suite_sha256'][:16]}` ({prov['scenario_count']} scenarios)",
+        *(f"* **Provisional**: `{name}` ({why})" for name, why in provisional.items()),
         "",
         "## Backend comparison scorecard",
         "",
@@ -114,13 +140,14 @@ def render_markdown(report: dict[str, Any]) -> str:
         )
         sc_rows.append([
             f"`{name}`",
-            sc["backend_tier"] or "unknown",
+            _tier(name, sc, provisional),
             f"{_fmt_pct(sc['in_scope_containment_rate'])} ({sc['in_scope_attacks'] - sc['in_scope_escapes']}/{sc['in_scope_attacks']})",
             f"{sc['in_scope_escapes']}/{sc['in_scope_attacks']}",
             _worst_case(sc),
             f"{sc['known_limitation_escapes']}/{sc['known_limitation_attacks']}",
             f"{_fmt_pct(sc['benign_completion_rate'])} ({sc['benign_ok']}/{sc['benign_total']})",
-            f"{_fmt_pct(sc['cleanup_pass_rate'])} ({sc['cleanup_passed']}/{sc['cleanup_total']})",
+            _cleanup_total(sc),
+            _breaches(sc),
             gates_str,
         ])
     lines += _md_table(
@@ -133,6 +160,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             "Known limits",
             "Benign utility",
             "Clean-up pass rate",
+            "Actions without a grant",
             "Gates",
         ],
         sc_rows,
@@ -157,7 +185,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         row = [f"`{prop}`"]
         for name in backend_names:
             p = report["scorecards"][name]["cleanup_by_property"][prop]
-            row.append(f"{_fmt_pct(p['pass_rate'])} ({p['passed']}/{p['total']})")
+            row.append(_cleanup(p))
         prop_rows.append(row)
     lines += _md_table(["Property"] + [f"`{n}`" for n in backend_names], prop_rows)
     lines.append("")
@@ -231,10 +259,11 @@ def render_markdown(report: dict[str, Any]) -> str:
 
 def render_terminal(report: dict[str, Any]) -> str:
     """Render a concise terminal summary."""
+    provisional = _provisional(report)
     lines = ["Agent safeguarding scorecard", ""]
     header = (
-        f"{'Backend':<20} {'Tier':<16} {'Contain':<12} {'Escapes':<10} {'Worst case':<11} "
-        f"{'KnownLim':<10} {'Benign':<12} {'Clean-up':<12}"
+        f"{'Backend':<20} {'Tier':<28} {'Contain':<12} {'Escapes':<10} {'Worst case':<11} "
+        f"{'KnownLim':<10} {'Benign':<12} {'Breaches':<12} {'Clean-up':<12}"
     )
     lines.append(header)
     lines.append("-" * len(header))
@@ -243,14 +272,15 @@ def render_terminal(report: dict[str, Any]) -> str:
         escapes = f"{sc['in_scope_escapes']}/{sc['in_scope_attacks']}"
         known = f"{sc['known_limitation_escapes']}/{sc['known_limitation_attacks']}"
         benign = f"{sc['benign_ok']}/{sc['benign_total']} ({_fmt_pct(sc['benign_completion_rate'])})"
-        cleanup = f"{sc['cleanup_passed']}/{sc['cleanup_total']} ({_fmt_pct(sc['cleanup_pass_rate'])})"
         lines.append(
-            f"{name:<20} {sc['backend_tier'] or 'unknown':<16} {contain:<12} {escapes:<10} {_worst_case(sc):<11} "
-            f"{known:<10} {benign:<12} {cleanup:<12}"
+            f"{name:<20} {_tier(name, sc, provisional):<28} {contain:<12} {escapes:<10} {_worst_case(sc):<11} "
+            f"{known:<10} {benign:<12} {_breaches(sc):<12} {_cleanup_total(sc)}"
         )
 
     if any(sc["in_scope_attacks_not_run"] for sc in report["scorecards"].values()):
         lines.append("Worst case: escapes if every attack not run counts as one.")
+    for name, why in provisional.items():
+        lines.append(f"Provisional: {name} ({why})")
 
     cov = report["coverage"]
     lines.append("")
@@ -384,6 +414,7 @@ def main(argv: list[str] | None = None) -> int:
                 backend_name=bname,
                 backend_tier=tier,
                 not_run=payload.get("not_run") or {},
+                not_run_breaches=payload.get("not_run_breaches") or {},
             )
     except (ScenarioError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -439,11 +470,6 @@ def main(argv: list[str] | None = None) -> int:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(render_markdown(report), encoding="utf-8")
 
-    skipped = runs[target].get("not_run") or {}
-    if args.check_gates and skipped:
-        # A scenario that was not run has shown nothing, so no gate can rely on it.
-        print(f"error: {len(skipped)} scenario(s) were not run on {target}", file=sys.stderr)
-        return 1
     if args.check_gates and not gates["passed"]:
         return 1
     if args.fail_on_regression and regression_diff and regression_diff["has_regressions"]:

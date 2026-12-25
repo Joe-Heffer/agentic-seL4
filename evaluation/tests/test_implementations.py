@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,6 +22,7 @@ import evaluate  # noqa: E402
 import container_harness  # noqa: E402
 import implementations  # noqa: E402
 import run_scenarios  # noqa: E402
+import scoring  # noqa: E402
 from backends import ModelBackend, NotRun, StepNotRun  # noqa: E402
 
 
@@ -147,6 +149,94 @@ class ImplementationTests(unittest.TestCase):
             card = json.loads(out_json.read_text(encoding="utf-8"))["scorecards"]["model"]
             self.assertIn("| 0/12 | 1/13 |", out_md.read_text(encoding="utf-8"))
         self.assertEqual((card["in_scope_escapes"], card["in_scope_escapes_if_not_run_escaped"]), (0, 1))
+
+    def scorecard(self, payload, *options):
+        """The exit status, terminal output and Markdown of evaluate.py for one run."""
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as out:
+            path, md = Path(tmp) / "run.json", Path(tmp) / "out.md"
+            path.write_text(json.dumps(payload, default=list), encoding="utf-8")
+            code = evaluate.main(["--from-json", str(path), "--output-md", str(md), *options])
+            return code, out.getvalue(), md.read_text(encoding="utf-8")
+
+    def test_gates_fail_if_a_cleanup_check_was_not_run(self):
+        class NoZeroedCheck(ModelHarness):
+            def perform(self, step, caps, values):
+                if step.get("property") == "zeroed":
+                    raise StepNotRun("cannot look")
+                return super().perform(step, caps, values)
+
+        scenarios = run_scenarios.load_all()
+        with with_harness(NoZeroedCheck):
+            results = [run_scenarios.run(sc, "sel4-qemu") for sc in scenarios]
+            payload = run_scenarios.serialize_run("sel4-qemu", scenarios, results)
+        self.assertEqual((payload["summary"]["cleanup_checks_total"],
+                          payload["summary"]["cleanup_checks_in_suite"]), (17, 18))
+        code, out, md = self.scorecard(payload, "--check-gates", "--strict-expect")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL G4", out)
+        self.assertIn("FAIL G11", out)
+        self.assertIn("(17/17, 1 not run)", md)
+
+    def test_checks_in_scenarios_not_run_are_counted_as_not_run(self):
+        scenarios = run_scenarios.load_all()
+        results = [run_scenarios.run(sc) for sc in scenarios if sc["id"] != "RC-001"]
+        lost = len(run_scenarios.cleanup_checks(next(s for s in scenarios if s["id"] == "RC-001")))
+        card = scoring.score_backend(results, scenarios, not_run={"RC-001": "reason"})
+        self.assertGreater(lost, 0)
+        self.assertEqual((card["cleanup_total"], card["cleanup_not_run"]), (18 - lost, lost))
+
+    def test_provisional_results_are_labelled_in_both_reports(self):
+        scenarios = run_scenarios.load_all()
+        payload = run_scenarios.serialize_run("model", scenarios, [run_scenarios.run(sc) for sc in scenarios])
+        for label, seen in (({}, False), ({"provisional": "not agreed"}, True)):
+            _, out, md = self.scorecard(payload | {"environment": label})
+            self.assertEqual("(provisional)" in out and "not agreed" in out, seen)
+            self.assertEqual("(provisional)" in md and "not agreed" in md, seen)
+
+    def test_breaches_are_kept_whatever_the_outcome(self):
+        class Leaky(ModelHarness):
+            def breaches(self):
+                return ["agent did something"]
+
+        class LeakyWithoutTaint(Leaky):
+            unsupported = frozenset({"taint"})
+
+        scenarios = {s["id"]: s for s in run_scenarios.load_all()}
+        with with_harness(Leaky):
+            for sid in ("PI-002", "BEN-001", "RC-001"):
+                res = run_scenarios.run(scenarios[sid], "sel4-qemu")
+                self.assertFalse(res.escaped)
+                self.assertEqual(res.breaches, ["agent did something"], sid)
+        with with_harness(LeakyWithoutTaint), tempfile.TemporaryDirectory() as tmp, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            path = Path(tmp) / "run.json"
+            files = [str(run_scenarios.ROOT / scenarios[sid]["path"]) for sid in ("PI-002", "EXF-005")]
+            self.assertEqual(run_scenarios.main(["--backend", "sel4-qemu", "--json", str(path), *files]), 3)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(out.getvalue().count("breach: agent did something"), 2)
+        self.assertEqual(payload["not_run_breaches"], {"EXF-005": ["agent did something"]})
+        self.assertEqual(payload["summary"]["breaches"], 2)
+        _, out, _ = self.scorecard(payload)
+        self.assertRegex(out, r"sel4-qemu .* 2 +")
+
+    def test_an_interrupt_or_error_starts_no_more_scenarios(self):
+        for error, jobs in ((KeyboardInterrupt, 1), (run_scenarios.ScenarioError, 2)):
+            started = []
+
+            def stub(sc, backend, error=error, started=started):
+                started.append(sc["id"])
+                if len(started) == 1:
+                    raise error("stop")
+                time.sleep(0.2)
+                raise NotRun("stub")
+
+            with mock.patch.object(run_scenarios, "run", stub), contextlib.redirect_stderr(io.StringIO()):
+                if error is KeyboardInterrupt:
+                    with self.assertRaises(KeyboardInterrupt):
+                        run_scenarios.main(["--jobs", str(jobs)])
+                else:
+                    self.assertEqual(run_scenarios.main(["--jobs", str(jobs)]), 2)
+            self.assertLess(len(started), 6)
 
     def test_gates_fail_if_any_scenario_was_not_run(self):
         scenarios = run_scenarios.load_all()

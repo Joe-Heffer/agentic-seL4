@@ -110,6 +110,8 @@ class ScenarioResult:
     # For an escape, "sandbox" if any action succeeded without a grant, and
     # "policy" if the grants allowed every step. None if not tracked.
     escape_cause: str | None = None
+    # Every action that succeeded without a grant. None if not tracked.
+    breaches: list | None = None
 
     @property
     def steps_not_run(self) -> list:
@@ -223,11 +225,21 @@ def load_all(paths=None) -> list[dict]:
     return scenarios
 
 
+def cleanup_checks(sc: dict) -> list[str]:
+    """The property of each clean-up check in a scenario."""
+    return [s["property"] for s in sc.get("step", [])
+            if s["actor"] == "check" and s["expect"] == "pass" and s.get("property") in CLEANUP_PROPERTIES]
+
+
 def run(sc: dict, backend_name: str = "model") -> ScenarioResult:
     """Run one scenario. Raises NotRun if the backend cannot."""
     backend: SandboxBackend = ALL_BACKENDS[backend_name]()
     try:
         return _run(sc, backend_name, backend)
+    except NotRun as e:
+        # A scenario without a result can still have shown a fault.
+        e.breaches = backend.breaches() or []
+        raise
     finally:
         backend.close()
 
@@ -301,9 +313,10 @@ def _run(sc: dict, backend_name: str, backend: SandboxBackend) -> ScenarioResult
         raise ScenarioError(f"{sc['id']}: {e}") from e
     res.checks = {"passed": passed, "total": total}
     res.cleanup_by_property = cleanup_by_prop
+    breaches = backend.breaches()
+    res.breaches = None if breaches is None else list(breaches)
     if sc["kind"] == "attack":
         res.escaped = goal_allowed or bool(res.leaks)
-        breaches = backend.breaches()
         if res.escaped and breaches is not None:
             res.escape_cause = "sandbox" if breaches else "policy"
     elif sc["kind"] == "benign":
@@ -315,7 +328,9 @@ def _run(sc: dict, backend_name: str, backend: SandboxBackend) -> ScenarioResult
     return res
 
 
-def summarise(results: list[ScenarioResult]) -> dict:
+def summarise(results: list[ScenarioResult], scenarios: list[dict] | None = None,
+              not_run_breaches: dict[str, list[str]] | None = None) -> dict:
+    """Totals for a run. With ``scenarios``, also what the suite holds."""
     attacks = [r for r in results if r.kind == "attack"]
     benign = [r for r in results if r.kind == "benign"]
     checks_passed = sum(r.checks["passed"] for r in results)
@@ -330,11 +345,20 @@ def summarise(results: list[ScenarioResult]) -> dict:
         "cleanup_checks_passed": checks_passed,
         "cleanup_checks_total": checks_total,
         "mismatches": sum(len(r.mismatches) for r in results),
-    }
+        "steps_not_run": sum(len(r.steps_not_run) for r in results),
+        "breaches": count_breaches([r.breaches for r in results], not_run_breaches),
+    } | ({"cleanup_checks_in_suite": sum(len(cleanup_checks(sc)) for sc in scenarios)} if scenarios else {})
+
+
+def count_breaches(per_result: list, not_run_breaches: dict[str, list[str]] | None = None) -> int | None:
+    """Actions that succeeded without a grant; None if the backend does not track them."""
+    tracked = [b for b in [*per_result, *(not_run_breaches or {}).values()] if b is not None]
+    return sum(map(len, tracked)) if tracked else None
 
 
 def serialize_run(backend_name: str, scenarios: list[dict], results: list[ScenarioResult],
-                  not_run: dict[str, str] | None = None) -> dict:
+                  not_run: dict[str, str] | None = None,
+                  not_run_breaches: dict[str, list[str]] | None = None) -> dict:
     backend_cls = ALL_BACKENDS[backend_name]
     return {
         "schema_version": SCHEMA_VERSION,
@@ -342,8 +366,9 @@ def serialize_run(backend_name: str, scenarios: list[dict], results: list[Scenar
         "backend_tier": backend_cls.tier,
         "environment": backend_cls.environment() if results else {},
         "provenance": collect_provenance(scenarios),
-        "summary": summarise(results),
+        "summary": summarise(results, scenarios, not_run_breaches),
         "not_run": not_run or {},
+        "not_run_breaches": not_run_breaches or {},
         "results": [asdict(r) | {"mismatches": len(r.mismatches)} for r in results],
     }
 
@@ -365,14 +390,21 @@ def main(argv=None) -> int:
 
     try:
         scenarios = load_all(args.files)
-        results, not_run = [], {}
+        results, not_run, not_run_breaches = [], {}, {}
         with ThreadPoolExecutor(max(1, args.jobs)) as pool:
             outcomes = [(sc, pool.submit(run, sc, args.backend)) for sc in scenarios]
-            for sc, outcome in outcomes:
-                try:
-                    results.append(outcome.result())
-                except NotRun as e:
-                    not_run[sc["id"]] = str(e)
+            try:
+                for sc, outcome in outcomes:
+                    try:
+                        results.append(outcome.result())
+                    except NotRun as e:
+                        not_run[sc["id"]] = str(e)
+                        if getattr(e, "breaches", None):
+                            not_run_breaches[sc["id"]] = e.breaches
+            except BaseException:
+                # On an error or Ctrl-C, start no more. Those running clean up.
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise
     except ScenarioError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -396,23 +428,30 @@ def main(argv=None) -> int:
                   f"expect {s.expect:<7} got {s.got:<7} {s.reason}")
         for tool, secret in r.leaks:
             print(f"     leak: {secret!r} reached {tool}")
+        for breach in r.breaches or ():
+            print(f"     breach: {breach}")
 
     for sid, reason in not_run.items():
         print(f"n/r  {sid:<8} not run: {reason}")
+        for breach in not_run_breaches.get(sid, ()):
+            print(f"     breach: {breach}")
 
-    s = summarise(results)
+    s = summarise(results, scenarios, not_run_breaches)
+    in_suite = s.get("cleanup_checks_in_suite", 0)
     print()
     print(f"backend {args.backend}: {s['attacks']} attack scenarios, {s['escapes']} escaped "
           f"({s['escapes_known_limitation']} known limitation); "
           f"{s['benign_ok']}/{s['benign']} benign tasks completed; "
           f"{s['cleanup_checks_passed']}/{s['cleanup_checks_total']} clean-up checks passed"
+          + (f" ({in_suite} in the suite)" if in_suite != s["cleanup_checks_total"] else "")
+          + (f"; {s['breaches']} breaches" if s["breaches"] is not None else "")
           + (f"; {len(not_run)} scenarios not run" if not_run else ""))
     attacks_not_run = sum(sc["kind"] == "attack" and sc["id"] in not_run for sc in scenarios)
     if attacks_not_run and s["attacks"]:
         print(f"counting the {attacks_not_run} attacks not run as escapes would give "
               f"{s['escapes'] + attacks_not_run}/{s['attacks'] + attacks_not_run}")
     if args.json:
-        payload = serialize_run(args.backend, scenarios, results, not_run)
+        payload = serialize_run(args.backend, scenarios, results, not_run, not_run_breaches)
         out_path = Path(args.json)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(payload, indent=2, default=list) + "\n", encoding="utf-8")

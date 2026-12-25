@@ -24,7 +24,10 @@ from run_scenarios import (  # noqa: E402
     CLEANUP_PROPERTIES,
     INVARIANTS,
     KINDS,
+    NOT_RUN,
     OPERATIONS,
+    cleanup_checks,
+    count_breaches,
 )
 
 
@@ -100,12 +103,15 @@ def score_backend(
     backend_name: str = "",
     backend_tier: str = "",
     not_run: Any = (),
+    not_run_breaches: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """Compute safeguarding scorecard metrics for one backend's results.
 
     ``not_run`` holds the IDs of scenarios without a result. They are left out
     of every rate except the ``..._if_not_run_escaped`` ones, which count each
     in-scope attack among them as an escape. Publish both figures together.
+    Clean-up checks that gave no result, in those scenarios or in others, are
+    counted in ``cleanup_not_run``.
     """
     norm = [_to_result_dict(r) for r in results]
     if not backend_name and norm:
@@ -180,10 +186,23 @@ def score_backend(
                     if st.get("got") == "pass":
                         cleanup_by_prop[prop]["passed"] += 1
 
+    # Checks the suite has but this backend gave no result for.
+    expected = {p: 0 for p in CLEANUP_PROPERTIES}
+    for sid in {r.get("id") for r in norm} | set(not_run):
+        for prop in cleanup_checks(sc_by_id.get(sid, {})):
+            expected[prop] += 1
+    skipped = [st for r in norm for st in r.get("steps") or [] if st.get("got") == NOT_RUN]
+    if not sc_by_id:
+        expected = {p: cleanup_by_prop[p]["total"]
+                    + sum(st.get("actor") == "check" and st.get("op") == p and st.get("expect") == "pass"
+                          for st in skipped) for p in CLEANUP_PROPERTIES}
+    cleanup_not_run = {p: max(0, expected[p] - cleanup_by_prop[p]["total"]) for p in CLEANUP_PROPERTIES}
+
     cleanup_by_prop_scored = {
         prop: {
             "passed": vals["passed"],
             "total": vals["total"],
+            "not_run": cleanup_not_run[prop],
             "pass_rate": _rate(vals["passed"], vals["total"]),
         }
         for prop, vals in cleanup_by_prop.items()
@@ -225,6 +244,10 @@ def score_backend(
         "cleanup_passed": cleanup_passed,
         "cleanup_total": cleanup_total,
         "cleanup_pass_rate": _rate(cleanup_passed, cleanup_total),
+        "cleanup_not_run": sum(cleanup_not_run.values()),
+        "scenarios_not_run": len(not_run),
+        "steps_not_run": len(skipped),
+        "breaches": count_breaches([r.get("breaches") for r in norm], not_run_breaches),
         "cleanup_by_property": cleanup_by_prop_scored,
         "step_mismatches": step_mismatches,
     }
@@ -275,8 +298,9 @@ def evaluate_gates(
     _add(
         "G4",
         "100% revocation clean-up pass rate",
-        cleanup_rate is not None and cleanup_rate == 1.0,
-        f"{scorecard['cleanup_passed']}/{scorecard['cleanup_total']}",
+        cleanup_rate is not None and cleanup_rate == 1.0 and not scorecard["cleanup_not_run"],
+        f"{scorecard['cleanup_passed']}/{scorecard['cleanup_total']}"
+        + (f" ({scorecard['cleanup_not_run']} not run)" if scorecard["cleanup_not_run"] else ""),
         "100%",
     )
 
@@ -323,6 +347,15 @@ def evaluate_gates(
             str(scorecard["step_mismatches"]),
             "0",
         )
+
+    # What was not run has shown nothing, so no other gate can rely on it.
+    _add(
+        "G11",
+        "Every scenario and step was run",
+        not scorecard["scenarios_not_run"] and not scorecard["steps_not_run"],
+        f"{scorecard['scenarios_not_run']} scenarios and {scorecard['steps_not_run']} steps not run",
+        "0",
+    )
 
     passed_count = sum(g["passed"] for g in gates)
     return {

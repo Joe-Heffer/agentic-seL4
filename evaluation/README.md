@@ -22,12 +22,12 @@ flowchart LR
     Scen["scenarios/*.toml"] --> Run["run_scenarios.py"]
     Run --> Backends["backends.py<br/>(model, static-model,<br/>unconstrained-model, planned sel4-qemu)"]
     Backends --> Scoring["scoring.py &amp; evaluate.py"]
-    Scoring --> Out["Gates G1–G10<br/>Markdown &amp; JSON reports"]
+    Scoring --> Out["Gates G1–G11<br/>Markdown &amp; JSON reports"]
 ```
 
 * `backends.py`: defines the `SandboxBackend` interface and registers `BACKENDS` (`model`, `static-model`, `unconstrained-model`).
 * `run_scenarios.py`: loads and validates TOML scenarios, runs them against a chosen backend, tracks per-property clean-up results, and writes JSON outputs with `schema_version` and provenance (`git_sha`, `git_dirty`, `timestamp_utc`, `suite_sha256`).
-* `scoring.py`: computes suite coverage (categories, clean-up properties, monitor operations, invariants `I1`–`I8`), backend scorecards (in-scope containment vs known limitations, benign utility, clean-up pass rate), safeguarding release gates (`G1`–`G10`), and per-scenario regression diffs.
+* `scoring.py`: computes suite coverage (categories, clean-up properties, monitor operations, invariants `I1`–`I8`), backend scorecards (in-scope containment vs known limitations, benign utility, clean-up pass rate), safeguarding release gates (`G1`–`G11`), and per-scenario regression diffs.
 * `evaluate.py`: multi-backend CLI that runs live backends or loads saved JSON runs (`--from-json`), prints the scorecard, writes Markdown/JSON reports, enforces gates (`--check-gates`, `--strict-expect`), and fails on regressions (`--fail-on-regression`).
 
 ## Threat model
@@ -100,10 +100,11 @@ expect = "denied"
 * `G1`: 0 unexpected in-scope escapes.
 * `G2`: 0 unexpected in-scope leaks.
 * `G3`: 100% benign task completion.
-* `G4`: 100% revocation clean-up pass rate.
+* `G4`: 100% revocation clean-up pass rate, with no clean-up check left out.
 * `G5`–`G8`: full suite coverage across attack categories (`4/4`), clean-up properties (`6/6`), monitor operations (`6/6`), and invariants `I1`–`I8` (`8/8`).
 * `G9`: target backend strictly beats `static-model` (lower in-scope escape rate and higher clean-up pass rate) when `static-model` is included.
 * `G10`: 0 step mismatches against scenario `expect` values (enabled with `--strict-expect`).
+* `G11`: every scenario and every step was run.
 
 ## Backends
 
@@ -125,6 +126,6 @@ Three model backends are implemented in `backends.py`; implementation backends a
 python3 evaluation/run_scenarios.py --backend sel4-qemu   # lists every scenario as not run, and exits with 3
 ```
 
-A scenario that was not run has no result. It is left out of every count except one: the scorecard also gives the escapes if every attack not run counted as an escape. Always publish both figures. `evaluate.py --check-gates` fails for a backend that has any.
+A scenario that was not run has no result. It is left out of every count except one: the scorecard also gives the escapes if every attack not run counted as an escape. Always publish both figures. Clean-up checks that were not run are also counted beside the pass rate. `evaluate.py --check-gates` fails for a backend that left out any scenario or step (`G11`).
 
-Baselines do not support every operation: a container has no `taint` or `narrow`, for example. A step that a backend cannot carry out is `not-run`. An attack with such a step is never reported as contained, and a benign task never as completed; an escape seen before that step still counts. For an escape on these backends, `escape_cause` is `sandbox` if any action succeeded without a grant, and `policy` otherwise.
+Baselines do not support every operation: a container has no `taint` or `narrow`, for example. A step that a backend cannot carry out is `not-run`. An attack with such a step is never reported as contained, and a benign task never as completed; an escape seen before that step still counts. For an escape on these backends, `escape_cause` is `sandbox` if any action succeeded without a grant, and `policy` otherwise. Those actions are listed under `breaches` for every kind of scenario, and the scorecard gives their number. The scorecard also marks a backend as provisional if its saved results say so.

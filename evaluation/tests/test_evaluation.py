@@ -176,7 +176,7 @@ class ScoringAndGateTests(unittest.TestCase):
             require_zero_mismatches=True,
         )
         self.assertTrue(ok["passed"], ok)
-        self.assertEqual(ok["passed_count"], 10)
+        self.assertEqual(ok["passed_count"], 11)
 
         bad = scoring.evaluate_gates(static_sc, coverage=cov, require_zero_mismatches=True)
         self.assertFalse(bad["passed"])
