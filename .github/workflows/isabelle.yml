@@ -8,18 +8,14 @@ on:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
-      - "proofs/crosscheck_scenarios.py"
       - "proofs/docker/**"
-      - "evaluation/scenarios/**"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
   pull_request:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
-      - "proofs/crosscheck_scenarios.py"
       - "proofs/docker/**"
-      - "evaluation/scenarios/**"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
   workflow_dispatch:
@@ -50,7 +46,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: workspace/.isabelle
-          key: isabelle2025-2-heaps-${{ hashFiles('proofs/theories/ROOT', 'proofs/theories/*.thy') }}
+          key: isabelle2025-2-heaps-${{ hashFiles('proofs/theories/ROOT', 'proofs/theories/**/*.thy') }}
           restore-keys: isabelle2025-2-heaps-
 
       - name: Prepare cache directory permissions
@@ -73,7 +69,14 @@ jobs:
             echo "* Wall-clock time: \`${elapsed}s\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Cross-check Isabelle semantics against scenarios
+      - name: Check the proof skeleton
         env:
           ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
-        run: scripts/isabelle.sh crosscheck
+        run: |
+          set -o pipefail
+          scripts/isabelle.sh skeleton | tee skeleton.log
+          {
+            echo "### Proof skeleton"
+            echo ""
+            echo "* $(tail -n 1 skeleton.log)"
+          } >> "$GITHUB_STEP_SUMMARY"

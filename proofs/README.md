@@ -1,6 +1,6 @@
 # Formal proving work
 
-Strand 2: the Isabelle/HOL proofs that the sandbox enforces its policy, and the AI-assisted tooling used to develop them. Objectives (`O6` to `O10`), success criteria (`S6` to `S10`) and metrics (`V1` to `V6`, `AI1` to `AI6`, `R2`) are defined in [objectives.md](../docs/project/objectives.md) and [metrics.md](../docs/project/metrics.md), and registered in [`project/plan.toml`](../project/plan.toml). The design specification is in [docs/spec/proofs.md](../docs/spec/proofs.md).
+Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbox enforces its policy (aligned with upstream [`l4v`](https://github.com/seL4/l4v) and the [Archive of Formal Proofs](https://www.isa-afp.org/)), and the AI-assisted tooling used to develop them. Objectives (`O6` to `O10`), success criteria (`S6` to `S10`) and metrics (`V1` to `V6`, `AI1` to `AI6`, `R2`) are defined in [objectives.md](../docs/project/objectives.md) and [metrics.md](../docs/project/metrics.md), and registered in [`project/plan.toml`](../project/plan.toml). The design specification is in [docs/spec/proofs.md](../docs/spec/proofs.md); see the [documentation hub](../docs/README.md) for the wider learning path.
 
 ## Layout
 
@@ -8,16 +8,16 @@ Strand 2: the Isabelle/HOL proofs that the sandbox enforces its policy, and the 
 | --- | --- | --- |
 | `theories/ROOT` | Isabelle session definition (`Agentic_seL4`) | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Model.thy` | Datatypes, state records and `admits` mirroring [`sandbox/model`](../sandbox/model) | Checked by `Isabelle2025-2` |
-| `theories/Agentic_Semantics.thy` | Executable operational semantics, `wf_state`, and check predicates | Checked by `Isabelle2025-2` |
-| `theories/Agentic_Export.thy` | Pure-HOL SML code export (`Agentic_Monitor`) for scenario cross-checking | Checked by `Isabelle2025-2` |
-| `theories/Agentic_Invariants.thy` | Invariants I1 to I7, `THM-01` to `THM-07`, and V4 witness statements | WIP (outside default `ROOT` session) |
-| `crosscheck_scenarios.py` | SML driver generator and comparator against `evaluation/scenarios/` (19/19 match) | Working |
+| `theories/Agentic_Semantics.thy` | Executable monitor operations and domain actions mirroring `monitor.py` | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Dynamic_Flow.thy` | Non-interference while permissions change after boot (`THM-12`), with its witness and a proved counterexample | Checked by `Isabelle2025-2` |
+| [`theories/skeleton/`](theories/skeleton/README.md) | The remaining theorems, with `sorry` where a proof is missing | Checked by `Isabelle2025-2`; not proved |
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `../hpc/stanage/` | Reproducible Slurm + Apptainer workflows for University of Sheffield Stanage HPC (heap builds, CPU/GPU prover pools) | Working |
-| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | Format documented; no proofs yet |
-| `prover/` | Proof orchestrator, BM25 retrieval, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
+| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | One record (`THM-12`) |
+| `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses and provenance | Working |
-| `tests/` | Unit tests for `audit.py`, `crosscheck_scenarios.py` and `prover/` | Working |
+| `tests/` | Unit tests for `audit.py` and `prover/` | Working |
 
 ## Checking proofs
 
@@ -26,13 +26,91 @@ make audit-proofs                   # audit theories, ML blocks, plan.toml theor
 python3 proofs/audit.py --strict    # also fail if any sorry/oops exists
 python3 proofs/audit.py --json      # machine-readable output
 make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
-make crosscheck-proofs              # export SML and cross-check all 19 scenarios via Poly/ML
+make check-skeleton                 # check the proof skeleton, where sorry is allowed
+python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
 ```
 
-`make test` runs `proofs/tests/` and `proofs/audit.py` with Python 3.11+ (standard library only) and does not require Isabelle to be installed. Machine-checked builds and scenario cross-checks run via `scripts/isabelle.sh build` and `scripts/isabelle.sh crosscheck` (`makarius/isabelle:Isabelle2025-2`) and in GitHub Actions (`.github/workflows/isabelle.yml`, metric V5) with `quick_and_dirty=false`.
+`make test` runs `proofs/tests/` and `proofs/audit.py` with Python 3.11+ (standard library only) and does not require Isabelle to be installed. Machine-checked builds run via `scripts/isabelle.sh build` (`makarius/isabelle:Isabelle2025-2`) and in GitHub Actions (`.github/workflows/isabelle.yml`, metric V5) with `quick_and_dirty=false`.
+
+### Checking one snippet
+
+`python3 -m proofs.prover check <file>` checks a theory file, or `-` for standard input, and reports each error with its line number and the goals that remain. It starts an Isabelle server on first use and leaves it running for later checks.
+
+```sh
+python3 -m proofs.prover check scratch.thy                            # errors and remaining goals
+python3 -m proofs.prover check scratch.thy --nitpick --sledgehammer   # also run the tools on open goals
+python3 -m proofs.prover check scratch.thy --json                     # the same report as JSON
+python3 -m proofs.prover stop-server                                  # stop the server
+```
+
+* **Input:** a file without a `theory` header is treated as a fragment that imports `Agentic_Invariants` (change this with `--imports`). Imports are read from the snippet’s own directory, then from `proofs/theories/`, so a check always uses the current sources. The file itself is not changed.
+* **Tools:** Nitpick and Sledgehammer run on the first three open proofs, just before the command that failed, or before `sorry` or `oops`. A counterexample refutes the goal at that point, which can be stronger than the lemma after an unsafe step. Suggestions that name a lemma whose own proof failed are left out.
+* **Time limits:** `--timeout` (60 s) covers the check, `--tool-timeout` (30 s) covers each tool on each goal, and `--start-timeout` (300 s) covers starting the server and session.
+* **Audit:** the snippet and its local imports go through the token checks in `audit.py`. Isabelle accepts `sorry` in a server session, so the audit is what rejects it.
+* **Server:** Docker by default, or a local `isabelle` with `ISABELLE_NATIVE=1` or when Docker is not installed. To use a server that is already running, pass `--isabelle-port` and `--isabelle-password`. The server’s address and password are kept in `workspace/isabelle-check/`, which git ignores.
+
+| Status | Exit code | Meaning |
+| --- | --- | --- |
+| `ok` | 0 | Isabelle and the audit accept the snippet |
+| `failed` | 1 | Isabelle reports an error |
+| `counterexample` | 1 | A tool refuted an open goal |
+| `audit_failed` | 1 | Isabelle accepts the snippet but the audit does not |
+| `error` | 2 | The input, server or session failed, so the snippet was not judged |
+| `timeout` | 3 | The time limit passed before the check finished |
+
+The JSON report records the time taken in `start_s`, `check_s`, `tools_s` and `total_s`. On a 4-core Linux container with Isabelle2025-2 (2026-12-24), for a one-line lemma:
+
+| Check | Snippet importing `Main` | Snippet importing `Agentic_Invariants` |
+| --- | --- | --- |
+| First, starting the server | not measured | 7.7 s native, 8.4 s Docker |
+| Repeat, on the running server | 0.4 s | 2.4 s to 2.9 s |
+
+A snippet that imports `Agentic_Invariants` is slower because each check reads the two project theories again.
+
+A snippet that passes here still needs `make check-proofs`, which builds the whole session.
+
+## Searching for facts
+
+`python3 -m proofs.prover search` finds definitions and lemmas in `proofs/theories/`, l4v and the Archive of Formal Proofs (AFP). It needs the sources but not Isabelle:
+
+```sh
+scripts/fetch-proof-sources.sh                         # download the pinned l4v and AFP sources (or name one: l4v, afp)
+python3 -m proofs.prover search "equiv_valid bind"     # the 8 best matches
+python3 -m proofs.prover search "equiv_valid bind" --session InfoFlow --imports InfoFlow.InfoFlow
+python3 -m proofs.prover search "descends" --available # only facts the proof can already use
+python3 -m proofs.prover search-eval                   # measure search on the known-item queries
+```
+
+Each result gives the fact’s name, kind, locale, file, line and statement, and whether a proof can use it. `--session` and `--imports` describe the proof (default: `Agentic_seL4` importing `Agentic_Invariants`):
+
+| Shown | Meaning |
+| --- | --- |
+| `available` | The imported theories already load the fact |
+| `needs import T` | The session contains theory `T`, but the proof does not import it |
+| `needs import T and session S` | The proof’s session must also be built on, or include, session `S` |
+
+A fact shown `in locale L` can only be used inside `L` or through an interpretation of it. `Agentic_seL4` is built on `HOL`, so every l4v and AFP fact currently needs another session.
+
+* **Sessions:** [`prover/library.toml`](prover/library.toml) lists the sessions to index and the l4v architecture. The versions come from [`docker/Dockerfile`](docker/Dockerfile).
+* **Saved index:** `workspace/proof-sources/premise-index.json.gz`. It is rebuilt when the pinned versions, the session list, the held-out facts or the extraction and indexing code change. With 13,800 facts (2026-12-24) a build takes about 2 s and a search with a saved index about 0.3 s.
+* **Downloads:** sources stay in `workspace/proof-sources/` and are downloaded once per checkout. They take about 61 MB of disk, nearly all of it l4v: only the AFP entries listed in `library.toml` are downloaded, not the whole archive.
+* **What is missing:** the search reads source text, so it does not list HOL’s own facts, facts generated by `datatype` or `interpretation`, or facts that `crunch` proves about functions it reaches indirectly. The statement shown for a `crunch` fact leaves out any precondition that `crunch` added. Private facts are left out.
+* **Held-out facts:** entries in [`benchmarks/proving/holdout.toml`](../benchmarks/proving/holdout.toml) never enter the index. See [the specification](../docs/spec/proofs.md#premise-search-and-held-out-facts).
+
+### Search quality
+
+[`benchmarks/retrieval/known_items.toml`](../benchmarks/retrieval/known_items.toml) holds 30 queries, each for one known fact: 24 in l4v and 6 in AFP `Bounded_Deducibility_Security`. On 2026-12-24, with l4v `3f1683ca0e02` and AFP `2026-02-06`:
+
+| Queries | l4v | AFP | Both |
+| --- | --- | --- | --- |
+| Described in words | 6 of 12 | 0 of 3 | 6 of 15 |
+| Goals with renamed variables | 9 of 12 | 2 of 3 | 11 of 15 |
+| All | 15 of 24 | 2 of 6 | 17 of 30 (57%) |
+
+Search matches words, symbols and operators, so it does well when the query names the constants in the fact. It misses descriptions that use other words than the source, and rules about common constants with little else to match.
 
 ## Starting points from strand 1
 
-* The invariants I1 to I8 in [the sandbox specification](../docs/spec/sandbox.md#invariants) map to planned theorems `THM-01` to `THM-11` in [`project/plan.toml`](../project/plan.toml).
+* The invariants I1 to I8 in [the sandbox specification](../docs/spec/sandbox.md#invariants) map to planned theorems `THM-01` to `THM-12` in [`project/plan.toml`](../project/plan.toml).
 * The reference model in [`sandbox/model`](../sandbox/model) is the executable statement of the monitor’s operations; `Agentic_Model.thy` follows its structure so the scenario suite can cross-check the formal specification.
 * The `proof` column of the operations table and the planned theorems table in [progress.md](../docs/project/progress.md) track verification progress.

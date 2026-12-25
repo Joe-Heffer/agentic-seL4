@@ -1,0 +1,281 @@
+"""Run the monitor's C core and the reference model on the same requests.
+
+The core is compiled with fake_platform.c in place of the kernel and driven
+through ctypes, so this needs only a C compiler. It covers what the core
+decides. It says nothing about seL4: platform_sel4.c is not involved.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SANDBOX = Path(__file__).resolve().parent.parent
+MONITOR = SANDBOX / "monitor"
+HEADER = MONITOR / "include" / "agentic" / "monitor.h"
+sys.path.insert(0, str(SANDBOX / "model"))
+
+from agentic_model import Denied, Monitor, Obj  # noqa: E402
+
+CC = shutil.which("cc")
+CONSTANTS = {name: int(value) for name, value in
+             re.findall(r"AGENTIC_(\w+) = (\d+),", HEADER.read_text(encoding="utf-8"))}
+OPS = {k.removeprefix("OP_").lower(): v for k, v in CONSTANTS.items() if k.startswith("OP_")}
+OK, CLEANUP_FAILED, KERNEL_ERROR, BAD_REQUEST = (
+    CONSTANTS[k] for k in ("OK", "CLEANUP_FAILED", "KERNEL_ERROR", "BAD_REQUEST"))
+
+RIGHTS = ("read", "write", "call", "grant")
+LABELS = ("credentials", "personal")
+KINDS = ("buffer", "store", "tool", "sanitiser")
+PDS = ("agent", "helper", "server")
+# name, kind, label, clearance (None admits everything), has a server
+OBJECTS = (
+    ("scratch", "buffer", (), None, True),
+    ("private", "buffer", LABELS, None, True),
+    ("mixed", "buffer", LABELS, ("credentials",), False),
+    ("vault", "store", ("credentials",), None, False),
+    ("people", "store", ("personal",), None, False),
+    ("net", "tool", (), (), True),
+    ("internal", "tool", (), None, True),
+    ("partial", "tool", (), ("credentials",), True),
+    ("clean", "sanitiser", (), None, True),
+)
+MAX_BADGE = 40
+_build = None
+lib = None
+
+
+def bits(names, order):
+    return sum(1 << order.index(n) for n in names)
+
+
+def setUpModule():
+    global _build, lib
+    if CC is None:
+        raise unittest.SkipTest("no C compiler")
+    _build = tempfile.TemporaryDirectory()
+    out = Path(_build.name) / "libcore.so"
+    subprocess.run([CC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
+                    f"-I{MONITOR / 'include'}", str(MONITOR / "src" / "core.c"),
+                    str(SANDBOX / "tests" / "fake_platform.c"), "-o", str(out)], check=True)
+    lib = ctypes.CDLL(str(out))
+    lib.fake_taint.restype = ctypes.c_uint64
+    for name in ("add_pd", "add_object", "running", "failed", "live", "mapped", "dirty"):
+        getattr(lib, f"fake_{name}").restype = ctypes.c_bool
+
+
+def tearDownModule():
+    if _build is not None:
+        _build.cleanup()
+
+
+class Pair:
+    """The core and the model, set up alike and given the same requests."""
+
+    def __init__(self):
+        self.model = Monitor()
+        lib.fake_reset()
+        for pd in PDS:
+            self.model.add_pd(pd)
+            assert lib.fake_add_pd()
+        for name, kind, label, clearance, served in OBJECTS:
+            self.model.add_object(Obj(
+                name, kind, label=frozenset(label),
+                clearance=None if clearance is None else frozenset(clearance),
+                server="server" if served else None, sink="net" if kind == "sanitiser" else None))
+            assert lib.fake_add_object(
+                KINDS.index(kind), ctypes.c_uint64(bits(label, LABELS)),
+                ctypes.c_uint64(2**64 - 1 if clearance is None else bits(clearance, LABELS)),
+                PDS.index("server") if served else 2**32 - 1)
+        self.names = [o[0] for o in OBJECTS]
+
+    def core(self, op, *args):
+        value = ctypes.c_uint64()
+        array = (ctypes.c_uint64 * max(len(args), 1))(*args)
+        status = lib.fake_request(ctypes.c_uint64(op), array, len(args), ctypes.byref(value))
+        return status, value.value
+
+    def request(self, op, holder, target, *rest):
+        """Returns ((core allowed, value), (model allowed, value))."""
+        args = [PDS.index(holder)]
+        if op == "taint":
+            args.append(bits(target, LABELS))
+            call = lambda: self.model.taint(holder, target)  # noqa: E731
+        elif op in ("narrow", "revoke"):
+            args.append(target)
+            if op == "narrow":
+                args.append(bits(rest[0], RIGHTS))
+            call = lambda: getattr(self.model, op)((holder, target), *rest)  # noqa: E731
+        else:
+            args.append(self.names.index(target))
+            args += [bits(r, RIGHTS) if isinstance(r, frozenset) else r for r in rest]
+            call = lambda: getattr(self.model, op)(holder, target, *rest)  # noqa: E731
+        status, value = self.core(OPS[op], *args)
+        try:
+            result = call()
+        except Denied:
+            return (status == OK, None), (False, None)
+        if op in ("grant", "mint", "declassify"):
+            result = result[1]
+        elif op == "taint":
+            result = bits(result, LABELS)
+        else:
+            result = 0
+        return (status == OK, value), (True, result)
+
+    def core_state(self):
+        caps = {(pd, s): lib.fake_rights(i, s) for i, pd in enumerate(PDS)
+                for s in range(1, lib.fake_slots(i) + 1) if lib.fake_live(i, s)}
+        return {
+            "taint": {pd: lib.fake_taint(i) for i, pd in enumerate(PDS)},
+            "running": {pd: lib.fake_running(i) for i, pd in enumerate(PDS)},
+            "caps": caps,
+            "mapped": {o: {pd for i, pd in enumerate(PDS) if lib.fake_mapped(n, i)}
+                       for n, o in enumerate(self.names)},
+            "dirty": {o for n, o in enumerate(self.names) if lib.fake_dirty(n)},
+            "queued": self._messages(lib.fake_queued),
+            "inflight": self._messages(lib.fake_inflight),
+        }
+
+    def _messages(self, count):
+        return sorted((o, b) for n, o in enumerate(self.names)
+                      for b in range(1, MAX_BADGE + 1) for _ in range(count(n, b)))
+
+    def model_state(self):
+        m = self.model
+        return {
+            "taint": {pd: bits(m.pds[pd].taint, LABELS) for pd in PDS},
+            "running": {pd: m.pds[pd].running for pd in PDS},
+            "caps": {c.id: bits(c.rights, RIGHTS) for c in m.caps.values() if c.holder in PDS},
+            "mapped": {o: set(m.objects[o].mapped) for o in self.names},
+            "dirty": {o for o in self.names if m.objects[o].contents},
+            "queued": sorted((o, q[0]) for o in self.names for q in m.objects[o].queue),
+            "inflight": sorted((o, q[0]) for o in self.names for q in m.objects[o].inflight),
+        }
+
+    def disturb(self, rng):
+        """Leave shared state behind, as agents and servers would."""
+        n = rng.randrange(len(self.names))
+        o = self.model.objects[self.names[n]]
+        if o.kind in ("buffer", "store"):
+            o.contents = "data"
+            lib.fake_write(n)
+            return
+        live = [c for c in self.model.caps.values() if c.obj == o.name and c.badge]
+        if live:
+            cap = rng.choice(live)
+            if "write" in cap.rights:
+                o.queue.append((cap.badge, cap.holder, "message"))
+                lib.fake_queue(n, cap.badge)
+            if "call" in cap.rights:
+                o.inflight.append((cap.badge, cap.holder, "call"))
+                lib.fake_hold(n, cap.badge)
+
+
+def held_rights(holder, slot):
+    held = lib.fake_rights(PDS.index(holder), slot)
+    return frozenset(r for i, r in enumerate(RIGHTS) if held >> i & 1)
+
+
+def random_request(rng, live):
+    op = rng.choice(tuple(OPS))
+    holder = rng.choice(PDS)
+    rights = frozenset(r for r in RIGHTS if rng.random() < 0.5)
+    if op == "taint":
+        return op, holder, frozenset(rng.sample(LABELS, rng.randint(0, 1)))
+    if op in ("narrow", "revoke"):
+        slot = rng.randint(1, 8)
+        if live and rng.random() < 0.8:
+            holder, slot = rng.choice(live)
+        if op == "revoke":
+            return op, holder, slot
+        if live and rng.random() < 0.5:
+            rights &= held_rights(holder, slot)
+        return op, holder, slot, rights
+    target = rng.choice(OBJECTS)[0]
+    if op == "grant":
+        return op, holder, target, rights
+    badge = rng.randint(0, MAX_BADGE)
+    return (op, holder, target, rights, badge) if op == "mint" else (op, holder, target, badge)
+
+
+class CoreMatchesModel(unittest.TestCase):
+    def test_random_requests(self):
+        allowed = dict.fromkeys(OPS, 0)
+        for seed in range(120):
+            rng = random.Random(seed)
+            pair = Pair()
+            history = []
+            for _ in range(40):
+                pair.disturb(rng)
+                request = random_request(rng, sorted(pair.core_state()["caps"]))
+                history.append(request)
+                core, model = pair.request(*request)
+                self.assertEqual(core, model, (seed, history))
+                self.assertEqual(pair.core_state(), pair.model_state(), (seed, history))
+                allowed[request[0]] += core[0]
+        # Guards against a generator whose requests are all refused.
+        for op, count in allowed.items():
+            self.assertGreater(count, 50, op)
+
+
+class FailureHandling(unittest.TestCase):
+    """The model never fails, so these check the specification directly."""
+
+    def test_failed_clean_up_leaves_the_holder_suspended(self):
+        agent, internal = PDS.index("agent"), [o[0] for o in OBJECTS].index("internal")
+        # suspend, revoke, abort
+        for call in (1, 2, 3):
+            pair = Pair()
+            self.assertEqual(pair.core(OPS["mint"], agent, internal, 1 << RIGHTS.index("call"), 1), (OK, 1))
+            lib.fake_fail_after(call)
+            self.assertEqual(pair.core(OPS["revoke"], agent, 1)[0], CLEANUP_FAILED)
+            self.assertTrue(lib.fake_failed(agent))
+            # No later request resumes it.
+            pair.core(OPS["revoke"], agent, 1)
+            pair.core(OPS["taint"], agent, 1)
+            self.assertEqual(lib.fake_running(agent), call == 1)  # call 1: suspend itself failed
+
+    def test_failed_install_issues_nothing(self):
+        pair = Pair()
+        lib.fake_fail_after(1)
+        internal = pair.names.index("internal")
+        self.assertEqual(pair.core(OPS["mint"], 0, internal, 1 << RIGHTS.index("call"), 1), (KERNEL_ERROR, 0))
+        self.assertEqual(lib.fake_slots(0), 0)
+
+    def test_every_single_failure_in_a_grant_is_reported(self):
+        reported = 0
+        for call in range(1, 20):
+            pair = Pair()
+            buffer = pair.names.index("mixed")
+            pair.core(OPS["grant"], 1, buffer, 3)
+            pair.core(OPS["mint"], 0, pair.names.index("net"), 1 << RIGHTS.index("call"), 1)
+            lib.fake_fail_after(call)
+            status, _ = pair.core(OPS["grant"], 0, buffer, 3)
+            if status == OK:
+                break
+            reported += 1
+            self.assertIn(status, (KERNEL_ERROR, CLEANUP_FAILED))
+            # A domain that holds an outbound right it should have lost is stopped.
+            if lib.fake_taint(0) and lib.fake_rights(0, 1):
+                self.assertFalse(lib.fake_running(0))
+        self.assertGreater(reported, 8)
+        self.assertLess(reported, 19)
+
+    def test_malformed_requests_are_refused(self):
+        pair = Pair()
+        for op, args in ((0, ()), (7, (0, 0)), (OPS["grant"], (0, 0)), (OPS["taint"], (0,)),
+                         (OPS["grant"], (2**32, 0, 1)), (OPS["grant"], (0, 0, 2**32 + 1)),
+                         (OPS["revoke"], (0, 2**32 + 1))):
+            self.assertEqual(pair.core(op, *args)[0], BAD_REQUEST, (op, args))
+
+
+if __name__ == "__main__":
+    unittest.main()

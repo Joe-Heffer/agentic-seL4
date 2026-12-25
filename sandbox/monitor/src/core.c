@@ -1,0 +1,520 @@
+/*
+ * Policy core of the capability monitor. Mirrors sandbox/model, operation by
+ * operation; sandbox/tests/test_core.py runs both on the same requests.
+ *
+ * Not covered yet: capabilities that a domain copies or passes on. The kernel's
+ * derivation tree removes them, but this code does not know who holds them, so
+ * it cannot suspend those domains or clean up after them (issue #66).
+ */
+
+#include <agentic/core.h>
+#include <agentic/platform.h>
+
+#define MEMORY_RIGHTS ((uint32_t)(AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE))
+#define OUTBOUND_RIGHTS ((uint32_t)(AGENTIC_RIGHT_WRITE | AGENTIC_RIGHT_CALL))
+
+static struct agentic_reply reply(agentic_status_t status, uint64_t value)
+{
+    struct agentic_reply r;
+    r.status = status;
+    r.value = value;
+    return r;
+}
+
+static bool is_memory(const struct agentic_object *o)
+{
+    return o->kind == AGENTIC_KIND_BUFFER || o->kind == AGENTIC_KIND_STORE;
+}
+
+/* Invariant I5: may a domain with this taint hold write or call on the object? */
+static bool admits(const struct agentic_object *o, agentic_label_t taint)
+{
+    if (is_memory(o) && (taint & ~o->label) != 0) {
+        return false;
+    }
+    return (taint & ~o->clearance) == 0;
+}
+
+/* ------------------------------------------------------------------------
+ * Suspension (clean-up steps 1 and 6)
+ * --------------------------------------------------------------------- */
+
+/* Returns false if the domain could still be running. */
+static bool suspend(struct agentic_monitor *m, agentic_pd_id_t pd)
+{
+    struct agentic_pd *p = &m->pds[pd];
+    bool ok = true;
+
+    if (p->suspensions == 0 && !p->failed) {
+        ok = agentic_plat_suspend(pd);
+    }
+    p->suspensions++;
+    return ok;
+}
+
+/* With ok = false the domain stays suspended for good. */
+static bool resume(struct agentic_monitor *m, agentic_pd_id_t pd, bool ok)
+{
+    struct agentic_pd *p = &m->pds[pd];
+
+    if (!ok) {
+        p->failed = true;
+    }
+    p->suspensions--;
+    if (p->suspensions == 0 && !p->failed) {
+        if (!agentic_plat_resume(pd)) {
+            p->failed = true;
+        }
+    }
+    return !p->failed;
+}
+
+/* ------------------------------------------------------------------------
+ * Clean-up (steps 3 to 5). The holder is suspended and the kernel has already
+ * removed the rights. Later steps run even if an earlier one fails.
+ * --------------------------------------------------------------------- */
+
+static bool holder_has(const struct agentic_monitor *m, agentic_pd_id_t pd,
+                       agentic_object_id_t object, uint32_t rights)
+{
+    for (uint32_t s = 1; s <= m->pds[pd].slots; s++) {
+        const struct agentic_cap *c = &m->pds[pd].caps[s];
+        if (c->live && c->object == object && (c->rights & rights) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool has_client(const struct agentic_monitor *m, const struct agentic_object *o)
+{
+    for (uint32_t pd = 0; pd < m->pd_count; pd++) {
+        if (o->mapped[pd] && pd != o->server) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool clean_up(struct agentic_monitor *m, agentic_pd_id_t holder, agentic_object_id_t object,
+                     uint32_t badge, uint32_t removed)
+{
+    struct agentic_object *o = &m->objects[object];
+    bool ok = true;
+
+    if (o->kind == AGENTIC_KIND_BUFFER && (removed & MEMORY_RIGHTS) != 0) {
+        bool keeps = holder_has(m, holder, object, MEMORY_RIGHTS);
+        if (!keeps && o->mapped[holder]) {
+            if (agentic_plat_unmap(holder, object)) {
+                o->mapped[holder] = false;
+            } else {
+                ok = false;
+            }
+        }
+        /* If the holder's taint is above the label, a wipe now would tell the
+         * server about it. The next grant wipes the buffer instead. */
+        if (holder != o->server && !has_client(m, o)
+            && (m->pds[holder].taint & ~o->label) == 0) {
+            if (!agentic_plat_wipe(object)) {
+                ok = false;
+            }
+        }
+    }
+    /* A badge is never reused, so it identifies this capability alone. */
+    if (!is_memory(o) && (removed & AGENTIC_RIGHT_WRITE) != 0) {
+        if (!agentic_plat_drain(object, badge)) {
+            ok = false;
+        }
+    }
+    if (!is_memory(o) && (removed & AGENTIC_RIGHT_CALL) != 0) {
+        if (!agentic_plat_abort(object, badge)) {
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+/* Reduce a capability's rights without touching its descendants. */
+static bool cut_off(struct agentic_monitor *m, agentic_pd_id_t pd, uint32_t slot, uint32_t rights)
+{
+    struct agentic_cap *c = &m->pds[pd].caps[slot];
+    uint32_t removed = c->rights & ~rights;
+    bool ok = suspend(m, pd);
+
+    if (agentic_plat_cut_off(pd, slot, rights)) {
+        c->rights = rights;
+        if (!clean_up(m, pd, c->object, c->badge, removed)) {
+            ok = false;
+        }
+    } else {
+        ok = false;
+    }
+    return resume(m, pd, ok);
+}
+
+static bool raise_taint(struct agentic_monitor *m, agentic_pd_id_t pd, agentic_label_t labels)
+{
+    struct agentic_pd *p = &m->pds[pd];
+    bool ok = true;
+
+    p->taint |= labels;
+    for (uint32_t s = 1; s <= p->slots; s++) {
+        struct agentic_cap *c = &p->caps[s];
+        if (c->live && (c->rights & OUTBOUND_RIGHTS) != 0
+            && !admits(&m->objects[c->object], p->taint)) {
+            if (!cut_off(m, pd, s, c->rights & ~OUTBOUND_RIGHTS)) {
+                ok = false;
+            }
+        }
+    }
+    return ok;
+}
+
+/* Take a buffer back from its previous client and wipe it. This runs for every
+ * grant: skipping it would show who held the buffer before. */
+static bool change_client(struct agentic_monitor *m, agentic_object_id_t object,
+                          agentic_pd_id_t holder)
+{
+    struct agentic_object *o = &m->objects[object];
+    bool ok = true;
+
+    for (uint32_t pd = 0; pd < m->pd_count; pd++) {
+        if (pd != o->server && pd != holder
+            && (o->mapped[pd] || holder_has(m, pd, object, AGENTIC_RIGHTS_ALL))) {
+            bool failed_before = m->pds[pd].failed;
+            bool pd_ok = suspend(m, pd);
+            for (uint32_t s = 1; s <= m->pds[pd].slots; s++) {
+                struct agentic_cap *c = &m->pds[pd].caps[s];
+                if (c->live && c->object == object && c->rights != 0) {
+                    if (agentic_plat_cut_off(pd, s, 0)) {
+                        c->rights = 0;
+                    } else {
+                        pd_ok = false;
+                    }
+                }
+            }
+            if (o->mapped[pd]) {
+                if (agentic_plat_unmap(pd, object)) {
+                    o->mapped[pd] = false;
+                } else {
+                    pd_ok = false;
+                }
+            }
+            if (!resume(m, pd, pd_ok) && !(failed_before && pd_ok)) {
+                ok = false;
+            }
+        }
+    }
+    if (!agentic_plat_wipe(object)) {
+        ok = false;
+    }
+    return ok;
+}
+
+/* ------------------------------------------------------------------------
+ * Issuing capabilities
+ * --------------------------------------------------------------------- */
+
+static struct agentic_reply issue(struct agentic_monitor *m, agentic_pd_id_t holder,
+                                  agentic_object_id_t object, uint32_t rights, uint32_t badge)
+{
+    struct agentic_pd *p = &m->pds[holder];
+    struct agentic_cap *c;
+    uint32_t slot;
+
+    if (p->slots >= AGENTIC_MAX_SLOTS) {
+        return reply(AGENTIC_NO_SPACE, 0);
+    }
+    slot = p->slots + 1u;
+    if (!agentic_plat_install(holder, slot, object, rights, badge)) {
+        return reply(AGENTIC_KERNEL_ERROR, 0);
+    }
+    p->slots = slot;
+    c = &p->caps[slot];
+    c->live = true;
+    c->object = object;
+    c->rights = rights;
+    c->issued = rights;
+    c->badge = badge;
+    return reply(AGENTIC_OK, slot);
+}
+
+static agentic_status_t use_badge(struct agentic_object *o, uint64_t badge)
+{
+    if (badge == 0 || badge > AGENTIC_MAX_BADGE) {
+        return AGENTIC_DENIED;
+    }
+    if (o->badge_used[badge]) {
+        return AGENTIC_BADGE_IN_USE;
+    }
+    o->badge_used[badge] = true;
+    return AGENTIC_OK;
+}
+
+static bool valid_rights(uint32_t rights)
+{
+    return rights != 0 && (rights & ~AGENTIC_RIGHTS_ALL) == 0;
+}
+
+/* ------------------------------------------------------------------------
+ * Operations
+ * --------------------------------------------------------------------- */
+
+struct agentic_reply agentic_grant(struct agentic_monitor *m, agentic_pd_id_t holder,
+                                   agentic_object_id_t object, uint32_t rights)
+{
+    struct agentic_object *o;
+    struct agentic_reply r;
+    bool maps;
+    bool ok;
+
+    if (holder >= m->pd_count || object >= m->object_count) {
+        return reply(AGENTIC_NO_SUCH_OBJECT, 0);
+    }
+    if (!valid_rights(rights)) {
+        return reply(AGENTIC_BAD_RIGHTS, 0);
+    }
+    o = &m->objects[object];
+    if (!is_memory(o) || (rights & AGENTIC_RIGHT_CALL) != 0) {
+        return reply(AGENTIC_DENIED, 0);
+    }
+    maps = o->kind == AGENTIC_KIND_BUFFER && (rights & MEMORY_RIGHTS) != 0;
+    if (maps && holder != o->server) {
+        if (!change_client(m, object, holder)) {
+            return reply(AGENTIC_CLEANUP_FAILED, 0);
+        }
+    }
+    if ((rights & AGENTIC_RIGHT_WRITE) != 0 && !admits(o, m->pds[holder].taint)) {
+        return reply(AGENTIC_DENIED, 0);
+    }
+
+    /* The holder must not read before its taint is raised. */
+    ok = suspend(m, holder);
+    if (!ok) {
+        (void)resume(m, holder, false);
+        return reply(AGENTIC_KERNEL_ERROR, 0);
+    }
+    r = issue(m, holder, object, rights, 0);
+    if (r.status == AGENTIC_OK && maps) {
+        if (agentic_plat_map(holder, object, rights)) {
+            o->mapped[holder] = true;
+        } else {
+            ok = agentic_plat_revoke(holder, (uint32_t)r.value);
+            m->pds[holder].caps[r.value].live = !ok;
+            r = reply(ok ? AGENTIC_KERNEL_ERROR : AGENTIC_CLEANUP_FAILED, 0);
+        }
+    }
+    if (r.status == AGENTIC_OK && (rights & AGENTIC_RIGHT_READ) != 0) {
+        ok = raise_taint(m, holder, o->label);
+        if (!ok) {
+            r.status = AGENTIC_CLEANUP_FAILED;
+        }
+    }
+    if (!resume(m, holder, ok) && r.status == AGENTIC_OK) {
+        r.status = AGENTIC_CLEANUP_FAILED;
+    }
+    return r;
+}
+
+struct agentic_reply agentic_mint(struct agentic_monitor *m, agentic_pd_id_t holder,
+                                  agentic_object_id_t object, uint32_t rights, uint64_t badge)
+{
+    struct agentic_object *o;
+    agentic_status_t status;
+
+    if (holder >= m->pd_count || object >= m->object_count) {
+        return reply(AGENTIC_NO_SUCH_OBJECT, 0);
+    }
+    if (!valid_rights(rights)) {
+        return reply(AGENTIC_BAD_RIGHTS, 0);
+    }
+    o = &m->objects[object];
+    if (o->kind != AGENTIC_KIND_TOOL) {
+        return reply(AGENTIC_DENIED, 0);
+    }
+    status = use_badge(o, badge);
+    if (status != AGENTIC_OK) {
+        return reply(status, 0);
+    }
+    if ((rights & OUTBOUND_RIGHTS) != 0 && !admits(o, m->pds[holder].taint)) {
+        return reply(AGENTIC_DENIED, 0);
+    }
+    return issue(m, holder, object, rights, (uint32_t)badge);
+}
+
+struct agentic_reply agentic_declassify(struct agentic_monitor *m, agentic_pd_id_t holder,
+                                        agentic_object_id_t object, uint64_t badge)
+{
+    struct agentic_object *o;
+    agentic_status_t status;
+
+    if (holder >= m->pd_count || object >= m->object_count) {
+        return reply(AGENTIC_NO_SUCH_OBJECT, 0);
+    }
+    o = &m->objects[object];
+    if (o->kind != AGENTIC_KIND_SANITISER) {
+        return reply(AGENTIC_DENIED, 0);
+    }
+    status = use_badge(o, badge);
+    if (status != AGENTIC_OK) {
+        return reply(status, 0);
+    }
+    return issue(m, holder, object, AGENTIC_RIGHT_CALL, (uint32_t)badge);
+}
+
+static bool valid_slot(const struct agentic_monitor *m, agentic_pd_id_t holder, uint32_t slot)
+{
+    return holder < m->pd_count && slot != 0 && slot <= m->pds[holder].slots
+           && m->pds[holder].caps[slot].live;
+}
+
+struct agentic_reply agentic_narrow(struct agentic_monitor *m, agentic_pd_id_t holder,
+                                    uint32_t slot, uint32_t rights)
+{
+    struct agentic_cap *c;
+    uint32_t kept;
+    uint32_t removed;
+    bool ok;
+
+    if (!valid_slot(m, holder, slot)) {
+        return reply(AGENTIC_NO_SUCH_SLOT, 0);
+    }
+    c = &m->pds[holder].caps[slot];
+    /* Compared with what was issued: a refusal because of a cut-off would
+     * leave the descendants in place, which their holders could see. */
+    if ((rights & ~c->issued) != 0) {
+        return reply(AGENTIC_BAD_RIGHTS, 0);
+    }
+    kept = rights & c->rights;
+    removed = c->rights & ~kept;
+    ok = suspend(m, holder);
+    if (agentic_plat_narrow(holder, slot, kept)) {
+        c->rights = kept;
+        c->issued = rights;
+        if (removed != 0 && !clean_up(m, holder, c->object, c->badge, removed)) {
+            ok = false;
+        }
+    } else {
+        ok = false;
+    }
+    ok = resume(m, holder, ok);
+    return reply(ok ? AGENTIC_OK : AGENTIC_CLEANUP_FAILED, 0);
+}
+
+struct agentic_reply agentic_revoke(struct agentic_monitor *m, agentic_pd_id_t holder,
+                                    uint32_t slot)
+{
+    struct agentic_cap *c;
+    bool ok;
+
+    if (!valid_slot(m, holder, slot)) {
+        return reply(AGENTIC_NO_SUCH_SLOT, 0);
+    }
+    c = &m->pds[holder].caps[slot];
+    ok = suspend(m, holder);
+    if (agentic_plat_revoke(holder, slot)) {
+        c->live = false;
+        if (!clean_up(m, holder, c->object, c->badge, c->rights)) {
+            ok = false;
+        }
+    } else {
+        ok = false;
+    }
+    ok = resume(m, holder, ok);
+    return reply(ok ? AGENTIC_OK : AGENTIC_CLEANUP_FAILED, 0);
+}
+
+struct agentic_reply agentic_taint(struct agentic_monitor *m, agentic_pd_id_t holder,
+                                   agentic_label_t labels)
+{
+    bool ok;
+
+    if (holder >= m->pd_count) {
+        return reply(AGENTIC_NO_SUCH_OBJECT, 0);
+    }
+    ok = raise_taint(m, holder, labels);
+    return reply(ok ? AGENTIC_OK : AGENTIC_CLEANUP_FAILED, m->pds[holder].taint);
+}
+
+/* ------------------------------------------------------------------------
+ * Set-up and requests
+ * --------------------------------------------------------------------- */
+
+void agentic_init(struct agentic_monitor *m)
+{
+    /* The caller provides zeroed memory, as static storage is. */
+    m->pd_count = 0;
+    m->object_count = 0;
+}
+
+bool agentic_add_pd(struct agentic_monitor *m)
+{
+    if (m->pd_count >= AGENTIC_MAX_PDS) {
+        return false;
+    }
+    m->pd_count++;
+    return true;
+}
+
+bool agentic_add_object(struct agentic_monitor *m, agentic_kind_t kind, agentic_label_t label,
+                        agentic_label_t clearance, agentic_pd_id_t server)
+{
+    struct agentic_object *o;
+
+    if (m->object_count >= AGENTIC_MAX_OBJECTS) {
+        return false;
+    }
+    if (server != AGENTIC_NO_SERVER && server >= m->pd_count) {
+        return false;
+    }
+    o = &m->objects[m->object_count];
+    o->kind = kind;
+    o->label = label;
+    /* A sanitiser is trusted to declassify, so it admits every label. */
+    o->clearance = kind == AGENTIC_KIND_SANITISER ? AGENTIC_LABEL_ALL : clearance;
+    o->server = server;
+    if (kind == AGENTIC_KIND_BUFFER && server != AGENTIC_NO_SERVER) {
+        o->mapped[server] = true;
+    }
+    m->object_count++;
+    return true;
+}
+
+struct agentic_reply agentic_dispatch(struct agentic_monitor *m, uint64_t op,
+                                      const uint64_t *args, uint32_t count)
+{
+    uint32_t want = 0;
+
+    if (op == AGENTIC_OP_MINT) {
+        want = 4;
+    } else if (op == AGENTIC_OP_GRANT || op == AGENTIC_OP_NARROW || op == AGENTIC_OP_DECLASSIFY) {
+        want = 3;
+    } else if (op == AGENTIC_OP_REVOKE || op == AGENTIC_OP_TAINT) {
+        want = 2;
+    }
+    if (want == 0 || count != want || args[0] > UINT32_MAX) {
+        return reply(AGENTIC_BAD_REQUEST, 0);
+    }
+    if (op == AGENTIC_OP_TAINT) {
+        return agentic_taint(m, (uint32_t)args[0], args[1]);
+    }
+    if (args[1] > UINT32_MAX) {
+        return reply(AGENTIC_BAD_REQUEST, 0);
+    }
+    if (op == AGENTIC_OP_REVOKE) {
+        return agentic_revoke(m, (uint32_t)args[0], (uint32_t)args[1]);
+    }
+    if (op == AGENTIC_OP_DECLASSIFY) {
+        return agentic_declassify(m, (uint32_t)args[0], (uint32_t)args[1], args[2]);
+    }
+    if (args[2] > UINT32_MAX) {
+        return reply(AGENTIC_BAD_REQUEST, 0);
+    }
+    if (op == AGENTIC_OP_GRANT) {
+        return agentic_grant(m, (uint32_t)args[0], (uint32_t)args[1], (uint32_t)args[2]);
+    }
+    if (op == AGENTIC_OP_NARROW) {
+        return agentic_narrow(m, (uint32_t)args[0], (uint32_t)args[1], (uint32_t)args[2]);
+    }
+    return agentic_mint(m, (uint32_t)args[0], (uint32_t)args[1], (uint32_t)args[2], args[3]);
+}

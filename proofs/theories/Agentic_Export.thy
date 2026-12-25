@@ -35,7 +35,6 @@ where
     o_name = nm,
     o_kind = k,
     o_label = set lbl,
-    o_base_label = set lbl,
     o_clearance = map_option set clr,
     o_external = ext,
     o_contents = cnt,
@@ -44,6 +43,7 @@ where
     o_sink = snk,
     o_filter = flt,
     o_mapped = {},
+    o_badges = {},
     o_queue = [],
     o_inflight = [],
     o_received = []

@@ -37,11 +37,19 @@ definition monitor_pd :: pd_id where
 
 section \<open>State records\<close>
 
+text \<open>
+  c_id names a capability inside the monitor. Its holder sees only c_slot, which is
+  counted for each holder. c_issued is what the monitor issued: a cut-off takes
+  rights out of c_rights and leaves c_issued, so that copies can still be revoked.
+\<close>
+
 record cap =
   c_id     :: cap_id
+  c_slot   :: nat
   c_holder :: pd_id
   c_obj    :: obj_id
   c_rights :: "right set"
+  c_issued :: "right set"
   c_badge  :: "badge option"
   c_parent :: "cap_id option"
 
@@ -49,7 +57,6 @@ record obj_state =
   o_name       :: obj_id
   o_kind       :: obj_kind
   o_label      :: label
-  o_base_label :: label
   o_clearance  :: clearance
   o_external   :: bool
   o_contents   :: string
@@ -58,6 +65,7 @@ record obj_state =
   o_sink       :: "obj_id option"
   o_filter     :: "string \<Rightarrow> bool"  (* abstract sanitiser filter: True admits *)
   o_mapped     :: "pd_id set"
+  o_badges     :: "badge set"
   o_queue      :: "(badge \<times> pd_id \<times> string) list"
   o_inflight   :: "(badge \<times> pd_id \<times> string) list"
   o_received   :: "string list"
@@ -66,6 +74,7 @@ record pd_state =
   p_name    :: pd_id
   p_taint   :: label
   p_running :: bool
+  p_slots   :: nat
 
 record monitor_state =
   m_objects   :: "obj_id \<rightharpoonup> obj_state"
@@ -76,9 +85,20 @@ record monitor_state =
 
 section \<open>Flow admissibility\<close>
 
+text \<open>
+  A buffer or store admits only labels within its own, so a write never raises
+  the label of memory (Obj.admits in monitor.py).
+\<close>
+
+definition eff_clearance :: "obj_state \<Rightarrow> clearance" where
+  "eff_clearance obj \<equiv>
+    if o_kind obj = Buffer \<or> o_kind obj = Store then
+      Some (case o_clearance obj of None \<Rightarrow> o_label obj | Some c \<Rightarrow> c \<inter> o_label obj)
+    else o_clearance obj"
+
 definition admits :: "obj_state \<Rightarrow> label \<Rightarrow> bool" where
   "admits obj lbl \<equiv>
-    case o_clearance obj of
+    case eff_clearance obj of
       None \<Rightarrow> True
     | Some c \<Rightarrow> lbl \<subseteq> c"
 

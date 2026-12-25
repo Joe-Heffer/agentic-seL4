@@ -14,10 +14,19 @@ import socket
 import tempfile
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
+
+from .isabelle_tools import (
+    IsabelleMessage,
+    char_to_symbol_offset,
+    extract_goals,
+    parse_failure,
+    parse_messages,
+    tool_findings,
+)
 
 
 @dataclass
@@ -29,6 +38,13 @@ class CheckResult:
     nitpick_counterexample: str | None = None
     timed_out: bool = False
     elapsed_s: float = 0.0
+    messages: list[IsabelleMessage] = field(default_factory=list)
+    # The server or session failed, so the snippet itself was not judged.
+    backend_error: bool = False
+
+
+class SessionStartError(Exception):
+    """The server could not start the requested session."""
 
 
 class IsabelleBackend(Protocol):
@@ -38,11 +54,77 @@ class IsabelleBackend(Protocol):
         theory_source: str,
         *,
         timeout_s: float = 30.0,
+        extra_theories: Mapping[str, str] | None = None,
     ) -> CheckResult: ...
 
 
+class _ServerConnection:
+    """One authenticated connection to an ``isabelle server``, with a deadline."""
+
+    def __init__(self, host: str, port: int, password: str, timeout_s: float) -> None:
+        self.set_timeout(timeout_s)
+        self.task: str | None = None
+        self.sock = socket.create_connection((host, port), timeout=timeout_s)
+        self.rfile = self.sock.makefile("rb")
+        try:
+            self.sock.sendall((password + "\n").encode("utf-8"))
+            handshake = self._readline()
+            if not handshake.startswith("OK"):
+                raise ConnectionError(f"isabelle server handshake failed: {handshake}")
+        except BaseException:
+            self.close()
+            raise
+
+    def set_timeout(self, timeout_s: float) -> None:
+        self.deadline = time.monotonic() + timeout_s
+
+    def _readline(self) -> str:
+        # NOTE messages keep arriving during a check, so a timeout on each read
+        # would not bound the total time.
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        self.sock.settimeout(remaining)
+        line = self.rfile.readline()
+        if not line:
+            raise ConnectionError("isabelle server closed connection")
+        return line.decode("utf-8", errors="replace").strip()
+
+    def post(self, command: str, args: dict | None = None) -> None:
+        payload = command if args is None else f"{command} {json.dumps(args)}"
+        self.sock.sendall((payload + "\n").encode("utf-8"))
+
+    def command(self, command: str, args: dict | None = None) -> tuple[str, dict]:
+        self.task = None
+        self.post(command, args)
+        while True:
+            text = self._readline()
+            head, sep, rest = text.partition(" ")
+            if head not in ("OK", "ERROR", "FAILED", "FINISHED"):
+                continue  # NOTE lines, blank lines and message length headers
+            body = json.loads(rest) if sep and rest.startswith("{") else {"raw": rest}
+            # Asynchronous commands reply OK {"task": "..."}, then NOTE lines and a
+            # terminal FINISHED or FAILED.
+            if head == "OK" and "task" in body and len(body) == 1:
+                self.task = str(body["task"])
+                continue
+            if self.task is not None and str(body.get("task", self.task)) != self.task:
+                continue
+            self.task = None
+            return head, body
+
+    def close(self) -> None:
+        self.rfile.close()
+        self.sock.close()
+
+
 class IsabelleServerBackend:
-    """TCP JSON-line client for a running headless ``isabelle server``."""
+    """TCP JSON-line client for a running headless ``isabelle server``.
+
+    By default each check starts and stops its own session. With ``keep_session``
+    the session named by ``session_id`` is reused, and stays running afterwards.
+    Such an instance must not be shared between threads.
+    """
 
     def __init__(
         self,
@@ -55,6 +137,8 @@ class IsabelleServerBackend:
         options: tuple[str, ...] | list[str] = ("quick_and_dirty=false",),
         scratch_dir: str | Path | None = None,
         container_scratch_dir: str | Path | None = None,
+        keep_session: bool = False,
+        session_id: str | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -66,39 +150,53 @@ class IsabelleServerBackend:
         self.container_scratch_dir = (
             str(container_scratch_dir) if container_scratch_dir is not None else None
         )
+        self.keep_session = keep_session
+        self.session_id = session_id
 
-    def _send_command(
-        self,
-        sock: socket.socket,
-        rfile,
-        command: str,
-        args: dict | None = None,
-    ) -> tuple[str, dict]:
-        payload = command if args is None else f"{command} {json.dumps(args)}"
-        sock.sendall((payload + "\n").encode("utf-8"))
-        pending_task: str | None = None
-        while True:
-            line = rfile.readline()
-            if not line:
-                raise ConnectionError("isabelle server closed connection")
-            text = line.decode("utf-8", errors="replace").strip()
-            if not text:
-                continue
-            head, sep, rest = text.partition(" ")
-            if head == "NOTE":
-                continue
-            body = json.loads(rest) if sep and rest.startswith("{") else {"raw": rest}
-            if head == "OK":
-                # Real Isabelle server async protocol: OK {"task": "..."}
-                # precedes NOTE lines and a terminal FINISHED/FAILED/ERROR.
-                if "task" in body and len(body) == 1:
-                    pending_task = str(body["task"])
-                    continue
-                return head, body
-            if head in ("ERROR", "FAILED", "FINISHED"):
-                if pending_task is not None and "task" in body and str(body["task"]) != pending_task:
-                    continue
-                return head, body
+    def _connect(self, timeout_s: float) -> _ServerConnection:
+        return _ServerConnection(self.host, self.port, self.password, timeout_s)
+
+    def _start_session(self, conn: _ServerConnection) -> str:
+        args: dict[str, object] = {"session": self.session}
+        if self.session_dirs:
+            args["dirs"] = list(self.session_dirs)
+        if self.options:
+            args["options"] = list(self.options)
+        status, body = conn.command("session_start", args)
+        if status not in ("OK", "FINISHED") or "session_id" not in body:
+            raise SessionStartError(f"session_start failed: {body}")
+        return str(body["session_id"])
+
+    def start_session(self, timeout_s: float) -> str:
+        """Start a session for later checks with ``keep_session``."""
+        conn = self._connect(timeout_s)
+        try:
+            self.session_id = self._start_session(conn)
+        except TimeoutError:
+            self._cancel(conn)
+            raise
+        finally:
+            conn.close()
+        return self.session_id
+
+    def stop_session(self, session_id: str) -> None:
+        """Stop a session, ignoring a server or session that is already gone."""
+        try:
+            conn = self._connect(10.0)
+            try:
+                conn.command("session_stop", {"session_id": session_id})
+            finally:
+                conn.close()
+        except OSError:
+            pass
+
+    @staticmethod
+    def _cancel(conn: _ServerConnection) -> None:
+        if conn.task is not None:
+            try:
+                conn.post("cancel", {"task": conn.task})
+            except OSError:
+                pass
 
     def check_snippet(
         self,
@@ -106,7 +204,9 @@ class IsabelleServerBackend:
         theory_source: str,
         *,
         timeout_s: float = 30.0,
+        extra_theories: Mapping[str, str] | None = None,
     ) -> CheckResult:
+        """Check a theory, with ``extra_theories`` placed beside it for its imports."""
         t0 = time.monotonic()
         parent_dir: str | None = None
         if self.scratch_dir is not None:
@@ -116,120 +216,115 @@ class IsabelleServerBackend:
         with tempfile.TemporaryDirectory(prefix="agentic_isa_", dir=parent_dir) as tmp:
             thy_dir = Path(tmp)
             os.chmod(thy_dir, 0o755)
-            thy_path = thy_dir / f"{theory_name}.thy"
-            thy_path.write_text(theory_source, encoding="utf-8")
-            os.chmod(thy_path, 0o644)
+            for name, source in {**(extra_theories or {}), theory_name: theory_source}.items():
+                thy_path = thy_dir / f"{name}.thy"
+                thy_path.write_text(source, encoding="utf-8")
+                os.chmod(thy_path, 0o644)
 
             if self.container_scratch_dir is not None:
                 master_dir = f"{self.container_scratch_dir.rstrip('/')}/{thy_dir.name}"
             else:
                 master_dir = str(thy_dir)
 
-            session_id: str | None = None
             try:
-                with socket.create_connection((self.host, self.port), timeout=timeout_s) as sock:
-                    sock.settimeout(timeout_s)
-                    rfile = sock.makefile("rb")
-                    try:
-                        # Handshake: send password, read server OK line
-                        sock.sendall((self.password + "\n").encode("utf-8"))
-                        handshake = rfile.readline().decode("utf-8", errors="replace").strip()
-                        if not handshake.startswith("OK"):
-                            return CheckResult(
-                                ok=False,
-                                errors=[f"isabelle server handshake failed: {handshake}"],
-                                elapsed_s=time.monotonic() - t0,
-                            )
-
-                        start_args: dict[str, object] = {"session": self.session}
-                        if self.session_dirs:
-                            start_args["dirs"] = list(self.session_dirs)
-                        if self.options:
-                            start_args["options"] = list(self.options)
-
-                        status, body = self._send_command(
-                            sock, rfile, "session_start", start_args
-                        )
-                        if status not in ("OK", "FINISHED") or "session_id" not in body:
-                            return CheckResult(
-                                ok=False,
-                                errors=[f"session_start failed: {body}"],
-                                elapsed_s=time.monotonic() - t0,
-                            )
-                        session_id = str(body["session_id"])
-
-                        status, body = self._send_command(
-                            sock,
-                            rfile,
-                            "use_theories",
-                            {
-                                "session_id": session_id,
-                                "theories": [theory_name],
-                                "master_dir": master_dir,
-                                "watchdog_timeout": max(1, int(timeout_s)),
-                            },
-                        )
-                        return self._parse_use_theories(status, body, time.monotonic() - t0)
-                    finally:
-                        if session_id is not None:
-                            try:
-                                self._send_command(
-                                    sock, rfile, "session_stop", {"session_id": session_id}
-                                )
-                            except OSError:
-                                pass
-                        rfile.close()
+                result = self._check(theory_name, master_dir, timeout_s)
             except TimeoutError:
-                return CheckResult(
-                    ok=False,
-                    errors=[f"Timed out after {timeout_s:.1f}s"],
-                    timed_out=True,
-                    elapsed_s=time.monotonic() - t0,
+                result = CheckResult(
+                    ok=False, errors=[f"Timed out after {timeout_s:.1f}s"], timed_out=True
                 )
+            except SessionStartError as exc:
+                result = CheckResult(ok=False, errors=[str(exc)], backend_error=True)
             except OSError as exc:
-                return CheckResult(
+                result = CheckResult(
                     ok=False,
                     errors=[f"isabelle server connection error: {exc}"],
-                    elapsed_s=time.monotonic() - t0,
+                    backend_error=True,
                 )
+            result.elapsed_s = time.monotonic() - t0
+            return result
+
+    def _check(self, theory_name: str, master_dir: str, timeout_s: float) -> CheckResult:
+        conn = self._connect(timeout_s)
+        session_id = self.session_id if self.keep_session else None
+        reused = session_id is not None
+        stop = True
+        try:
+            if session_id is None:
+                session_id = self._start_session(conn)
+            while True:
+                # The watchdog returns partial results when nothing has progressed
+                # for this long, so it fires a little before the hard deadline.
+                remaining = conn.deadline - time.monotonic()
+                watchdog = max(1, int(remaining - max(1.0, remaining / 10)))
+                use_args = {
+                    "session_id": session_id,
+                    "theories": [theory_name],
+                    "master_dir": master_dir,
+                }
+                status, body = conn.command(
+                    "use_theories", {**use_args, "watchdog_timeout": watchdog}
+                )
+                if not reused or not str(body.get("message", "")).startswith("No session"):
+                    break
+                # The kept session has gone, for example after a server restart.
+                reused = False
+                session_id = self._start_session(conn)
+            result = self._parse_use_theories(status, body, 0.0)
+            # A proof method that does not terminate keeps running after the
+            # watchdog fires; stopping the session is what ends it.
+            stop = not self.keep_session or result.timed_out or result.backend_error
+            if not stop:
+                conn.command("purge_theories", use_args)
+            return result
+        except OSError:
+            stop = True
+            self._cancel(conn)
+            raise
+        finally:
+            conn.close()
+            if session_id is not None and stop:
+                self.stop_session(session_id)
+            if self.keep_session:
+                self.session_id = None if stop else session_id
 
     @staticmethod
     def _parse_use_theories(status: str, body: dict, elapsed_s: float) -> CheckResult:
-        errors: list[str] = []
-        subgoals: list[str] = []
-        sledgehammer_hints: list[str] = []
-        nitpick_ce: str | None = None
-
-        for err in body.get("errors", []):
-            msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
-            errors.append(msg)
-            if "counterexample" in msg.lower() and nitpick_ce is None:
-                nitpick_ce = msg
-
-        for node in body.get("nodes", []):
-            for msg_obj in node.get("messages", []):
-                kind = msg_obj.get("kind", "")
-                text = msg_obj.get("message", "")
-                if kind == "error":
-                    errors.append(text)
-                elif "subgoal" in text.lower():
-                    subgoals.append(text)
-                elif "try this:" in text.lower():
-                    sledgehammer_hints.append(text)
-                elif "counterexample" in text.lower() and nitpick_ce is None:
-                    nitpick_ce = text
-
+        messages = parse_messages(body) if status == "FINISHED" else [parse_failure(body)]
+        nodes = body.get("nodes", [])
+        # The server calls a theory "ok" while it is still being checked, and also when
+        # it has no `end`, even with a proof left open. Neither is consolidated.
+        unfinished = [n for n in nodes if (n.get("status") or {}).get("consolidated") is False]
+        timed_out = any(
+            n["status"].get("running", 0) + n["status"].get("unprocessed", 0) > 0
+            for n in unfinished
+        )
+        if unfinished and not timed_out:
+            messages += [
+                IsabelleMessage(
+                    "error",
+                    "Theory is not finished: `end` is missing",
+                    str(n.get("theory_name", "")).rsplit(".", 1)[-1] or None,
+                )
+                for n in unfinished
+            ]
+        errors = [m.text for m in messages if m.kind == "error"]
+        found = tool_findings(messages)
+        if timed_out:
+            errors.append("Timed out with proof commands still running")
         ok = status == "FINISHED" and bool(body.get("ok", False)) and not errors
         if not ok and not errors:
             errors.append(f"use_theories returned {status}: {body.get('raw', body)}")
         return CheckResult(
             ok=ok,
             errors=errors,
-            subgoals=subgoals,
-            sledgehammer_hints=sledgehammer_hints,
-            nitpick_counterexample=nitpick_ce,
-            timed_out=False,
+            subgoals=[g for m in messages if m.kind == "error" for g in extract_goals(m.text)],
+            sledgehammer_hints=[text for _, text in found.suggestions],
+            nitpick_counterexample=found.counterexamples[0][1] if found.counterexamples else None,
+            timed_out=timed_out,
             elapsed_s=elapsed_s,
+            messages=messages,
+            backend_error=status != "FINISHED"
+            and any(e.startswith(("No session", "Interrupt")) for e in errors),
         )
 
 
@@ -255,9 +350,12 @@ class IsabelleServerPool:
         theory_source: str,
         *,
         timeout_s: float = 30.0,
+        extra_theories: Mapping[str, str] | None = None,
     ) -> CheckResult:
         worker = self._next_worker()
-        return worker.check_snippet(theory_name, theory_source, timeout_s=timeout_s)
+        return worker.check_snippet(
+            theory_name, theory_source, timeout_s=timeout_s, extra_theories=extra_theories
+        )
 
 
 _VALID_PROOF_RE = re.compile(
@@ -270,7 +368,10 @@ _MARKER_RULES: tuple[tuple[str, str], ...] = (
     ("UNKNOWN_FACT", "Undefined fact: unknown lemma name"),
     ("TYPE_ERROR", "Type unification failed: Clash of types"),
     ("UNCLOSED", "Failed to apply proof method"),
+    ("FALSE", "Failed to finish proof"),
 )
+
+_PROOF_COMMAND_RE = re.compile(r"\b(?:by|done|qed|sorry|oops)\b")
 
 
 class MockIsabelleBackend:
@@ -279,6 +380,8 @@ class MockIsabelleBackend:
     Recognises explicit diagnostic markers (``SYNTAX_ERROR``, ``UNKNOWN_FACT``,
     ``TYPE_ERROR``, ``NITPICK_CE``, ``TIMEOUT``) as well as real proof tokens
     (``sorry``, ``oops``, ``axiomatization``, ``oracle``, ``by simp`` / ``qed``).
+    ``MOCK_FALSE`` marks a false lemma, which has a counterexample only once a
+    ``nitpick`` command is present.
     """
 
     def __init__(self, latency_s: float = 0.0) -> None:
@@ -291,8 +394,30 @@ class MockIsabelleBackend:
         theory_source: str,
         *,
         timeout_s: float = 30.0,
+        extra_theories: Mapping[str, str] | None = None,
     ) -> CheckResult:
         self.calls += 1
+        result = self._judge(theory_source, timeout_s)
+        # Place each error at the last proof command, as Isabelle would.
+        last = None
+        for last in _PROOF_COMMAND_RE.finditer(theory_source):
+            pass
+        index = last.start() if last else 0
+        pos = {
+            "theory": theory_name,
+            "line": theory_source.count("\n", 0, index) + 1,
+            "offset": char_to_symbol_offset(theory_source, index),
+        }
+        goals = "".join(f"\n {g}" for g in result.subgoals)
+        goals = f":\ngoal ({len(result.subgoals)} subgoals):{goals}" if goals else ""
+        result.messages = [IsabelleMessage("error", e + goals, **pos) for e in result.errors]
+        result.messages += [
+            IsabelleMessage("writeln", f"Try this: {h} (1 ms)", **pos)
+            for h in result.sledgehammer_hints
+        ]
+        return result
+
+    def _judge(self, theory_source: str, timeout_s: float) -> CheckResult:
         t0 = time.monotonic()
         if self.latency_s > 0:
             time.sleep(min(self.latency_s, timeout_s))
@@ -306,7 +431,9 @@ class MockIsabelleBackend:
                 elapsed_s=elapsed,
             )
 
-        if "MOCK_NITPICK_CE" in theory_source:
+        if "MOCK_NITPICK_CE" in theory_source or (
+            "MOCK_FALSE" in theory_source and "nitpick [" in theory_source
+        ):
             ce = "Nitpick found a counterexample: s = empty_state"
             return CheckResult(
                 ok=False,
@@ -317,10 +444,14 @@ class MockIsabelleBackend:
 
         for marker, message in _MARKER_RULES:
             if f"MOCK_{marker}" in theory_source:
+                unclosed = marker in ("UNCLOSED", "FALSE")
                 return CheckResult(
                     ok=False,
                     errors=[message],
-                    subgoals=["1. P s"] if marker == "UNCLOSED" else [],
+                    subgoals=["1. P s"] if unclosed else [],
+                    sledgehammer_hints=(
+                        ["by blast"] if unclosed and "sledgehammer [" in theory_source else []
+                    ),
                     elapsed_s=elapsed,
                 )
 

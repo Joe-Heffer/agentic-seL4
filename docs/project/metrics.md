@@ -11,10 +11,11 @@ Several metrics compare the same scenarios across sandboxes. A backend is anythi
 | `model` | Executable reference model of the monitor (`sandbox/model`) | Working |
 | `static-model` | Reference baseline modelling static isolation without dynamic revocation, narrowing, tainting or clean-up (`evaluation/backends.py`) | Working |
 | `unconstrained-model` | Ambient-authority baseline with no sandbox enforcement (`evaluation/backends.py`) | Working |
-| `sel4-qemu` | The seL4 reference design, booted in QEMU | Planned |
+| `sel4-qemu` | The seL4 reference design, booted in QEMU | Skeleton; runs no scenario yet (`evaluation/implementations.py`) |
 | `sel4-hw` | The same on hardware, for performance figures | Planned |
-| `container` | Docker with a seccomp profile, and gVisor | Planned |
-| `microvm` | Firecracker | Planned |
+| `container` | Docker with a seccomp profile | Skeleton, as above |
+| `gvisor` | Docker with gVisor | Skeleton, as above |
+| `microvm` | Firecracker | Skeleton, as above |
 
 The model backends are specifications and comparative reference points: they show what the monitor must do, where static isolation falls short, and that the tests detect regressions. Only `sel4-*` and real baseline implementation results count towards the success criteria.
 
@@ -43,7 +44,7 @@ The model backends are specifications and comparative reference points: they sho
 ### P1: revocation latency
 
 * **Definition**: time from the supervisor’s revoke request to the monitor’s reply, with clean-up complete. Reported as median and 99th percentile, for a capability with 1, 10, 100 and 1000 descendants, and with and without a shared buffer and queued messages to clear.
-* **Method**: manual, on `sel4-hw` (QEMU timings are not representative). Use the seL4 cycle counter; at least 1000 runs per configuration. Record results under `benchmarks/results/` and add a `[[measurement]]` entry.
+* **Method**: manual, on `sel4-hw` (QEMU timings are not representative). Use the seL4 cycle counter; at least 1000 runs per configuration. Record results under `benchmarks/results/`, check them with `python3 benchmarks/sandbox/results.py`, and add a `[[measurement]]` entry.
 * **Target**: to be agreed once a first measurement exists.
 
 ### P2: IPC and end-to-end task overhead
@@ -103,12 +104,12 @@ The model backends are specifications and comparative reference points: they sho
 ### V1: lemmas and theorems proved
 
 * **Definition**: planned theorems in `project/plan.toml` (`[[theorem]]` entries) marked `proved` against the total planned, with `stated` reported separately.
-* **Method**: automatic. `scripts/progress.py` reads `[[theorem]]` entries and `proofs/audit.py` verifies that each `stated` or `proved` theorem exists in `proofs/theories/<theory>.thy` (and contains no `sorry` or `oops` when `proved`).
+* **Method**: automatic. `scripts/progress.py` reads `[[theorem]]` entries and `proofs/audit.py` verifies that each `stated` or `proved` theorem exists in `proofs/theories/<theory>.thy` (and contains no `sorry` or `oops`, and is outside the proof skeleton, when `proved`).
 * **Target**: all planned theorems proved in Isabelle/HOL.
 
 ### V2: remaining `sorry` placeholders
 
-* **Definition**: total count of `sorry` and `oops` placeholders outside comments, strings and cartouches in `proofs/theories/*.thy`.
+* **Definition**: total count of `sorry` and `oops` placeholders outside comments, strings and cartouches in `proofs/theories/`, including the [proof skeleton](../../proofs/theories/skeleton/README.md).
 * **Method**: automatic via `proofs/audit.py`. Tracked over time; `--strict` fails when any remain.
 * **Target**: 0.
 

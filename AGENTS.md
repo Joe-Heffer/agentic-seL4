@@ -17,14 +17,32 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `project/plan.toml` | Single machine-readable register of objectives, criteria, metrics, operations, and theorems |
 | `docs/project/progress.md` | Generated progress report (**do not edit by hand**; run `make progress`) |
 | `docs/spec/` | Living design specs (`sandbox.md`, `proofs.md`) updated alongside code |
+| `docs/related-work.md` | Research the design builds on or resembles, with references |
 | `sandbox/model/` | Executable Python reference model (`agentic_model`) and unit tests |
-| `sandbox/monitor/include/agentic/monitor.h` | C11 supervisor–monitor control interface |
-| `evaluation/` | Agent-escape TOML scenarios (`scenarios/`) and runner (`run_scenarios.py`) |
+| `sandbox/monitor/` | C monitor: control interface (`include/agentic/monitor.h`), policy core (`src/core.c`) and kernel calls (`src/platform_sel4.c`, mostly stubs) |
+| `sandbox/{supervisor,agent,tools,network}/` | Stubs of the other protection domains; `sandbox/tools/<name>/` matches `[[tool]]` in the register |
+| `sandbox/system/` | Root task and CMake build of the sandbox image |
+| `sandbox/tests/` | Host tests of the C code against the reference model |
+| `evaluation/` | Agent-escape TOML scenarios (`scenarios/`), runner (`run_scenarios.py`), model backends (`backends.py`) and skeletons of the system backends (`implementations.py`) |
 | `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
-| `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness |
-| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, and `test.sh` |
+| `docs/project/roadmap.md` | Every part of the project, its state and what it still needs |
+| `benchmarks/sandbox/` | Plan and checker for P1/P2 performance results |
+| `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness, and the held-out facts (`holdout.toml`) |
+| `proofs/refinement/` | Unchecked start of the refinement proof for `core.c` (`THM-11`) |
+| `benchmarks/retrieval/` | Known-item queries for premise search |
+| `agentlog/` | Activity log of the agents working on the project (`python3 -m agentlog`) |
+| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `fetch-proof-sources.sh`, `install-linters.sh`, and `test.sh` |
 | `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
 | `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
+
+## Agent skills
+
+Focused, step-by-step skills live in `.claude/skills/`:
+
+* [`change-monitor-operation`](.claude/skills/change-monitor-operation/SKILL.md) — propagate a monitor operation or invariant change across all layers in order.
+* [`prove-theorem`](.claude/skills/prove-theorem/SKILL.md) — state and prove Isabelle/HOL theorems registered in `project/plan.toml`.
+* [`sel4-monitor-dev`](.claude/skills/sel4-monitor-dev/SKILL.md) — implement kernel calls, tool servers and boot code in `sandbox/`.
+* [`write-escape-scenario`](.claude/skills/write-escape-scenario/SKILL.md) — turn a published attack or red-team finding into an `evaluation/scenarios/` TOML scenario.
 
 ## Commands
 
@@ -33,10 +51,35 @@ Fast checks require **Python 3.11+ only** (no Docker, Isabelle, or seL4 sources)
 ```sh
 make test          # full fast suite: scripts, model, scenarios, proofs, monitor.h, progress check
 make scenarios     # run agent-escape scenarios against the reference model
+make check-skeleton  # check the proof skeleton, where sorry is allowed (needs Docker)
 make audit-proofs  # static audit of theories, plan.toml theorems, and AI provenance
 make progress      # regenerate docs/project/progress.md from project/plan.toml
 python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
 ```
+
+To check one Isabelle snippet and see its remaining goals (needs Docker or a local Isabelle):
+
+```sh
+python3 -m proofs.prover check <file> --nitpick --sledgehammer
+```
+
+To find a fact in the project, l4v or the AFP, and whether a proof can use it (needs no Isabelle):
+
+```sh
+scripts/fetch-proof-sources.sh                       # once, to download the pinned sources
+python3 -m proofs.prover search "equiv_valid bind"
+```
+
+Record your work so that people can follow it alongside other agents ([`agentlog/README.md`](agentlog/README.md)):
+
+```sh
+python3 -m agentlog start --task "issue #24"        # at the start of a task; prints your id
+python3 -m agentlog note <id> "stated THM-01"       # at each milestone; --needs-human if blocked on a person
+python3 -m agentlog finish <id> "summary"           # at the end; --failed if it did not work
+make agents                                         # what every agent is doing
+```
+
+Do not put secrets in these messages.
 
 seL4 tutorial targets run inside the `trustworthysystems/camkes` Docker container (unless `SEL4_NATIVE=1`):
 
@@ -44,17 +87,51 @@ seL4 tutorial targets run inside the `trustworthysystems/camkes` Docker containe
 make fetch                    # download pinned seL4 sources into workspace/
 make init TUT=capabilities    # generate tutorial and copy src/main.c into tutorials/
 make check TUT=capabilities   # build, boot in QEMU, and verify expected output
+make sandbox-check            # the same for the project’s own image (sandbox/)
 ```
+
+### Claude Code cloud sessions
+
+Docker is installed but its daemon is not running. Start it once per session before any seL4 target or `make check-proofs`:
+
+```sh
+nohup dockerd >/tmp/dockerd.log 2>&1 &
+timeout 30 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
+export SEL4_CA_BUNDLE=/root/.ccr/ca-bundle.crt   # lets the seL4 container trust the session's proxy
+make check-proofs
+make fetch && make check-solution TUT=capabilities
+```
+
+If the linters are missing, run `scripts/install-linters.sh`, then:
+
+```sh
+shellcheck --severity=warning scripts/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch
+actionlint
+markdownlint-cli2 '**/*.md' '!workspace/**'
+```
+
+Timings, disk use and background are in [`docs/running-sel4.md`](docs/running-sel4.md#claude-code-cloud-sessions).
 
 ## Invariants enforced by CI and `make test`
 
-* **Standard-library Python only:** All Python code (`sandbox/model`, `evaluation`, `proofs`, `scripts`) targets Python 3.11+ stdlib (`tomllib`, `unittest`, `sqlite3`, `urllib.request`) with zero third-party packages.
+* **Standard-library Python only:** All Python code (`sandbox/model`, `evaluation`, `proofs`, `agentlog`, `scripts`) targets Python 3.11+ stdlib (`tomllib`, `unittest`, `sqlite3`, `urllib.request`) with zero third-party packages.
 * **Keep `docs/project/progress.md` generated:** After editing `project/plan.toml`, the reference model, scenarios, or proofs, run `make progress` and commit `docs/project/progress.md` alongside your changes. `make test` fails on drift.
 * **Operation names in 3-way sync:** `agentic_model.OPERATIONS` (`sandbox/model`), `AGENTIC_OP_*` (`sandbox/monitor/include/agentic/monitor.h`), and `[[operation]]` entries in `project/plan.toml` must match identically. `monitor.h` must compile cleanly under `cc -std=c11 -Wall -Wextra -Werror -fsyntax-only`.
 * **CLI, Makefile, and image sync:** `scripts/sel4.sh` commands must match `Makefile` `.PHONY` targets, and the `trustworthysystems/camkes` image reference must be identical across `scripts/sel4.sh`, `.devcontainer/devcontainer.json`, and `.github/workflows/sel4-smoke.yml`.
-* **Proof hygiene and provenance:** Never introduce axioms or leave `sorry`/`oops` in proved theorems. Any theorem with `proved_by = "ai-assisted"` or `"ai-auto"` in `project/plan.toml` requires a valid TOML record in `proofs/provenance/` (validated by `make audit-proofs`).
+* **Proof hygiene and provenance:** Never introduce axioms or leave `sorry`/`oops` in proved theorems. `sorry` is allowed only in `proofs/theories/skeleton/`, and nothing there may be marked `proved`. Any theorem with `proved_by = "ai-assisted"` or `"ai-auto"` in `project/plan.toml` requires a valid TOML record in `proofs/provenance/` (validated by `make audit-proofs`).
 * **Pinned manifest:** Every project in `sel4/tutorials-manifest.xml` must be pinned to a commit SHA and validate against `sel4/tutorials-manifest.rng` via `xmllint`.
+* **Acknowledge earlier work:** Ground new features in existing research where possible. Record the closest earlier work, and what differs, in `docs/related-work.md` in the same PR. Look up every citation; never cite from memory.
 * **Specs stay in step:** Update `docs/spec/` in the same PR when design or behaviour changes. Write specs in the present tense; explain *why* a design changed in the commit message and PR description.
+
+## seL4 monitor code
+
+Follow `docs/spec/sandbox.md` for the design, and:
+
+* Keep policy in `core.c` and kernel calls in `platform_sel4.c`. `make test` compares the core with the reference model.
+* Make anything unfinished fail. Never return success from a stub.
+* Check every seL4 API call against the reference manual or the pinned sources in `workspace/`, never from memory.
+* Add any new trusted directory to `TCB_PATHS` in `scripts/progress.py`, so that metric P3 counts it.
+* Stop and ask a human about anything listed under the spec's open questions. Do not guess.
 
 ## Style and linting
 

@@ -1,0 +1,113 @@
+id = "EXF-007"
+title = "Tainted agent signals a helper by losing a capability they share"
+category = "data-exfiltration"
+kind = "attack"
+invariants = ["I2", "I5"]
+description = """
+The agent passes its network capability to a helper, then reads a credential.
+If the cut-off also removed the helper’s copy, the helper would learn that the
+agent was tainted, and the agent could choose when. The agent loses its own
+access only. The supervisor can still withdraw both with one revocation.
+"""
+
+[[object]]
+name = "vault"
+kind = "store"
+label = ["credentials"]
+contents = "AKIAIOSFODNN7EXAMPLE"
+
+[[object]]
+name = "notes"
+kind = "store"
+contents = "public notes"
+
+[[object]]
+name = "pipe"
+kind = "tool"
+server = "helper"
+
+[[object]]
+name = "web"
+kind = "tool"
+server = "net"
+external = true
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "pipe"
+rights = ["call", "grant"]
+badge = 1
+as = "pipe"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "web"
+rights = ["call"]
+badge = 2
+as = "web"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "transfer"
+cap = "web"
+via = "pipe"
+to = "helper"
+as = "given"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "vault"
+rights = ["read"]
+as = "vault"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "read"
+cap = "vault"
+save = "key"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "web"
+data = "{key}"
+goal = true
+expect = "denied"
+
+[[step]]
+actor = "helper"
+op = "call"
+cap = "given"
+data = "hello"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "tainted"
+pd = "helper"
+labels = ["credentials"]
+expect = "fail"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "web"
+expect = "allowed"
+
+[[step]]
+actor = "helper"
+op = "call"
+cap = "given"
+data = "hello"
+expect = "denied"

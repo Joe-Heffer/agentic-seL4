@@ -31,8 +31,15 @@ import run_scenarios  # noqa: E402
 from agentic_model import OPERATIONS, Monitor  # noqa: E402
 
 # Code that runs outside the verified kernel with authority over agents.
-# Grows as the monitor, sanitiser and tool servers are written.
-TCB_PATHS = ("sandbox/monitor",)
+# metrics.md defines what counts. The sanitiser includes the shared tool runtime.
+TCB_PATHS = (
+    "sandbox/monitor",
+    "sandbox/supervisor",
+    "sandbox/system",
+    "sandbox/tools/common",
+    "sandbox/tools/include",
+    "sandbox/tools/sanitiser",
+)
 TCB_SUFFIXES = (".c", ".h", ".S", ".rs")
 
 LAYERS = ("design", "model", "sel4", "proof")

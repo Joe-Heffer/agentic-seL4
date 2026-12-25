@@ -11,7 +11,8 @@
  * agentic_model.OPERATIONS; scripts/test.sh checks this and compiles the
  * header with -Wall -Werror.
  *
- * Status: draft. No implementation exists yet.
+ * Status: draft. src/core.c implements the policy; the kernel calls it needs
+ * are not written yet (src/platform_sel4.c).
  */
 
 #ifndef AGENTIC_MONITOR_H
@@ -19,7 +20,9 @@
 
 #include <stdint.h>
 
-/* Request labels. */
+/* Request labels. A slot number is counted for its holder alone. A refused
+ * GRANT still takes a buffer from its last client, and a refused MINT still
+ * uses up its badge, so that other domains cannot tell that it was refused. */
 typedef enum agentic_op {
     AGENTIC_OP_GRANT = 1,      /* holder, object, rights           -> slot  */
     AGENTIC_OP_MINT = 2,       /* holder, object, rights, badge    -> slot  */
@@ -45,8 +48,11 @@ typedef enum agentic_status {
     AGENTIC_NO_SUCH_OBJECT = 2,
     AGENTIC_NO_SUCH_SLOT = 3,
     AGENTIC_BAD_RIGHTS = 4,     /* unknown bits, or narrow adding rights     */
-    AGENTIC_BADGE_IN_USE = 5,
+    AGENTIC_BADGE_IN_USE = 5,   /* requested before; badges are not reused  */
     AGENTIC_CLEANUP_FAILED = 6, /* revocation could not restore a clean state */
+    AGENTIC_KERNEL_ERROR = 7,   /* a kernel call failed; nothing was issued  */
+    AGENTIC_NO_SPACE = 8,       /* a table in the monitor is full            */
+    AGENTIC_BAD_REQUEST = 9,    /* unknown operation or malformed message    */
 } agentic_status_t;
 
 /* A label set: one bit per confidentiality category. Join is bitwise OR. */

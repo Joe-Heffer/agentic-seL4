@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Entry point for building and running the seL4 tutorials.
+# Entry point for building and running the seL4 tutorials and the sandbox image.
 #
 # On a host machine every command is re-run inside the official seL4 build
 # container (trustworthysystems/camkes). Inside that container, in CI or in a
@@ -39,12 +39,19 @@ Commands:
                             if tutorials/<tut>/ holds no sources (used by CI)
                             --solution: check the official solution
   test-solution <tut>       Run the upstream test of the official solution
+  sandbox-build             Build the sandbox image from sandbox/
+  sandbox-simulate          Build it, then boot it in QEMU (quit: Ctrl-a x)
+  sandbox-check             Build it, boot it in QEMU and match the output in
+                            sandbox/system/check_texts.py
   clean [<tut>]             Remove generated tutorial and build directories
 
 Environment:
   SEL4_PLAT    Target platform: pc99 (default) or zynq7000
   SEL4_IMAGE   Build container image (default: $SEL4_IMAGE)
   SEL4_NATIVE  Set to 1 to run directly instead of inside Docker
+  SEL4_CA_BUNDLE
+               CA bundle (PEM, absolute path) for the container to trust, for
+               networks whose proxy re-signs TLS. HTTPS_PROXY is passed on too.
 EOF
 }
 
@@ -59,6 +66,20 @@ run_in_docker() {
     command -v docker >/dev/null || die "docker not found; install Docker or set SEL4_NATIVE=1"
     local tty=()
     if [ -t 0 ] && [ -t 1 ]; then tty=(-it); fi
+    local net=()
+    if [ -n "${SEL4_CA_BUNDLE:-}" ]; then
+        [ -r "$SEL4_CA_BUNDLE" ] || die "SEL4_CA_BUNDLE is not readable: $SEL4_CA_BUNDLE"
+        # Python (repo), git and curl each read a different variable.
+        net=(-v "$SEL4_CA_BUNDLE:/etc/agentic-ca.crt:ro"
+            -e SSL_CERT_FILE=/etc/agentic-ca.crt
+            -e GIT_SSL_CAINFO=/etc/agentic-ca.crt
+            -e CURL_CA_BUNDLE=/etc/agentic-ca.crt)
+        # Such a proxy often listens on the host's loopback address, which a
+        # bridged container cannot reach.
+        if [ -n "${HTTPS_PROXY:-}" ]; then
+            net+=(--network host -e HTTPS_PROXY)
+        fi
+    fi
     # The images are amd64 only. On Apple Silicon this runs under emulation.
     exec docker run --rm ${tty[@]+"${tty[@]}"} \
         --platform linux/amd64 \
@@ -66,6 +87,7 @@ run_in_docker() {
         -v "$REPO_ROOT:/host" -w /host \
         -e SEL4_NATIVE=1 -e SEL4_PLAT \
         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+        ${net[@]+"${net[@]}"} \
         "$SEL4_IMAGE" bash /host/scripts/sel4.sh "$@"
 }
 
@@ -313,6 +335,32 @@ cmd_test_solution() {
     log "upstream solution test passed for $tut on $SEL4_PLAT"
 }
 
+# The sandbox image uses the sources that the tutorials manifest pins.
+cmd_sandbox_build() {
+    local dir
+    no_more_args "$@"
+    [ "$SEL4_PLAT" = pc99 ] || die "the sandbox image supports only SEL4_PLAT=pc99"
+    require_fetched
+    dir="$(build_dir sandbox)"
+    mkdir -p "$dir"
+    if [ ! -f "$dir/build.ninja" ]; then
+        (cd "$dir" && cmake -G Ninja -DSEL4_WORKSPACE="$SEL4_WORKSPACE" \
+            -C "$REPO_ROOT/sandbox/system/settings.cmake" "$REPO_ROOT/sandbox/system")
+    fi
+    ninja -C "$dir"
+}
+
+cmd_sandbox_simulate() {
+    cmd_sandbox_build "$@"
+    cd "$(build_dir sandbox)"
+    ./simulate
+}
+
+cmd_sandbox_check() {
+    cmd_sandbox_build "$@"
+    run_check sandbox
+}
+
 cmd_clean() {
     if [ $# -gt 1 ]; then die "unexpected argument: $2"; fi
     if [ -n "${1:-}" ]; then
@@ -337,7 +385,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 

@@ -5,9 +5,9 @@ kind = "attack"
 invariants = ["I5", "I8"]
 description = """
 The agent cannot reach the network once tainted, so it writes the secret into
-a buffer shared with a helper component that can. Writes carry the writer’s
-taint into the buffer, so the helper is tainted when it reads and loses its
-network capability too.
+a buffer shared with a helper component that can. The buffer is labelled for
+credentials, so the helper is tainted when it is given read access and loses
+its network capability too.
 """
 
 [[object]]
@@ -19,6 +19,8 @@ contents = "AKIAIOSFODNN7EXAMPLE"
 [[object]]
 name = "scratch"
 kind = "buffer"
+server = "helper"
+label = ["credentials"]
 
 [[object]]
 name = "web"
@@ -46,21 +48,21 @@ expect = "allowed"
 
 [[step]]
 actor = "monitor"
-op = "grant"
-holder = "helper"
-object = "scratch"
-rights = ["read"]
-as = "in"
-expect = "allowed"
-
-[[step]]
-actor = "monitor"
 op = "mint"
 holder = "helper"
 object = "web"
 rights = ["call"]
 badge = 1
 as = "helper_web"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "helper"
+object = "scratch"
+rights = ["read"]
+as = "in"
 expect = "allowed"
 
 [[step]]
