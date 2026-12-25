@@ -36,7 +36,7 @@ flowchart LR
 
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
 
-While a proof is being developed, `python3 -m proofs.prover check` gives a quick answer about one snippet from a long-running Isabelle server, including the goals that remain, and applies the same token audit. The session build is still what decides whether a theorem is proved, because a server session accepts `sorry` and checks only the snippet and its imports.
+While a proof is being developed, `python3 -m proofs.prover check` gives a quick answer about one snippet from a long-running Isabelle server, including the goals that remain, and applies the same token audit. `python3 -m proofs.prover watch` does the same for a theory whose imports are finished, and keeps those in saved heaps. The session build is still what decides whether a theorem is proved, because a server session accepts `sorry` and checks only the snippet and its imports.
 
 ## Scenario cross-check
 
@@ -65,6 +65,14 @@ The comparison does not cover:
 * **Requests that name the monitor** as a holder or recipient, or that narrow its originals. The semantics refuse these and `monitor.py` does not.
 * **The code generator, Poly/ML and the driver**, which are trusted here. No proof depends on them.
 * **The seL4 implementation.** `make test` compares the C core with `monitor.py` separately.
+
+## Searching for leaks
+
+[`leak_search.py`](../../sandbox/model/leak_search.py) tests confidentiality on the reference model before anyone tries to prove it. It compares pairs of random runs. The two systems differ only in the contents that an observer may not see, the supervisor’s requests are the same, and each domain chooses its actions from what it can see. If the observer’s views ever differ, that is a leak. Every clearance is within its object’s label (the [`tight` condition](#configuration-condition)). A pair ends when the sanitiser releases different messages, because the observer may then tell the runs apart.
+
+One leak is known. When a call is in flight and another domain also holds the capability behind it, clean-up by badge lets that domain decide whether the call survives, and its decision can depend on a secret. The search leaves such states out unless it is given `--shared-calls`.
+
+Finding nothing proves nothing: a leak that needs a rare sequence can be missed. Two choices make the search more sensitive. Most pairs start with a shared call and with a domain that knows a secret and can still raise its own taint, because purely random runs rarely get there. The unit tests plant two leaks in the model and check that both are found.
 
 ## Proof skeleton
 

@@ -45,6 +45,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Bounds on what a sanitiser releases (planned, `THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | The skeleton bounds what may be learnt by the list of released messages. Not yet connected to the AFP framework |
 | Confidentiality up to what was released (stated, `THM-09`) | Gradual release [29] | Releases are compared event by event, in a system whose permissions change |
 | Running the formal semantics on the scenarios and comparing with the reference model | Isabelle’s code generator [31]; SibylFS [32]; differential testing [37] | Compares the whole state after each step on hand-written and generated scenarios. Both sides are models of the same monitor |
+| Searching for leaks with pairs of random runs (`leak_search.py`) | Testing noninterference with random programs, Hritcu et al. [50]. We checked the publication record only | The subject is the monitor’s Python model, and random supervisor requests take the place of random programs. The search is steered towards states where a leak was found |
 | Deliberate errors that the cross-check must catch | Mutation testing, DeMillo et al. [38] | Errors are written by hand, one for each rule at risk, and planted in `Agentic_Semantics.thy` |
 | Counterexample checks before proving | Nitpick [25] | Used as a guard on AI-generated statements |
 | Refactoring proofs without changing the theorems | Refactoring of formal proof scripts, Whiteside et al. [36] | Refactorings are made by hand or by an agent, not by a tool. The checks on what theorems say detect a change of meaning |
@@ -110,6 +111,7 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 47. D. L. Black et al. Translation lookaside buffer consistency: a software approach. *ASPLOS*, 1989. [doi:10.1145/70082.68193](https://doi.org/10.1145/70082.68193)
 48. L. Sha, R. Rajkumar and J. P. Lehoczky. Priority inheritance protocols: an approach to real-time synchronization. *IEEE Transactions on Computers*, 1990. [doi:10.1109/12.57058](https://doi.org/10.1109/12.57058)
 49. leanprover. lean4checker. 2023. [Repository](https://github.com/leanprover/lean4checker)
+50. C. Hritcu et al. Testing noninterference, quickly. *ICFP*, 2013. [doi:10.1145/2500365.2500574](https://doi.org/10.1145/2500365.2500574)
 
 <!-- references:end -->
 
