@@ -1,8 +1,8 @@
 /*
  * Root task: creates the protection domains, then becomes the monitor.
  *
- * SKELETON. A custom root task is provisional; the alternative is a capDL
- * specification (#62). It uses sel4utils to load processes, which is too large
+ * SKELETON. The first implementation uses a custom root task; the reference
+ * design moves to capDL (docs/spec/sandbox.md). It uses sel4utils to load processes, which is too large
  * for the trusted base, and which gives every process capabilities to its own
  * CNode, VSpace and TCB. An agent must not have those: with them it can copy
  * capabilities and resume itself. The real loader has to leave them out.

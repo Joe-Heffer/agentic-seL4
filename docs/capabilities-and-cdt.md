@@ -16,7 +16,7 @@ All take a CNode capability to operate on, a slot index and a depth (the number 
 
 ## Why the CDT matters for agent safeguards
 
-A supervisor that holds the original capability can hand an agent component a derived, rights-reduced and badged capability (via a per-grant intermediate slot the monitor keeps), and later call `Revoke` on the intermediate copy to remove the agent’s access—including any copies the agent made of it—while keeping its own original intact. The badge tells a server which client sent a message. Both properties are enforced by the kernel rather than by the agent’s cooperation.
+A supervisor that holds the original capability can hand an agent component a derived, rights-reduced and badged capability (via a per-grant intermediate slot the monitor keeps), and later call `Revoke` on the intermediate copy to remove the agent’s access—including any copies the agent made of it—while keeping its own original intact. This works for badged endpoint capabilities. Copies of a frame capability are siblings, so for shared buffers the monitor keeps every frame capability and gives the agent only a mapping ([sandbox specification](spec/sandbox.md#state-the-monitor-keeps)). The badge tells a server which client sent a message. Both properties are enforced by the kernel rather than by the agent’s cooperation.
 
 ```mermaid
 flowchart TD

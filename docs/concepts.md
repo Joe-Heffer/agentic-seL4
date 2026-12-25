@@ -56,7 +56,7 @@ In seL4, a **capability** combines a reference to an object (a frame, endpoint o
 
 When a supervisor (via the capability monitor) hands an agent a copy of a capability, seL4 records the parent-child link in the **capability derivation tree (CDT)**. It can also attach a **badge**—an unforgeable integer label delivered to a tool server on every call—so the server always knows which client sent a message.
 
-Because the monitor holds an intermediate copy for every grant, revoking that intermediate copy deletes both the agent’s capability and every copy the agent made from it. See [Capabilities and the CDT](capabilities-and-cdt.md) for the exact `seL4_CNode_*` calls and a visual tree diagram.
+For a tool endpoint, the monitor holds an intermediate copy for every grant, and revoking it deletes both the agent’s capability and every copy the agent made from it. For a shared buffer, the monitor keeps every frame capability and gives the agent only a mapping, which it removes to revoke access. See [Capabilities and the CDT](capabilities-and-cdt.md) for the exact `seL4_CNode_*` calls and a visual tree diagram.
 
 ## Dynamic permissions, monotonic taint and sanitisation
 
@@ -84,7 +84,7 @@ In seL4, `seL4_CNode_Revoke` empties capability slots and nothing else (challeng
 The monitor therefore treats revocation, narrowing and taint cut-off as a **six-step clean-up protocol**:
 
 1. **Suspend** every affected thread so nothing races the clean-up.
-2. **Revoke and delete** the monitor’s intermediate capability slot (unmapping frames).
+2. **Remove access:** revoke and delete the monitor’s intermediate endpoint capability, or unmap the buffer.
 3. **Wipe** per-client shared buffers before reuse (their label stays fixed).
 4. **Drain** queued messages carrying the revoked badge from tool servers.
 5. **Abort** in-flight calls from the revoked badge without replying.

@@ -18,8 +18,9 @@
 bool agentic_plat_suspend(agentic_pd_id_t pd);
 bool agentic_plat_resume(agentic_pd_id_t pd);
 
-/* Make the monitor's intermediate copy for this grant, and derive the holder's
- * capability from it. `badge` is 0 for a buffer or store. */
+/* For an endpoint, make the monitor's intermediate copy for this grant and
+ * derive the holder's capability from it. A buffer needs no capability in the
+ * holder's CSpace: `map` gives access. `badge` is 0 for a buffer or store. */
 bool agentic_plat_install(agentic_pd_id_t holder, uint32_t slot, agentic_object_id_t object,
                           uint32_t rights, uint32_t badge);
 
