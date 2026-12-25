@@ -11,6 +11,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Semantics.thy` | Executable monitor operations and domain actions mirroring `monitor.py` | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Export.thy` | Export of the semantics as Standard ML, for the scenario cross-check | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Unwinding.thy` | A locale that extends a one-step non-interference argument to whole runs | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Dynamic_Flow.thy` | Non-interference while permissions change after boot (`THM-12`), with its witness and a proved counterexample | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Checks.thy` | Restates each proved theorem, shows that each hypothesis is needed, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
 | `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py` and `make check-proofs` |
@@ -23,14 +24,16 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses, session membership, statements, hypotheses and provenance | Working |
 | `ml_guard.py` | The part of the audit that rejects ML in theories, apart from the reviewed blocks of `Agentic_Checks.thy` | Working |
-| `tests/` | Unit tests for `audit.py`, `ml_guard.py`, `crosscheck_scenarios.py`, `planted.py` and `prover/` | Working |
+| `lint.py` | Style check: the source-level rules of the AFP, and warnings about unused lemmas | Working |
+| `tests/` | Unit tests for `audit.py`, `ml_guard.py`, `lint.py`, `crosscheck_scenarios.py`, `planted.py` and `prover/` | Working |
 
 ## Checking proofs
 
 ```sh
-make audit-proofs                   # audit theories, ML blocks, plan.toml theorems and provenance
+make audit-proofs                   # audit theories, ML blocks, plan.toml theorems, provenance and style
 python3 proofs/audit.py --strict    # also fail if any sorry/oops exists
 python3 proofs/audit.py --json      # machine-readable output
+python3 proofs/lint.py              # style errors, and warnings about unused lemmas
 make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
 make crosscheck-proofs              # run the scenarios on the Isabelle semantics and compare with the reference model
 make check-planted                  # plant deliberate errors and check that each is caught (about three minutes, needs Isabelle)

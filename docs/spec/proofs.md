@@ -9,6 +9,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
 * `Agentic_Semantics.thy` defines the six operations, the actions of domains and tool servers, and set-up, as executable functions that mirror `monitor.py`.
 * `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
+* `Agentic_Unwinding.thy` shows once, for any system, that if each step preserves an invariant and what an observer sees, so does a whole run. The step may release something to the observer, and then the two runs must release the same. `THM-09` and `THM-12` both use it.
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * [`skeleton/`](../../proofs/theories/skeleton/) states the remaining theorems, with `sorry` where a proof is missing. See [Proof skeleton](#proof-skeleton).
 * `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
@@ -22,6 +23,8 @@ flowchart LR
     Inv --> Skel
     Dyn --> Skel
     Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
+    HOL --> Unw["Agentic_Unwinding.thy"]
+    Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
     AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "planned: THM-08" .-> Skel

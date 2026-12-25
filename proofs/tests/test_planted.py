@@ -138,7 +138,7 @@ class PlantedTests(unittest.TestCase):
             if getattr(m, "__file__", None)
             and Path(m.__file__).resolve().is_relative_to(planted.ROOT / "proofs")
             and "tests" not in Path(m.__file__).parts
-        }
+        } - {"proofs/lint.py"}  # loaded by its own tests; lint.yml runs it, not the Isabelle jobs
         self.assertIn("proofs/prover/extraction.py", used)
         for name, section in (("push", push), ("pull_request", pull_request)):
             patterns = re.findall(r'- "([^"]+)"', section)
