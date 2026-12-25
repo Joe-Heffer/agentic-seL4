@@ -14,8 +14,16 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 IMAGE="$(sed -n 's/^: "${SEL4_IMAGE:=\(.*\)}"$/\1/p' "$ROOT/scripts/sel4.sh")"
 
+restore_ownership() {
+    if [ -n "${HOST_UID:-}" ] && [ "$HOST_UID" != 0 ] && [ -n "${1:-}" ]; then
+        chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" "$1" 2>/dev/null || true
+    fi
+}
+
 run_one() {
     local name="$1" dir="$ROOT/workspace/kernel-questions-$1_build" mcs=OFF cross=()
+    RUN_DIR="$dir"
+    trap 'restore_ownership "${RUN_DIR:-}"' EXIT
     case "$name" in *-mcs) mcs=ON ;; esac
     case "$name" in
         zynqmp*) cross=(-DCROSS_COMPILER_PREFIX=aarch64-linux-gnu-) ;;
@@ -37,22 +45,60 @@ run_one() {
 }
 
 if [ "${1:-}" = --one ]; then
-    run_one "$2"
+    run_one "${2:?missing configuration name}"
     exit
 fi
 [ "$#" -gt 0 ] || set -- pc99 pc99-mcs zynqmp zynqmp-mcs
 
-declare -A pids
+if [ ! -d "$ROOT/workspace/kernel" ]; then
+    echo "error: workspace/kernel missing; run 'make fetch' first" >&2
+    exit 1
+fi
+
+names=()
 for name in "$@"; do
-    case "$name" in pc99 | pc99-mcs | zynqmp | zynqmp-mcs | spike | spike-mcs) ;; *) echo "unknown: $name" >&2; exit 1 ;; esac
-    docker run --rm --platform linux/amd64 -v "$ROOT:/host" "${SEL4_IMAGE:-$IMAGE}" \
-        bash /host/experiments/kernel-questions/run.sh --one "$name" \
-        > "$ROOT/workspace/kernel-questions-$name.log" 2>&1 &
-    pids[$name]=$!
+    case "$name" in
+        pc99 | pc99-mcs | zynqmp | zynqmp-mcs | spike | spike-mcs) ;;
+        *) echo "unknown: $name" >&2; exit 1 ;;
+    esac
+    case "$name" in
+        spike*)
+            if [ ! -d "$ROOT/workspace/opensbi" ]; then
+                echo "error: workspace/opensbi missing for $name; see experiments/kernel-questions/README.md" >&2
+                exit 1
+            fi
+            ;;
+    esac
+    for seen in ${names[@]+"${names[@]}"}; do
+        if [ "$seen" = "$name" ]; then
+            echo "error: duplicate configuration: $name" >&2
+            exit 1
+        fi
+    done
+    names+=("$name")
+done
+
+mkdir -p "$ROOT/workspace"
+
+pids=()
+for name in "${names[@]}"; do
+    if [ "${SEL4_NATIVE:-0}" = 1 ]; then
+        bash "$HERE/run.sh" --one "$name" \
+            > "$ROOT/workspace/kernel-questions-$name.log" 2>&1 &
+    else
+        docker run --rm --platform linux/amd64 \
+            -v "$ROOT:/host" \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            "${SEL4_IMAGE:-$IMAGE}" \
+            bash /host/experiments/kernel-questions/run.sh --one "$name" \
+            > "$ROOT/workspace/kernel-questions-$name.log" 2>&1 &
+    fi
+    pids+=($!)
 done
 status=0
-for name in "$@"; do
-    if wait "${pids[$name]}"; then
+for i in "${!names[@]}"; do
+    name="${names[$i]}"
+    if wait "${pids[$i]}"; then
         echo "PASS $name"
     else
         echo "FAIL $name (workspace/kernel-questions-$name.log)"

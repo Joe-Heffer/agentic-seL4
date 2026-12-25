@@ -119,8 +119,10 @@ static struct event wait_probe(void)
                                                            : seL4_CapFault_Addr);
     } else {
         e.value = seL4_GetMR(0);
-        probe_entry = seL4_GetMR(1);
-        probe_sp = seL4_GetMR(2);
+        if (probe_sp == 0) {
+            probe_entry = seL4_GetMR(1);
+            probe_sp = seL4_GetMR(2);
+        }
     }
     return e;
 }
@@ -499,7 +501,9 @@ static void stop_without_suspending(void)
     result("S2", "once restored it gets the first reply", wait_probe().value == 77);
     result("S3", "the server gets the same call twice", poll(tool.cptr) == 5);
 #else
-    printf("result S not MCS\n");
+    printf("result S1 not MCS\n");
+    printf("result S2 not MCS\n");
+    printf("result S3 not MCS\n");
 #endif
 }
 

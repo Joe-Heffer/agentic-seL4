@@ -116,7 +116,7 @@ make fetch && make check-solution TUT=capabilities
 If the linters are missing, run `scripts/install-linters.sh`, then:
 
 ```sh
-shellcheck --severity=warning scripts/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch
+shellcheck --severity=warning scripts/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch experiments/kernel-questions/run.sh
 actionlint
 markdownlint-cli2 '**/*.md' '!workspace/**'
 ```

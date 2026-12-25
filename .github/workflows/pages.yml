@@ -18,6 +18,7 @@ on:
       - "hpc/**/README.md"
       - "agentlog/README.md"
       - "benchmarks/README.md"
+      - "experiments/**/README.md"
       - ".github/workflows/pages.yml"
   pull_request:
     paths:
@@ -33,6 +34,7 @@ on:
       - "hpc/**/README.md"
       - "agentlog/README.md"
       - "benchmarks/README.md"
+      - "experiments/**/README.md"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
