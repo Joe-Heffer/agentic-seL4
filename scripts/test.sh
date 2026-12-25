@@ -132,6 +132,7 @@ fi
 
 expect "isabelle.sh help exits 0" 0 "$ROOT/scripts/isabelle.sh" help
 expect "isabelle.sh unknown command is rejected" 1 "$ROOT/scripts/isabelle.sh" frobnicate
+expect "isabelle.sh crosscheck rejects extra args" 1 "$ROOT/scripts/isabelle.sh" crosscheck extra
 
 # With a stub curl that serves a small archive: sources are fetched once, at the
 # pinned versions, and a failed download leaves nothing behind.

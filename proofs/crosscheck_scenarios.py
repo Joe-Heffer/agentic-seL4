@@ -31,7 +31,7 @@ for _p in (str(MODEL_DIR), str(EVAL_DIR)):
 
 import run_scenarios  # noqa: E402
 from agentic_model import OPERATIONS  # noqa: E402
-from backends import MONITOR_PD, ModelBackend  # noqa: E402
+from backends import MONITOR_PD  # noqa: E402
 
 SUPPORTED_PATTERNS = {
     "AKIA[0-9A-Z]{16}": "matches_akia",
@@ -117,19 +117,30 @@ _SML_PRELUDE = r'''
 structure M = Agentic_Monitor;
 
 fun nat_of_int n =
-  if n <= 0 then M.nat_zero
-  else M.nat_suc (nat_of_int (n - 1));
+  let
+    fun go k acc = if k <= 0 then acc else go (k - 1) (M.nat_suc acc)
+  in
+    go n M.nat_zero
+  end;
 
 fun int_of_nat n =
-  case M.nat_unfold n of
-    NONE => 0
-  | SOME m => 1 + int_of_nat m;
+  let
+    fun go m acc =
+      case M.nat_unfold m of
+        NONE => acc
+      | SOME m' => go m' (acc + 1)
+  in
+    go n 0
+  end;
 
 fun isa_str s =
   M.str_of_nats (List.map (fn c => nat_of_int (Char.ord c)) (String.explode s));
 
 fun sml_str cs =
   String.implode (List.map (fn n => Char.chr (int_of_nat n)) (M.nats_of_str cs));
+
+fun hex_digit n =
+  String.sub ("0123456789abcdef", n);
 
 fun json_escape s =
   let
@@ -140,7 +151,13 @@ fun json_escape s =
       | #"\n" => "\\n"
       | #"\r" => "\\r"
       | #"\t" => "\\t"
-      | _ => String.str c
+      | _ =>
+          let val code = Char.ord c in
+            if code < 32 then
+              "\\u00" ^ String.str (hex_digit (code div 16)) ^ String.str (hex_digit (code mod 16))
+            else
+              String.str c
+          end
   in
     "\"" ^ String.concat (List.map esc (String.explode s)) ^ "\""
   end;

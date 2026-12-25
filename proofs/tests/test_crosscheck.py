@@ -18,7 +18,7 @@ import crosscheck_scenarios as xc  # noqa: E402
 class TestCrosscheckScenarios(unittest.TestCase):
     def test_generate_sml_covers_all_scenarios(self) -> None:
         scenarios = xc.run_scenarios.load_all()
-        self.assertGreaterEqual(len(scenarios), 19)
+        self.assertGreaterEqual(len(scenarios), 22)
         sml = xc.generate_sml(scenarios, exported_ml_path="/out/code/agentic_monitor.ML")
         self.assertIn('use "/out/code/agentic_monitor.ML";', sml)
         for sc in scenarios:
