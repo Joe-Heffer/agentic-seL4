@@ -144,10 +144,16 @@ class OutcomeTests(unittest.TestCase):
             harness("= 8 0").perform(step, {}, {})
 
     def test_unsupported_objects(self):
-        for o in (OUT | {"block_patterns": ["[0-9]+"]}, OUT | {"sink": "nowhere"}):
+        files = {"name": "files", "kind": "tool", "server": "file-store", "external": True}
+        for o in (OUT | {"block_patterns": ["[0-9]+"]}, OUT | {"sink": "nowhere"}, OUT | {"sink": "files"}):
             with self.assertRaises(StepNotRun):
-                harness(objects=[WEB, o]).perform({"actor": "monitor", "op": "declassify", "holder": "agent",
+                harness(objects=[WEB, files, o]).perform({"actor": "monitor", "op": "declassify", "holder": "agent",
                                                    "object": "out", "badge": 1}, {}, {})
+
+    def test_only_a_buffer_can_be_checked_for_zeros(self):
+        for o in (VAULT, WEB):
+            with self.assertRaisesRegex(StepNotRun, "not a buffer"):
+                harness(objects=[o]).perform({"actor": "check", "property": "zeroed", "object": o["name"]}, {}, {})
 
     def test_a_client_gets_the_buffer_of_a_tool_that_returns_text(self):
         step = {"actor": "monitor", "op": "mint", "holder": "agent", "object": "inbox", "rights": ["call"], "badge": 1}

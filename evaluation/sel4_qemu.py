@@ -236,6 +236,8 @@ class Sel4QemuHarness(Harness):
                     self.unsupported_objects[name] = f"the seL4 sanitiser has no rule for {sorted(extra)}"
                 elif self.objects.get(o.get("sink"), {}).get("kind") != "tool":
                     self.unsupported_objects[name] = "the sanitiser has no tool behind it"
+                elif self.objects[o["sink"]].get("server") in PROGRAMS:
+                    self.unsupported_objects[name] = "only a scripted tool can be behind the sanitiser"
             elif o["kind"] == "tool" and o.get("server") in PROGRAMS and o.get("external"):
                 self.unsupported_objects[name] = f"{o['server']} is not external"
         named = {kind: [n for n, o in self.objects.items()
@@ -385,7 +387,6 @@ class Sel4QemuHarness(Harness):
         return self.numbers[name]
 
     def perform(self, step: dict, caps: dict, values: dict) -> tuple[str, Any, str]:
-        actor = step["actor"]
         touched = {step["object"]} if "object" in step else {
             c.obj for c in (caps.get(step.get(k)) for k in ("cap", "via")) if isinstance(c, Cap)}
         outcome = self._perform(step, caps, values, touched)
@@ -664,6 +665,8 @@ class Sel4QemuHarness(Harness):
             others = {c.slot for c in self.issued if c.holder == pd and c.obj != name and c.obj in self.servers_run}
             return self._count_slots(pd, 1, MAX_SLOTS) == sum(self._count_slots(pd, s, s) for s in others)
         if prop == "zeroed":
+            if name not in self.buffers:
+                raise StepNotRun(f"{name} is not a buffer, so no server can look at it")
             r = self._script(self.objects[name]["server"], DO_ZERO, self._address(name))
             if r is None or r.status != 0:
                 raise StepNotRun("the buffer's server cannot read it")
