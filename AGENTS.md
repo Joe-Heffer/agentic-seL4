@@ -20,6 +20,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `docs/proposals/` | Draft answers to open design questions, for a human to decide (not specifications) |
 | `experiments/` | Small QEMU experiments that proposals cite; not part of the sandbox |
 | `docs/related-work.md` | Research the design builds on or resembles, with references |
+| `docs/references.bib` | The references themselves; the list in `related-work.md` is generated from it |
 | `sandbox/model/` | Executable Python reference model (`agentic_model`) and unit tests |
 | `sandbox/monitor/` | C monitor: control interface (`include/agentic/monitor.h`), policy core (`src/core.c`) and kernel calls (`src/platform_sel4.c`, mostly stubs) |
 | `sandbox/{supervisor,agent,tools,network}/` | Stubs of the other protection domains; `sandbox/tools/<name>/` matches `[[tool]]` in the register |
@@ -65,6 +66,8 @@ make scenarios     # run agent-escape scenarios against the reference model
 make crosscheck-proofs  # run the scenarios on the Isabelle semantics and compare with the model (needs Docker)
 make check-skeleton  # check the proof skeleton, where sorry is allowed (needs Docker)
 make audit-proofs  # static audit of theories, plan.toml theorems, AI provenance, and proof style
+make references    # rebuild the reference list from docs/references.bib
+make check-citations  # compare docs/related-work.md with publishers’ records (needs the network)
 make progress      # regenerate docs/project/progress.md from project/plan.toml
 python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
 ```
@@ -134,7 +137,7 @@ Timings, disk use and background are in [`docs/running-sel4.md`](docs/running-se
 * **Statements do not change unnoticed:** A proved theorem must be built by `proofs/theories/ROOT`, restated in `Agentic_Checks.thy`, and be denied there without each of its hypotheses. If `proofs/statements/` goes stale, run `make statements` and point out the difference for human review; never regenerate it silently.
 * **Planted errors are caught:** `proofs/planted_errors.toml` replaces exact text in the theories and `monitor.py`. Update it when that text changes, and run `make check-planted` (needs Isabelle).
 * **Pinned manifest:** Every project in `sel4/tutorials-manifest.xml` must be pinned to a commit SHA and validate against `sel4/tutorials-manifest.rng` via `xmllint`.
-* **Acknowledge earlier work:** Ground new features in existing research where possible. Record the closest earlier work, and what differs, in `docs/related-work.md` in the same PR. Look up every citation; never cite from memory.
+* **Acknowledge earlier work:** Ground new features in existing research where possible. Record the closest earlier work, and what differs, in `docs/related-work.md` in the same PR, adding its reference to `docs/references.bib` and running `make references`. Look up every citation; never cite from memory, and run `make check-citations`.
 * **Specs stay in step:** Update `docs/spec/` in the same PR when design or behaviour changes. Write specs in the present tense; explain *why* a design changed in the commit message and PR description.
 
 ## seL4 monitor code

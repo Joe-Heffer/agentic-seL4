@@ -7,18 +7,22 @@ The research that this project’s design builds on or resembles, and what the p
 | Feature | Earlier work | What differs here |
 | --- | --- | --- |
 | Capabilities as the only source of authority | Dennis and Van Horn [1]; seL4 [2] | Nothing: the kernel provides this |
-| Least privilege, and a small trusted monitor that checks requests | Saltzer and Schroeder [3] | The policy engine (supervisor) is outside the trusted base for safety properties |
+| Least privilege, and a small trusted monitor that checks requests | Saltzer and Schroeder [3]; the reference monitor of Anderson [39] | The monitor is also the only holder of the original capabilities, and cleans up after revocation |
+| Choosing what to grant (supervisor) apart from carrying it out (monitor) | Policy/mechanism separation in Hydra [40]; Flask, where security servers decide and object managers enforce [41] | The monitor enforces rules of its own on taint and clearance, so the supervisor is outside the trusted base for safety properties. It is still assumed that its requests do not depend on secret data |
+| A small trusted component that limits a complex untrusted one | The Simplex architecture, Sha [42]; applied to security by Mohan et al. [43] | Simplex switches to a safe controller. The monitor refuses the request |
 | Badged capabilities that identify a tool’s client | seL4 badges [2]; the confused deputy problem [4] | Badges also select which queued messages and calls to cancel on revocation |
 | Labels as sets of categories, joined by union, with flow allowed when L ⊆ C | Denning’s lattice model [5] | Applied to agents, tools and remote inference |
 | Tainting a domain when it reads, and restricting its outbound channels | Asbestos [6], HiStar [7] and Flume [8] | Enforced by revoking seL4 capabilities. A taint is never lowered |
 | Release only through a trusted sanitiser | Declassification in the decentralised label model [9]; survey by Sabelfeld and Sands [10] | The sanitiser is a separate protection domain, reached by a capability |
 | Hiding a taint from less tainted domains: transfers that silently fail, a cut-off that spares other domains’ copies, and requests that look the same to others when refused | No specific source identified yet | Applied to seL4 capabilities, badges and shared buffers |
 | An executable model of the monitor, written before the C code and used to check it | The Haskell prototype of seL4, Derrin et al. [30] | The model is in Python. Random requests compare it with the C code; the two are not linked by proof |
-| Request numbers, so that a tool carries out a repeated call once | Remote procedure calls, Birrell and Nelson [39]. The last request number and reply kept for each client follow the client table of Viewstamped Replication, Liskov and Cowling [40]. For both, we checked the publication record and could not reach the text; for [40] we saw only excerpts of a [published summary](https://blog.acolyer.org/2015/03/06/viewstamped-replication-revisited/) | The repeats come from the monitor suspending a caller, and not from a network. The kernel keeps the number across the repeat. One server, without replicas |
-| An intermediate capability for each grant, which the monitor revokes | Redell’s thesis on revoking access that has been passed on freely [41]. We read its catalogue record and not the text | The kernel’s derivation tree does the revocation, so nothing is looked up when the capability is used |
-| Asking a tool server to clean up: write a message, signal, and wait for the acknowledgement | The software approach to TLB consistency, Black et al. [42], which has the same outline. We checked the publication record only | The other side is not trusted to answer, so the wait is limited and messages are numbered |
+| Request numbers, so that a tool carries out a repeated call once | Remote procedure calls, Birrell and Nelson [44]. The last request number and reply kept for each client follow the client table of Viewstamped Replication, Liskov and Cowling [45]. For both, we checked the publication record and could not reach the text; for [45] we saw only excerpts of a [published summary](https://blog.acolyer.org/2015/03/06/viewstamped-replication-revisited/) | The repeats come from the monitor suspending a caller, and not from a network. The kernel keeps the number across the repeat. One server, without replicas |
+| An intermediate capability for each grant, which the monitor revokes | Redell’s thesis on revoking access that has been passed on freely [46]. We read its catalogue record and not the text | The kernel’s derivation tree does the revocation, so nothing is looked up when the capability is used |
+| Asking a tool server to clean up: write a message, signal, and wait for the acknowledgement | The software approach to TLB consistency, Black et al. [47], which has the same outline. We checked the publication record only | The other side is not trusted to answer, so the wait is limited and messages are numbered |
 | No copying of capabilities outside the monitor | seL4’s integrity theorem [18] | The rule covers agents and tool servers. The monitor itself is outside it |
-| Relying on the monitor’s priority instead of suspending a domain | Priority ceiling protocols, Sha et al. [43], which also use priorities to control access to shared state. We checked the publication record only | One core only. The monitor always has the top priority, except while it waits for a tool server |
+| Giving a client only the endpoint rights it needs, and no write-only buffers | [Microkit](https://github.com/seL4/microkit): release 2.3.1 stopped clients receiving on a server’s endpoint, and its manual rules out write-only mappings | Rights are chosen while the system runs |
+| A CNode for saved reply capabilities | [CAmkES](https://github.com/seL4/camkes-tool/blob/master/docs/index.md#reply-capabilities) gives a component a capability to its own CNode for this | The CNode is a separate one, so a tool server cannot copy its other capabilities |
+| Relying on the monitor’s priority instead of suspending a domain | Priority ceiling protocols, Sha et al. [48], which also use priorities to control access to shared state. We checked the publication record only | One core only. The monitor always has the top priority, except while it waits for a tool server |
 | Clean-up after revocation (wipe, drain, abort) | No specific source identified yet | Built on `seL4_CNode_Revoke`, which clears capability slots only |
 
 ## AI agents
@@ -51,6 +55,10 @@ The research that this project’s design builds on or resembles, and what the p
 | Benchmarks from seL4 proofs (planned, AI2) | Selene [28] | To be decided with the benchmark |
 
 ## References
+
+This list is generated from [`references.bib`](references.bib). Do not edit it by hand.
+
+<!-- references:start -->
 
 1. J. B. Dennis and E. C. Van Horn. Programming semantics for multiprogrammed computations. *Communications of the ACM*, 1966. [doi:10.1145/365230.365252](https://doi.org/10.1145/365230.365252)
 2. G. Klein et al. seL4: formal verification of an OS kernel. *SOSP*, 2009. [doi:10.1145/1629575.1629596](https://doi.org/10.1145/1629575.1629596)
@@ -85,20 +93,29 @@ The research that this project’s design builds on or resembles, and what the p
 31. F. Haftmann and T. Nipkow. Code generation via higher-order rewrite systems. *Functional and Logic Programming*, 2010. [doi:10.1007/978-3-642-12251-4_9](https://doi.org/10.1007/978-3-642-12251-4_9)
 32. T. Ridge et al. SibylFS: formal specification and oracle-based testing for POSIX and real-world file systems. *SOSP*, 2015. [doi:10.1145/2815400.2815411](https://doi.org/10.1145/2815400.2815411)
 33. A. Celik et al. Mutation analysis for Coq. *Automated Software Engineering*, 2019. [doi:10.1109/ASE.2019.00057](https://doi.org/10.1109/ASE.2019.00057)
-34. D. Jordan, S. Longpre et al. Quantum topology in Lean 4, 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
+34. D. Jordan, S. Longpre et al. Quantum topology in Lean 4. 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
 35. O. Kupferman and M. Y. Vardi. Vacuity detection in temporal model checking. *International Journal on Software Tools for Technology Transfer*, 2003. [doi:10.1007/s100090100062](https://doi.org/10.1007/s100090100062)
 36. I. Whiteside et al. Towards formal proof script refactoring. *Intelligent Computer Mathematics*, 2011. [doi:10.1007/978-3-642-22673-1_18](https://doi.org/10.1007/978-3-642-22673-1_18)
 37. W. M. McKeeman. Differential testing for software. *Digital Technical Journal*, 1998. [dblp entry](https://dblp.org/rec/journals/dtj/McKeeman98.html)
 38. R. A. DeMillo, R. J. Lipton and F. G. Sayward. Hints on test data selection: help for the practicing programmer. *Computer*, 1978. [doi:10.1109/C-M.1978.218136](https://doi.org/10.1109/C-M.1978.218136)
-39. A. D. Birrell and B. J. Nelson. Implementing remote procedure calls. *ACM Transactions on Computer Systems*, 1984. [doi:10.1145/2080.357392](https://doi.org/10.1145/2080.357392)
-40. B. Liskov and J. Cowling. Viewstamped replication revisited. MIT technical report MIT-CSAIL-TR-2012-021, 2012. [DSpace record](https://dspace.mit.edu/handle/1721.1/71763)
-41. D. D. Redell. Naming and protection in extendable operating systems. MIT technical report MIT-LCS-TR-140, 1974. [DSpace record](https://dspace.mit.edu/handle/1721.1/149438)
-42. D. L. Black et al. Translation lookaside buffer consistency: a software approach. *ASPLOS*, 1989. [doi:10.1145/70082.68193](https://doi.org/10.1145/70082.68193)
-43. L. Sha, R. Rajkumar and J. P. Lehoczky. Priority inheritance protocols: an approach to real-time synchronization. *IEEE Transactions on Computers*, 1990. [doi:10.1109/12.57058](https://doi.org/10.1109/12.57058)
+39. J. P. Anderson. Computer security technology planning study, volume 2. Electronic Systems Division, US Air Force, 1972. [doi:10.21236/ad0772806](https://doi.org/10.21236/ad0772806)
+40. R. Levin et al. Policy/mechanism separation in Hydra. *SOSP*, 1975. [doi:10.1145/800213.806531](https://doi.org/10.1145/800213.806531)
+41. R. Spencer et al. The Flask security architecture: system support for diverse security policies. *USENIX Security*, 1999; DTIC report, 2006. [doi:10.21236/ada443108](https://doi.org/10.21236/ada443108)
+42. L. Sha. Using simplicity to control complexity. *IEEE Software*, 2001. [doi:10.1109/ms.2001.936213](https://doi.org/10.1109/ms.2001.936213)
+43. S. Mohan et al. S3A: secure system Simplex architecture for enhanced security of cyber-physical systems. 2012. [arXiv:1202.5722](https://arxiv.org/abs/1202.5722)
+44. A. D. Birrell and B. J. Nelson. Implementing remote procedure calls. *ACM Transactions on Computer Systems*, 1984. [doi:10.1145/2080.357392](https://doi.org/10.1145/2080.357392)
+45. B. Liskov and J. Cowling. Viewstamped replication revisited. MIT technical report MIT-CSAIL-TR-2012-021, 2012. [DSpace record](https://dspace.mit.edu/handle/1721.1/71763)
+46. D. D. Redell. Naming and protection in extendable operating systems. MIT technical report MIT-LCS-TR-140, 1974. [DSpace record](https://dspace.mit.edu/handle/1721.1/149438)
+47. D. L. Black et al. Translation lookaside buffer consistency: a software approach. *ASPLOS*, 1989. [doi:10.1145/70082.68193](https://doi.org/10.1145/70082.68193)
+48. L. Sha, R. Rajkumar and J. P. Lehoczky. Priority inheritance protocols: an approach to real-time synchronization. *IEEE Transactions on Computers*, 1990. [doi:10.1109/12.57058](https://doi.org/10.1109/12.57058)
+
+<!-- references:end -->
 
 ## Adding an entry
 
 * Look for earlier work before designing a feature, and reuse its terms and results where they fit.
+* Add the entry to the end of [`references.bib`](references.bib), with a DOI, arXiv identifier (`eprint`) or `url`. Run `make references`, then cite it by its number in the table. Entries are numbered in file order.
 * Cite only sources you have looked up. Check the title, authors and identifier against the publisher, Crossref, arXiv or the AFP, never from memory.
+* Run `make check-citations`. It compares the title, first author and year of each entry with the record at Crossref or arXiv, and the title with the AFP. It names the entries it cannot compare; check those by hand. It does not show that a source says what the table says it does, so read the source before describing it.
 * Say what differs here. If you find no earlier work, write “No specific source identified yet”; do not claim that the idea is new.
 * Follow the source’s licence, and keep its notices, when copying code or proofs.

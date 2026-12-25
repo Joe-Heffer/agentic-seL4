@@ -13,10 +13,9 @@
  * This protects against accidents. A client that lies about its numbers can only
  * repeat its own requests, which it could do anyway.
  *
- * Status: draft. How a server reports labels to the monitor, and how that is
- * checked, is an open question in docs/spec/sandbox.md. For now the label
- * travels in the reply and nothing acts on it, so boot.c creates only tools whose
- * data has no label.
+ * Status: draft. Nothing acts on the label in a reply. The monitor is to taint a
+ * client when it is given the capability (docs/spec/sandbox.md), and until it does,
+ * boot.c creates only tools whose data has no label.
  */
 
 #ifndef AGENTIC_TOOL_H

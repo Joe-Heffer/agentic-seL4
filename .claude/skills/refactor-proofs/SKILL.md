@@ -64,7 +64,7 @@ make progress && make test
 ### 5. Record the change
 
 * If you rewrote an AI-assisted proof, update its record in `proofs/provenance/`.
-* If you introduced a known technique, add the earlier work to `docs/related-work.md`, and look up the citation.
+* If you introduced a known technique, add the earlier work to `docs/related-work.md` and `docs/references.bib`, look up the citation, and run `make references`.
 * In the commit message, say what was duplicated, what replaced it, and the build time before and after.
 
 ## Stop and ask a human when
