@@ -5,9 +5,9 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# This is a debug kernel for x86-64, chosen because it boots in QEMU. The
-# configuration for the reference design, and which seL4 proofs cover it, is not
-# decided (#62).
+# This is a debug kernel for x86-64, chosen for the first implementation because
+# it boots in QEMU. No seL4 integrity or confidentiality proof covers it. The
+# reference design uses AArch64 without MCS (docs/spec/sandbox.md).
 
 include_guard(GLOBAL)
 

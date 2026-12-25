@@ -4,9 +4,9 @@ The design of the secure sandbox as it currently stands. The reference model in 
 
 ## Platform (C1)
 
-[Microkit](https://github.com/seL4/microkit) and [CAmkES](https://docs.sel4.systems/projects/camkes/) fix the capability distribution at build time and do not let one protection domain create, narrow or revoke capabilities in another while the system runs. The sandbox therefore uses a **dedicated capability monitor built on the seL4 API**: a component started with authority over the agent and tool domains (from a [capDL](https://docs.sel4.systems/projects/capdl/) specification or a custom root task) that carries out the operations below with `seL4_CNode_*` calls (see the [seL4 Reference Manual](https://sel4.systems/Info/Docs/seL4-manual-latest.pdf)).
+[Microkit](https://github.com/seL4/microkit) and [CAmkES](https://docs.sel4.systems/projects/camkes/) fix the capability distribution at build time and do not let one protection domain create, narrow or revoke capabilities in another while the system runs. The sandbox therefore uses a **dedicated capability monitor built on the seL4 API**: a component started with authority over the agent and tool domains (by a custom root task at first, and later from a [capDL](https://docs.sel4.systems/projects/capdl/) specification) that carries out the operations below with `seL4_CNode_*` and page mapping calls (see the [seL4 Reference Manual](https://sel4.systems/Info/Docs/seL4-manual-latest.pdf)).
 
-This needs no changes to existing tools, maps one to one onto the reference model, and gives the monitor full control of the derivation tree, including the per-grant intermediate copies that revocation relies on. The cost is more custom code in the trusted base (metric P3) and a design that is less familiar to teams using Microkit, which matters for reuse (S5).
+This needs no changes to existing tools, maps one to one onto the reference model, and gives the monitor full control of the derivation tree, including the per-grant intermediate copies that revocation of endpoint capabilities relies on. The cost is more custom code in the trusted base (metric P3) and a design that is less familiar to teams using Microkit, which matters for reuse (S5).
 
 The control interface in [`monitor.h`](../../sandbox/monitor/include/agentic/monitor.h) is kept independent of the platform, so that the operations, tests and scenarios carry over if the platform changes. An **extended Microkit**, in which a designated protection domain receives CNode capabilities to others and the system description declares which objects it may hand out, is the expected route to adoption once the operations are stable. CAmkES with a privileged component is not pursued: it is heavier, and new seL4 systems increasingly use Microkit.
 
@@ -18,7 +18,18 @@ Each platform function either succeeds or leaves the capability as it was. If on
 
 A holder is suspended while a `grant` runs, so that it cannot read labelled data before its taint is raised.
 
-The current image starts from a custom root task. That is provisional: the choice between a root task and capDL is not made.
+### Starting the system
+
+The first implementation starts from a **custom root task**. It supplies the agent’s CNode itself, so that the loader adds no capabilities to it, and gives the agent no capability to its own CNode, address space or thread. The current image does not do this yet ([#63](https://github.com/Joe-Heffer/agentic-seL4/issues/63)). The reference design moves to a **capDL** specification, which puts the capability distribution in a file that can be reviewed. The way buffers are handled works under both.
+
+### Kernel configuration
+
+| Use | Kernel | Reason |
+| --- | --- | --- |
+| First implementation | x86-64 debug kernel in QEMU, without MCS | It already builds and boots |
+| Reference design | AArch64 on ZynqMP, without MCS, starting from `AARCH64_zynqmp_verified.cmake` | It has seL4’s integrity and confidentiality proofs |
+
+seL4 has no integrity or confidentiality proof for x86-64, and none was found for MCS kernels. Results from the first implementation therefore cannot rest on those theorems. The evidence for these choices is in the [kernel design proposals](../proposals/kernel-design.md).
 
 ## Components
 
@@ -39,7 +50,7 @@ flowchart LR
 | Component | Role | Trusted for |
 | --- | --- | --- |
 | seL4 kernel | Enforces capabilities, isolates address spaces | Everything (verified) |
-| Capability monitor | Holds the original capability to every agent-facing object and a CNode capability to each agent’s CSpace. Carries out the six operations and the clean-up protocol. | Containment and confidentiality |
+| Capability monitor | Holds the original capability to every agent-facing object, every capability to a buffer’s frame, and a CNode capability to each agent’s CSpace. Carries out the six operations and the clean-up protocol. | Containment and confidentiality |
 | Supervisor | Decides which operations to request, from the task and the policy. May be fooled by the agent. | Availability only: the monitor’s invariants hold whatever it requests |
 | Agent PD | Runs the agent loop and holds its context. Assumed fully compromised. | Nothing |
 | Tool servers | One protection domain per tool. Serve clients identified by badge. Label the data they return. | Correct labelling of replies; cleaning up when told |
@@ -54,7 +65,8 @@ If the language model runs on a remote service, every prompt sent to it carries 
 
 ## State the monitor keeps
 
-* The capability derivation tree for every capability it has issued. Each agent capability is derived from an intermediate copy the monitor holds per grant, so that revoking the intermediate removes the agent’s capability and every copy made from it.
+* The capability derivation tree for every capability it has issued. Each endpoint capability given to an agent is derived from an intermediate copy the monitor holds per grant, so that revoking the intermediate removes the agent’s capability and every copy made from it.
+* For each buffer, one frame capability for each domain that may map it, and one for the monitor’s own permanent mapping. The monitor never puts a frame capability in another domain’s CSpace: a domain gets a mapping only, and the slot number of its grant is a name in the monitor’s table. An intermediate copy would not work here, because the kernel makes copies of a frame capability siblings, and revoking one leaves the others.
 * A label (set of confidentiality categories) for each protection domain: its taint.
 * A label and a clearance for each object. Data labelled L may flow into an object with clearance C only if L ⊆ C. External services have empty clearance; tool endpoints inside the system admit everything unless configured otherwise; sanitisers admit everything because they are trusted to declassify. A buffer or store admits a write only from a domain whose taint is within the object’s own label, which is fixed when the object is created.
 * For each shared buffer, which domains have it mapped. A buffer has at most one client besides its server. For each tool endpoint, the badge of each client and every badge that has been requested.
@@ -65,9 +77,9 @@ If the language model runs on a remote service, every prompt sent to it carries 
 
 | Operation | Effect | seL4 mechanism (to be confirmed in implementation) |
 | --- | --- | --- |
-| `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | `seL4_CNode_Copy` from the monitor’s intermediate copy into the holder’s CSpace, with the rights mask; for buffers, the frame is mapped into the holder’s VSpace |
+| `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For buffers, the monitor maps its frame capability for that domain into the holder’s VSpace with the granted rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. How a store is reached is not designed yet |
 | `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. | `seL4_CNode_Mint` |
-| `narrow(slot, rights)` | Removes rights from a capability while the holder runs. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | Mint a reduced copy from the monitor’s intermediate, revoke and delete the old slot, move the new copy into place |
+| `narrow(slot, rights)` | Removes rights from a capability while the holder runs. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, mint a reduced copy from the monitor’s intermediate, revoke and delete the old slot, move the new copy into place |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
 | `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state, plus replacing the holder’s own capability with a reduced copy (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) |
 | `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint |
@@ -112,7 +124,7 @@ sequenceDiagram
 
     Sup->>Mon: revoke(slot) / narrow / taint cut-off
     Mon->>Agent: 1. Suspend affected threads (seL4_TCB_Suspend)
-    Mon->>Mon: 2. Revoke &amp; delete intermediate cap (unmaps frames)
+    Mon->>Mon: 2. Revoke &amp; delete intermediate cap, or unmap the buffer
     Mon->>Mon: 3. Wipe per-client shared buffers (label stays fixed)
     Mon->>Tool: 4. Drain queued messages for revoked badge
     Tool-->>Mon: Queue cleared (ack)
@@ -127,8 +139,8 @@ sequenceDiagram
 ```
 
 1. **Suspend** every thread of every domain that holds an affected capability (`seL4_TCB_Suspend`), so that nothing races the clean-up.
-2. **Revoke and delete** the capabilities in the monitor’s intermediate slot. Deleting a frame capability that is mapped also unmaps it.
-3. **Wipe buffers.** Shared buffers are allocated per client, so once the client has gone the monitor zeroes the buffer (RC-001). If the client’s taint is above the buffer’s label, the server would learn of it from the wipe, so the buffer is zeroed at the next grant instead. Its label stays the same.
+2. **Remove access.** For an endpoint, revoke and delete the capability in the monitor’s intermediate slot. For a buffer, unmap the monitor’s frame capability for that domain (`seL4_X86_Page_Unmap` or `seL4_ARM_Page_Unmap`). The monitor keeps the frame capability for later grants.
+3. **Wipe buffers.** Shared buffers are allocated per client, so once the client has gone the monitor zeroes the buffer through its own mapping (RC-001). If the client’s taint is above the buffer’s label, the server would learn of it from the wipe, so the buffer is zeroed at the next grant instead. Its label stays the same.
 4. **Drain queues.** The monitor tells each affected tool server to drop queued messages carrying the revoked badge, and waits for acknowledgement (RC-002).
 5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003, RC-004).
 6. **Resume** the suspended threads.
@@ -156,15 +168,16 @@ I8 holds in the model only up to the sanitiser’s rules and the policy’s clea
 
 ## Open questions
 
+The [kernel design proposals](../proposals/kernel-design.md) suggest answers to most of these. They are not decided.
+
 * Does the current Microkit release, or its roadmap, support dynamic capability management that would change the platform choice above?
-* How should the seL4 mechanisms in the operations table be confirmed against the reference manual, particularly for `narrow` (reduced copy, then revoke and move) and for reply objects under the MCS kernel?
+* How should the seL4 mechanisms in the operations table be confirmed against the reference manual, particularly for `narrow` (reduced copy, then revoke and move, for endpoints; mapping again with fewer rights, for buffers) and for reply objects under the MCS kernel?
 * Which tool servers need to report labels on replies, and how is a server’s labelling checked?
 * Should a remote inference service be allowed for tainted agents under any policy, or only local inference?
 * A cut-off needs to replace one capability and keep those derived from it. Which seL4 operations give this?
 * Must a tool server ever accept a capability from a tainted agent? If so, it needs its own instance for each taint, or it must accept the taint.
 * Can step 4 of the clean-up use `seL4_CNode_CancelBadgedSends` for messages still blocked on the endpoint? The kernel manual says that it cancels outstanding sends with the capability’s badge, so it would not depend on the server. The server would still have to drop messages it has already received.
 * How does the monitor learn about copies that a domain makes or passes on? The kernel removes them on revocation, but the monitor also has to suspend their holders and clean up after them.
-* Should a custom root task or a capDL specification start the system? Whichever it is, it must not give an agent capabilities to its own CNode, address space or thread.
 
 ## What the model leaves out
 

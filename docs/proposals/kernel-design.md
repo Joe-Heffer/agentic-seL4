@@ -1,8 +1,8 @@
 # Proposals for the open kernel questions (#62)
 
-**Status: proposals. Nothing here is decided.** These are draft answers to the questions in [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) and to the [open questions in the sandbox specification](../spec/sandbox.md#open-questions), for Joe to accept, change or reject. The specification is unchanged, and no monitor operation has been implemented.
+**Status: questions 1 to 3 were accepted on 2026-12-25 and are in the [sandbox specification](../spec/sandbox.md). The rest are proposals and are not decided.** These are draft answers to the questions in [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) and to the [open questions in the sandbox specification](../spec/sandbox.md#open-questions), for Joe to accept, change or reject. No monitor operation has been implemented.
 
-Questions 1 to 3 unblock the first end-to-end slice (grant a buffer, revoke it, show that access is gone and the buffer is wiped, as in RC-001).
+The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buffer, revoke it, show that access is gone and the buffer is wiped, as in RC-001).
 
 ## Decisions needed
 
@@ -343,11 +343,10 @@ Treat `call` on an endpoint as including `write`, so that clean-up always drains
 
 ## Existing text that the evidence contradicts
 
-These are unchanged. They need correcting once the matching question is decided.
+The specification is corrected for buffers (question 3). The others need correcting once the matching question is decided.
 
 | Where | Statement | Evidence |
 | --- | --- | --- |
-| [`sandbox.md`](../spec/sandbox.md#operations), `grant` and “State the monitor keeps” | Each agent capability derives from an intermediate copy, and revoking that removes it | False for buffers (`D1`) |
 | [`sandbox.md`](../spec/sandbox.md#operations), `narrow` | Mint a reduced copy, revoke, delete the old slot, move the new one in | Works for endpoints with extra steps. Not needed for buffers |
 | [`capabilities-and-cdt.md`](../capabilities-and-cdt.md) | A copy is always derived from its source, and `Mutate` can change a badge | Copies are often siblings (`D1`), and `Mutate` refuses endpoint capabilities |
 | [`monitor.py`](../../sandbox/model/agentic_model/monitor.py), comment in `narrow` | Revoke, then `Mutate` with reduced rights | `Mutate` takes no rights |

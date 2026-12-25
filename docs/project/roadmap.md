@@ -13,7 +13,7 @@ States:
 
 | Part | Where | State | Still needed | Issue |
 | --- | --- | --- | --- | --- |
-| Specification | [`docs/spec/sandbox.md`](../spec/sandbox.md) | Partial | Answers to its open questions | [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) |
+| Specification | [`docs/spec/sandbox.md`](../spec/sandbox.md) | Partial | Answers to its remaining open questions (boot, kernel and buffers are settled) | [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) |
 | Reference model | [`sandbox/model/`](../../sandbox/README.md) | Works | | |
 | Policy core in C | `sandbox/monitor/src/core.c` | Partial | Capabilities that a domain copies or passes on | [#66](https://github.com/Joe-Heffer/agentic-seL4/issues/66) |
 | Kernel calls | `sandbox/monitor/src/platform_sel4.c` | Partial | Everything except suspend and resume | [#65](https://github.com/Joe-Heffer/agentic-seL4/issues/65), [#66](https://github.com/Joe-Heffer/agentic-seL4/issues/66) |
