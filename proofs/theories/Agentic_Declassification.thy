@@ -55,7 +55,7 @@ lemma high_no_outbound:
 proof -
   have "clears (g_clear g (k_obj c)) (y_taint s p)" by (rule sys_ok_cap(4)[OF assms(1,4,5)])
   moreover obtain C where "g_clear g (k_obj c) = Some C" "C \<subseteq> g_label g (k_obj c)"
-    using assms(2,6) unfolding tight_config_def by blast
+    using assms(2,6) by (auto simp: tight_config_def)
   ultimately show ?thesis using assms(3) by (auto simp: clears_def)
 qed
 
