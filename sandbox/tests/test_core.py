@@ -234,10 +234,55 @@ class CoreMatchesModel(unittest.TestCase):
                 self.assertEqual(core, model, (seed, history))
                 self.assertEqual(pair.core_state(), pair.model_state(), (seed, history))
                 self.assertEqual(pair.mapped_access(), pair.granted_access(), (seed, history))
+                self.assertEqual(lib.fake_unsafe_waits(), 0, (seed, history))
                 allowed[request[0]] += core[0]
         # Guards against a generator whose requests are all refused.
         for op, count in allowed.items():
             self.assertGreater(count, 50, op)
+
+
+class Suspension(unittest.TestCase):
+    """A suspended domain repeats a call it has in flight, so the core suspends
+    one only when it has to wait for that domain's tool server."""
+
+    def suspends(self, pair, op, *args):
+        before = lib.fake_suspends()
+        self.assertEqual(pair.core(OPS[op], *args)[0], OK)
+        return lib.fake_suspends() - before
+
+    def test_only_when_a_server_must_answer(self):
+        pair = Pair()
+        read, write, call = (1 << RIGHTS.index(r) for r in ("read", "write", "call"))
+        private, internal, clean, net = map(pair.names.index, ("private", "internal", "clean", "net"))
+        self.assertEqual(self.suspends(pair, "mint", 0, internal, write | call, 1), 0)
+        self.assertEqual(self.suspends(pair, "declassify", 0, clean, 1), 0)
+        self.assertEqual(self.suspends(pair, "grant", 0, private, read | write), 0)
+        self.assertEqual(self.suspends(pair, "grant", 1, private, read), 0)  # takes it from 0
+        self.assertEqual(self.suspends(pair, "narrow", 1, 1, 0), 0)
+        self.assertEqual(self.suspends(pair, "revoke", 1, 1), 0)
+        self.assertEqual(self.suspends(pair, "narrow", 0, 1, write), 1)
+        self.assertEqual(self.suspends(pair, "revoke", 0, 1), 1)
+        # A taint that cuts off a tool. PDS[2] has no taint yet.
+        self.assertEqual(self.suspends(pair, "mint", 2, net, call, 1), 0)
+        self.assertEqual(self.suspends(pair, "taint", 2, 1), 1)
+
+    def test_losing_only_call_still_drains(self):
+        # seL4 lets the holder of `call` send, so messages can be queued.
+        pair = Pair()
+        internal = pair.names.index("internal")
+        pair.core(OPS["mint"], 0, internal, 1 << RIGHTS.index("call"), 1)
+        lib.fake_queue(internal, 1)
+        self.assertEqual(pair.core(OPS["revoke"], 0, 1)[0], OK)
+        self.assertEqual(lib.fake_queued(internal, 1), 0)
+
+    def test_a_failed_change_stops_a_domain_that_was_not_suspended(self):
+        for call in (1, 2, 3):  # revoke, unmap, wipe
+            pair = Pair()
+            private = pair.names.index("private")
+            pair.core(OPS["grant"], 0, private, 3)
+            lib.fake_fail_after(call)
+            self.assertEqual(pair.core(OPS["revoke"], 0, 1)[0], CLEANUP_FAILED)
+            self.assertFalse(lib.fake_running(0))
 
 
 class FailureHandling(unittest.TestCase):
@@ -245,8 +290,8 @@ class FailureHandling(unittest.TestCase):
 
     def test_failed_clean_up_leaves_the_holder_suspended(self):
         agent, internal = PDS.index("agent"), [o[0] for o in OBJECTS].index("internal")
-        # suspend, revoke, abort
-        for call in (1, 2, 3):
+        # suspend, revoke, drain, abort
+        for call in (1, 2, 3, 4):
             pair = Pair()
             self.assertEqual(pair.core(OPS["mint"], agent, internal, 1 << RIGHTS.index("call"), 1), (OK, 1))
             lib.fake_fail_after(call)

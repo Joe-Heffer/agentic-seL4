@@ -7,8 +7,33 @@
 
 #include <agentic/core.h>
 
+/* Priorities. The core relies on the monitor's being the highest, and on one core
+ * (must_wait in core.c). While the monitor waits for a tool server it runs at the
+ * servers' priority, which agents must be below. */
+#define AGENTIC_PRIORITY_MONITOR seL4_MaxPrio
+#define AGENTIC_PRIORITY_MESSENGER (seL4_MaxPrio - 1)
+#define AGENTIC_PRIORITY_TOOL (seL4_MaxPrio - 2)
+
 /* The thread of a protection domain, for clean-up steps 1 and 6. */
 void agentic_plat_set_tcb(agentic_pd_id_t pd, seL4_CPtr tcb);
+
+/* Where a domain's capabilities go: grant n is in slot `first` + n of its CNode,
+ * which has 2^`bits` slots. A domain for which this is not called can never be
+ * given a capability to an endpoint. */
+void agentic_plat_set_cspace(agentic_pd_id_t pd, seL4_CPtr cnode, seL4_Uint8 bits,
+                             seL4_Word first);
+
+/* An empty slot in the monitor's own CSpace. Each live endpoint capability needs
+ * one, for the monitor's intermediate copy. */
+void agentic_plat_add_slot(seL4_CPtr slot);
+
+/* A tool's endpoint, without a badge and with all rights, and a notification that
+ * starts its messenger. Each tool needs one thread that runs agentic_messenger. */
+void agentic_plat_set_endpoint(agentic_object_id_t object, seL4_CPtr endpoint, seL4_CPtr start);
+
+/* Thread that sends clean-up messages to one tool, so that a server that never
+ * answers blocks this thread and not the monitor. Does not return. */
+void agentic_messenger(void *object, void *unused, void *ipc_buffer);
 
 /* A buffer is one frame. `view` is the monitor's own mapping of it. */
 void agentic_plat_set_buffer(agentic_object_id_t object, void *view);

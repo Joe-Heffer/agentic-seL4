@@ -5,8 +5,8 @@
 # workspace/kernel-questions-<configuration>_build/.
 #
 # Usage: experiments/kernel-questions/run.sh [configuration...]
-# Configurations: pc99 pc99-mcs zynqmp zynqmp-mcs (the default), and spike
-# spike-mcs, which also need OpenSBI (see README.md).
+# Configurations: pc99 pc99-mcs zynqmp zynqmp-mcs zynqmp-el1 (the default), and
+# spike spike-mcs, which also need OpenSBI (see README.md).
 
 set -euo pipefail
 
@@ -40,7 +40,7 @@ run_one() {
     ninja
     # A kernel with hypervisor support starts in EL2, which QEMU's board leaves
     # out by default, and the generated script does not ask for.
-    case "$name" in zynqmp*) sed -i 's/"xlnx-zcu102"/"xlnx-zcu102,virtualization=on"/' simulate ;; esac
+    case "$name" in zynqmp | zynqmp-mcs) sed -i 's/"xlnx-zcu102"/"xlnx-zcu102,virtualization=on"/' simulate ;; esac
     python3 "$ROOT/scripts/check_run.py" "$dir" --timeout 30 --settle 1
 }
 
@@ -48,7 +48,7 @@ if [ "${1:-}" = --one ]; then
     run_one "${2:?missing configuration name}"
     exit
 fi
-[ "$#" -gt 0 ] || set -- pc99 pc99-mcs zynqmp zynqmp-mcs
+[ "$#" -gt 0 ] || set -- pc99 pc99-mcs zynqmp zynqmp-mcs zynqmp-el1
 
 if [ ! -d "$ROOT/workspace/kernel" ]; then
     echo "error: workspace/kernel missing; run 'make fetch' first" >&2
@@ -58,7 +58,7 @@ fi
 names=()
 for name in "$@"; do
     case "$name" in
-        pc99 | pc99-mcs | zynqmp | zynqmp-mcs | spike | spike-mcs) ;;
+        pc99 | pc99-mcs | zynqmp | zynqmp-mcs | zynqmp-el1 | spike | spike-mcs) ;;
         *) echo "unknown: $name" >&2; exit 1 ;;
     esac
     case "$name" in

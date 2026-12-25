@@ -479,6 +479,148 @@ static void messages(void)
            wait_probe().value == 99);
 }
 
+static UNUSED void set_priority(seL4_Word priority)
+{
+    OK(seL4_TCB_SetPriority(seL4_CapInitThreadTCB, seL4_CapInitThreadTCB, priority));
+}
+
+/* The kernel calls of a grant and a revocation, on objects the probe does not use. */
+static void grant_and_revoke(seL4_CPtr endpoint, seL4_CPtr frame, seL4_CPtr middle)
+{
+    OK(seL4_CNode_Mint(ROOT, middle, DEPTH, ROOT, endpoint, DEPTH, seL4_AllRights, 9));
+    give(SLOT_B, middle, seL4_CapRights_new(1, 0, 0, 1));
+    OK(seL4_ARCH_Page_Map(frame, probe.pd.cptr, BUFFER_VADDR + BIT(seL4_PageBits), seL4_ReadWrite,
+                          seL4_ARCH_Default_VMAttributes));
+    OK(seL4_ARCH_Page_Unmap(frame));
+    revoke(middle);
+    OK(seL4_CNode_CancelBadgedSends(ROOT, middle, DEPTH));
+    OK(seL4_CNode_Delete(ROOT, middle, DEPTH));
+}
+
+/* W: the remedy in question 7. The monitor does not suspend a domain, and relies
+ * on its priority, unless it has to wait for a server. This half needs a timer
+ * that takes the processor from a thread that never blocks. */
+static void against_a_running_domain(seL4_CPtr endpoint, seL4_CPtr spare, seL4_CPtr middle)
+{
+#ifdef CONFIG_ARM_HYPERVISOR_SUPPORT
+    (void)endpoint, (void)spare, (void)middle;
+    for (int i = 1; i <= 5; i++) {
+        printf("result W%d not tested: the timer does not preempt here\n", i);
+    }
+#else
+    vka_object_t shared;
+    seL4_CPtr pd = probe.pd.cptr;
+    OK(vka_alloc_frame(&vka, seL4_PageBits, &shared));
+    seL4_CPtr client = copy(shared.cptr, seL4_AllRights);
+    volatile seL4_Word *view =
+        vspace_map_pages(&vspace, &shared.cptr, NULL, seL4_AllRights, 1, seL4_PageBits, 1);
+    ZF_LOGF_IF(view == NULL, "cannot map the buffer");
+    OK(seL4_ARCH_Page_Map(client, pd, BUFFER_VADDR, seL4_ReadWrite,
+                          seL4_ARCH_Default_VMAttributes));
+
+    /* The probe counts in the buffer for as long as it runs. First the control:
+     * at equal priority the timer lets it in between the monitor's calls. */
+    start(CMD_SPIN, BUFFER_VADDR, 0);
+    let_run();
+    ZF_LOGF_IF(view[0] == 0, "the probe is not running");
+    set_priority(PROBE_PRIORITY);
+    seL4_Yield();
+    seL4_Word before = view[0];
+    seL4_Word rounds = 0;
+    while (view[0] == before && rounds < 200000) {
+        grant_and_revoke(endpoint, spare, middle);
+        rounds++;
+    }
+    result("W1", "at equal priority a domain runs between the monitor's calls", view[0] != before);
+    set_priority(seL4_MaxPrio);
+    before = view[0];
+    for (seL4_Word i = 0; i < 5 * rounds; i++) {
+        grant_and_revoke(endpoint, spare, middle);
+    }
+    result("W2", "steps it takes during five times as many calls at the top priority",
+           view[0] - before);
+
+    /* Waiting for a server without blocking: yield at the server's priority. */
+    set_priority(PROBE_PRIORITY + 1);
+    before = view[0];
+    for (int i = 0; i < 1000; i++) {
+        seL4_Yield();
+    }
+    result("W3", "steps it takes while the monitor yields one priority above it", view[0] - before);
+    set_priority(PROBE_PRIORITY);
+    before = view[0];
+    for (int i = 0; i < 5; i++) {
+        seL4_Yield();
+    }
+    set_priority(seL4_MaxPrio);
+    result("W4", "yielding to a thread that never blocks gives the processor back",
+           view[0] != before);
+
+    /* RC-001 against a running domain. */
+    OK(seL4_ARCH_Page_Unmap(client));
+    view[0] = 0;
+    let_run();
+    struct event e = wait_probe();
+    result("W5", "buffer revoked without suspension: next access faults, the wipe holds",
+           e.fault && e.label == seL4_Fault_VMFault && (e.value & ~0xful) == BUFFER_VADDR
+           && view[0] == 0);
+    restart_probe();
+#endif
+}
+
+static void without_suspending(void)
+{
+    vka_object_t tool, spare;
+    seL4_CPtr middle = new_slot();
+    OK(vka_alloc_endpoint(&vka, &tool));
+    OK(vka_alloc_frame(&vka, seL4_PageBits, &spare));
+    against_a_running_domain(tool.cptr, spare.cptr, middle);
+
+    /* A call in flight to one tool while access to another is taken away. */
+    seL4_CPtr caller = badged(tool.cptr, seL4_AllRights, 5);
+    give(SLOT_A, caller, seL4_CapRights_new(1, 0, 0, 1));
+    start(CMD_CALL, SLOT_A, 1234);
+    let_run();
+    ZF_LOGF_IF(poll(tool.cptr) != 5, "the call did not arrive");
+    grant_and_revoke(tool.cptr, spare.cptr, middle);
+    let_run();
+    seL4_SetMR(0, 77);
+    api_reply(reply_object.cptr, seL4_MessageInfo_new(0, 0, 0, 1));
+    let_run();
+    /* Before the next wait_probe, because poll discards the reply it would need. */
+    bool again = poll(tool.cptr) == 5;
+    result("W6", "without suspension the caller gets the first reply", wait_probe().value == 77);
+    result("W7", "and the server gets the call again", again);
+
+    /* With suspension the call is repeated (M7). A request number survives it. */
+    start(CMD_CALL, SLOT_A, 1234);
+    let_run();
+    ZF_LOGF_IF(poll(tool.cptr) != 5, "the call did not arrive");
+    suspend();
+    resume();
+    let_run();
+    result("W8", "a repeated call carries the same request number",
+           poll(tool.cptr) == 5 && seL4_GetMR(0) == 1234);
+    api_reply(reply_object.cptr, seL4_MessageInfo_new(0, 0, 0, 1));
+    wait_probe();
+    revoke(caller);
+}
+
+/* N: a server that holds calls needs a CNode to save them in. */
+static void separate_cnode(void)
+{
+    vka_object_t replies;
+    OK(vka_alloc_cnode_object(&vka, PROBE_CNODE_BITS, &replies));
+    give(1, replies.cptr, seL4_AllRights);
+    struct event e = run(CMD_COPY, 1, SLOT_HARNESS);
+    result("N1", "with only a separate CNode, copying its own capability fails",
+           !e.fault && e.value != 0);
+    start_with_cap(CMD_RECEIVE_CAP, 0, 0, harness.cptr);
+    e = wait_probe();
+    result("N2", "control: it can receive one there if the sender has the grant right", e.value);
+    take(1);
+}
+
 /* S, MCS only: stop a thread by taking its scheduling context away. */
 static void stop_without_suspending(void)
 {
@@ -517,6 +659,8 @@ int main(void)
     buffer();
     cut_off();
     messages();
+    without_suspending();
+    separate_cnode();
     stop_without_suspending();
     printf("experiment: done\n");
     seL4_TCB_Suspend(seL4_CapInitThreadTCB);

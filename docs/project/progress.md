@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including capabilities with many descendants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 1247 non-blank lines in 14 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 1800 non-blank lines in 15 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -117,7 +117,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | `llm-inference` | Model inference. If remote, its channel is an outbound sink with its own clearance. | planned |
 | `web-fetch` | HTTP client behind a network protection domain | planned |
 | `email` | Outbound messaging | planned |
-| `file-store` | Workspace files, shared with the agent through per-client buffers | planned |
+| `file-store` | Workspace files, shared with the agent through per-client buffers | in-progress |
 | `code-exec` | Interpreter for agent-written code, in its own domain | planned |
 | `credential-store` | Labelled secrets; reading taints the reader | planned |
 | `sanitiser` | Trusted declassification step in front of external tools | planned |
@@ -174,17 +174,18 @@ Results on the `model` backend. Run `make scenarios` for step-by-step output.
 | --- | --- |
 | `sandbox/monitor/include/agentic/core.h` | 89 |
 | `sandbox/monitor/include/agentic/monitor.h` | 58 |
-| `sandbox/monitor/include/agentic/platform.h` | 37 |
-| `sandbox/monitor/include/agentic/serve.h` | 17 |
-| `sandbox/monitor/src/core.c` | 491 |
-| `sandbox/monitor/src/platform_sel4.c` | 131 |
+| `sandbox/monitor/include/agentic/platform.h` | 42 |
+| `sandbox/monitor/include/agentic/serve.h` | 37 |
+| `sandbox/monitor/src/core.c` | 522 |
+| `sandbox/monitor/src/platform_sel4.c` | 274 |
 | `sandbox/monitor/src/serve.c` | 25 |
-| `sandbox/supervisor/src/main.c` | 70 |
-| `sandbox/system/include/agentic/system.h` | 35 |
-| `sandbox/system/src/boot.c` | 170 |
-| `sandbox/tools/common/dispatch.c` | 31 |
-| `sandbox/tools/common/main.c` | 32 |
-| `sandbox/tools/include/agentic/tool.h` | 46 |
+| `sandbox/supervisor/src/main.c` | 203 |
+| `sandbox/system/include/agentic/system.h` | 59 |
+| `sandbox/system/src/boot.c` | 244 |
+| `sandbox/tools/common/dispatch.c` | 86 |
+| `sandbox/tools/common/main.c` | 69 |
+| `sandbox/tools/include/agentic/file_store.h` | 13 |
+| `sandbox/tools/include/agentic/tool.h` | 64 |
 | `sandbox/tools/sanitiser/tool.c` | 15 |
 
 ## Measurements

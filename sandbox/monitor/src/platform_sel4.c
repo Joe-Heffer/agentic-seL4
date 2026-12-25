@@ -1,11 +1,9 @@
 /*
  * Kernel calls for the monitor core.
  *
- * SKELETON. Buffers can be granted and revoked. Everything for stores, tools
- * and sanitisers reports failure, and so do narrow and cut-off, so the core
- * refuses to issue a capability and leaves a domain suspended rather than
- * claiming a clean-up that did not happen. Several depend on the open questions
- * in docs/spec/sandbox.md; do not guess at those.
+ * SKELETON. Buffers and tool endpoints can be granted and revoked. Stores, narrow
+ * and cut-off report failure, so the core refuses to issue a capability and
+ * leaves a domain suspended rather than claiming a clean-up that did not happen.
  */
 
 #include <stddef.h>
@@ -14,6 +12,7 @@
 
 #include <agentic/platform.h>
 #include <agentic/serve.h>
+#include <agentic/tool.h>
 
 /* One thread for each domain for now. */
 static seL4_CPtr tcbs[AGENTIC_MAX_PDS];
@@ -30,6 +29,40 @@ static volatile seL4_Word *views[AGENTIC_MAX_OBJECTS];
 
 /* Slots that name a grant of a buffer. There is no capability behind them. */
 static bool buffer_slots[AGENTIC_MAX_PDS][AGENTIC_MAX_SLOTS + 1u];
+
+/* Endpoints. The monitor's intermediate copy for each grant is the capability
+ * that first carries the badge, which makes the holder's capability its child in
+ * the kernel's derivation tree. It never leaves this CSpace. */
+static seL4_CPtr intermediates[AGENTIC_MAX_PDS][AGENTIC_MAX_SLOTS + 1u];
+
+struct cspace {
+    seL4_CPtr cnode;
+    seL4_Uint8 bits;
+    seL4_Word first;
+};
+static struct cspace cspaces[AGENTIC_MAX_PDS];
+
+#define MAX_FREE_SLOTS 64u
+static seL4_CPtr free_slots[MAX_FREE_SLOTS];
+static uint32_t free_count;
+
+struct endpoint {
+    seL4_CPtr cptr;
+    seL4_CPtr start;
+    bool silent; /* did not answer once, so it is never asked again */
+    /* One message to the server, shared with its messenger. */
+    volatile seL4_Word op;
+    volatile seL4_Word badge;
+    volatile bool done;
+    volatile bool ok;
+};
+static struct endpoint endpoints[AGENTIC_MAX_OBJECTS];
+
+/* How often the monitor lets the servers run while it waits. A server that never
+ * blocks uses one time slice in each turn, 10 ms by default. This bounds how much
+ * processor time a server gets, and not elapsed time: a server that waits for a
+ * device uses none and is given up on at once. That needs a timer (#68). */
+#define MAX_TURNS 100u
 
 void agentic_plat_set_tcb(agentic_pd_id_t pd, seL4_CPtr tcb)
 {
@@ -53,6 +86,29 @@ void agentic_plat_set_frame(agentic_object_id_t object, agentic_pd_id_t pd, seL4
     }
 }
 
+void agentic_plat_set_cspace(agentic_pd_id_t pd, seL4_CPtr cnode, seL4_Uint8 bits,
+                             seL4_Word first)
+{
+    if (pd < AGENTIC_MAX_PDS && first + AGENTIC_MAX_SLOTS < BIT(bits)) {
+        cspaces[pd] = (struct cspace){cnode, bits, first};
+    }
+}
+
+void agentic_plat_add_slot(seL4_CPtr slot)
+{
+    if (free_count < MAX_FREE_SLOTS) {
+        free_slots[free_count++] = slot;
+    }
+}
+
+void agentic_plat_set_endpoint(agentic_object_id_t object, seL4_CPtr endpoint, seL4_CPtr start)
+{
+    if (object < AGENTIC_MAX_OBJECTS) {
+        endpoints[object].cptr = endpoint;
+        endpoints[object].start = start;
+    }
+}
+
 bool agentic_plat_suspend(agentic_pd_id_t pd)
 {
     return tcbs[pd] != seL4_CapNull && seL4_TCB_Suspend(tcbs[pd]) == seL4_NoError;
@@ -63,13 +119,49 @@ bool agentic_plat_resume(agentic_pd_id_t pd)
     return tcbs[pd] != seL4_CapNull && seL4_TCB_Resume(tcbs[pd]) == seL4_NoError;
 }
 
-/* A buffer needs no kernel call: `map` gives the access.
- * TODO(#65): for an endpoint, seL4_CNode_Mint into the monitor's own slot for
- * this grant, then seL4_CNode_Copy from there into the holder's CSpace. */
+static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr endpoint,
+                             uint32_t rights, uint32_t badge)
+{
+    const struct cspace *c = &cspaces[holder];
+    seL4_CPtr middle;
+
+    /* seL4's read right would let the holder receive other clients' messages. */
+    if ((rights & AGENTIC_RIGHT_READ) != 0 || badge == AGENTIC_TOOL_MONITOR_BADGE
+        || c->cnode == seL4_CapNull || free_count == 0) {
+        return false;
+    }
+    middle = free_slots[free_count - 1u];
+    /* All rights, which seL4_CNode_CancelBadgedSends requires. */
+    if (seL4_CNode_Mint(seL4_CapInitThreadCNode, middle, seL4_WordBits, seL4_CapInitThreadCNode,
+                        endpoint, seL4_WordBits, seL4_AllRights, badge) != seL4_NoError) {
+        return false;
+    }
+    /* Grant-reply lets the server answer a call. It cannot pass a capability. */
+    if (seL4_CNode_Copy(c->cnode, c->first + slot, c->bits, seL4_CapInitThreadCNode, middle,
+                        seL4_WordBits,
+                        seL4_CapRights_new((rights & AGENTIC_RIGHT_CALL) != 0, 0, 0, 1))
+        != seL4_NoError) {
+        if (seL4_CNode_Delete(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError) {
+            free_count--; /* still in use, so do not hand it out again */
+        }
+        return false;
+    }
+    free_count--;
+    intermediates[holder][slot] = middle;
+    return true;
+}
+
+/* A buffer needs no kernel call: `map` gives the access. The kernel's grant right
+ * would let the holder pass capabilities on, so it is refused for everything. */
 bool agentic_plat_install(agentic_pd_id_t holder, uint32_t slot, agentic_object_id_t object,
                           uint32_t rights, uint32_t badge)
 {
-    (void)rights, (void)badge;
+    if ((rights & AGENTIC_RIGHT_GRANT) != 0) {
+        return false;
+    }
+    if (endpoints[object].cptr != seL4_CapNull) {
+        return install_endpoint(holder, slot, endpoints[object].cptr, rights, badge);
+    }
     if (views[object] == NULL || mappings[object][holder].frame == seL4_CapNull) {
         return false;
     }
@@ -77,26 +169,45 @@ bool agentic_plat_install(agentic_pd_id_t holder, uint32_t slot, agentic_object_
     return true;
 }
 
-/* The core calls `unmap` or `map` next for a buffer, to take the access away.
- * TODO(#66): for an endpoint, seL4_CNode_Revoke on the intermediate copy, then
- * delete it. */
+/* Revoking the intermediate copy removes the holder's capability. A sender that is
+ * already blocked keeps its place in the endpoint's queue, so that is emptied
+ * next, for this badge only. If a later call fails, the holder has lost its
+ * capability and the core leaves it suspended. */
+static bool revoke_endpoint(agentic_pd_id_t holder, uint32_t slot)
+{
+    seL4_CPtr middle = intermediates[holder][slot];
+
+    if (seL4_CNode_Revoke(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError
+        || seL4_CNode_CancelBadgedSends(seL4_CapInitThreadCNode, middle, seL4_WordBits)
+               != seL4_NoError
+        || seL4_CNode_Delete(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError) {
+        return false;
+    }
+    intermediates[holder][slot] = seL4_CapNull;
+    agentic_plat_add_slot(middle);
+    return true;
+}
+
+/* The core calls `unmap` or `map` next for a buffer, to take the access away. */
 bool agentic_plat_revoke(agentic_pd_id_t holder, uint32_t slot)
 {
     bool found = buffer_slots[holder][slot];
 
+    if (intermediates[holder][slot] != seL4_CapNull) {
+        return revoke_endpoint(holder, slot);
+    }
     buffer_slots[holder][slot] = false;
     return found;
 }
 
-/* TODO(#62, #66): the sequence of kernel calls is an open question. */
+/* TODO(#66): see question 5 in docs/proposals/kernel-design.md. */
 bool agentic_plat_narrow(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
 {
     (void)holder, (void)slot, (void)rights;
     return false;
 }
 
-/* TODO(#62, #66): replacing one capability while keeping those derived from it
- * is an open question. */
+/* TODO(#66): see question 5 in docs/proposals/kernel-design.md. */
 bool agentic_plat_cut_off(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
 {
     (void)holder, (void)slot, (void)rights;
@@ -139,17 +250,66 @@ bool agentic_plat_wipe(agentic_object_id_t object)
     return true;
 }
 
-/* TODO(#66): AGENTIC_TOOL_DRAIN and AGENTIC_TOOL_ABORT to the server, with a
- * time limit. For senders still blocked on the endpoint, look at
- * seL4_CNode_CancelBadgedSends, which needs no help from the server. */
+void agentic_messenger(void *object, void *unused, void *ipc_buffer)
+{
+    struct endpoint *e = &endpoints[(seL4_Word)object];
+
+    (void)unused, (void)ipc_buffer;
+    for (;;) {
+        seL4_Wait(e->start, NULL);
+        seL4_SetMR(0, e->badge);
+        seL4_MessageInfo_t info = seL4_Call(e->cptr, seL4_MessageInfo_new(e->op, 0, 0, 1));
+        e->ok = seL4_MessageInfo_get_length(info) > 0 && seL4_GetMR(0) == AGENTIC_TOOL_OK;
+        e->done = true;
+    }
+}
+
+static bool set_own_priority(seL4_Word priority)
+{
+    return seL4_TCB_SetPriority(seL4_CapInitThreadTCB, seL4_CapInitThreadTCB, priority)
+           == seL4_NoError;
+}
+
+/* Send a clean-up message to a server and wait for its answer, for a limited
+ * number of turns. At the servers' priority seL4_Yield lets them run, and agents,
+ * which are below it, still do not. */
+static bool ask_server(agentic_object_id_t object, agentic_tool_op_t op, uint32_t badge)
+{
+    struct endpoint *e = &endpoints[object];
+
+    if (e->cptr == seL4_CapNull || e->silent) {
+        return false;
+    }
+    e->op = op;
+    e->badge = badge;
+    e->ok = false;
+    e->done = false;
+    if (!set_own_priority(AGENTIC_PRIORITY_TOOL)) {
+        return false;
+    }
+    seL4_Signal(e->start);
+    for (uint32_t turn = 0; turn < MAX_TURNS && !e->done; turn++) {
+        seL4_Yield();
+    }
+    /* Below the top priority, nothing that core.c assumes holds. */
+    ZF_LOGF_IF(!set_own_priority(AGENTIC_PRIORITY_MONITOR), "cannot restore the priority");
+    if (!e->done) {
+        /* Its messenger is still blocked, and could take a late answer for the
+         * answer to a later question. */
+        e->silent = true;
+        return false;
+    }
+    return e->ok;
+}
+
+/* `revoke` has already removed what the kernel held. This asks the server to drop
+ * what it has received. */
 bool agentic_plat_drain(agentic_object_id_t endpoint, uint32_t badge)
 {
-    (void)endpoint, (void)badge;
-    return false;
+    return ask_server(endpoint, AGENTIC_TOOL_DRAIN, badge);
 }
 
 bool agentic_plat_abort(agentic_object_id_t endpoint, uint32_t badge)
 {
-    (void)endpoint, (void)badge;
-    return false;
+    return ask_server(endpoint, AGENTIC_TOOL_ABORT, badge);
 }

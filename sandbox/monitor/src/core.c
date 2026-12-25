@@ -2,9 +2,9 @@
  * Policy core of the capability monitor. Mirrors sandbox/model, operation by
  * operation; sandbox/tests/test_core.py runs both on the same requests.
  *
- * Not covered yet: capabilities that a domain copies or passes on. The kernel's
- * derivation tree removes them, but this code does not know who holds them, so
- * it cannot suspend those domains or clean up after them (issue #66).
+ * The model lets a domain copy a capability or pass it on. On seL4 no domain can,
+ * so every capability is held by the domain it was issued to
+ * (docs/spec/sandbox.md, "Copies").
  */
 
 #include <agentic/core.h>
@@ -69,8 +69,36 @@ static bool resume(struct agentic_monitor *m, agentic_pd_id_t pd, bool ok)
     return !p->failed;
 }
 
+/* The monitor runs at the highest priority on one core, so no other domain runs
+ * between its kernel calls. A domain therefore has to be suspended only while
+ * the monitor waits for a tool server. Suspending more often would do harm: it
+ * cancels a call the domain has in flight to any tool, and the domain then makes
+ * that call again. */
+static bool must_wait(const struct agentic_object *o, uint32_t removed)
+{
+    return !is_memory(o) && (removed & OUTBOUND_RIGHTS) != 0;
+}
+
+/* The start and end of a change to a domain's access. A domain whose change
+ * failed is stopped for good, whether or not it was suspended for the change. */
+static bool begin(struct agentic_monitor *m, agentic_pd_id_t pd, bool wait)
+{
+    return !wait || suspend(m, pd);
+}
+
+static bool end(struct agentic_monitor *m, agentic_pd_id_t pd, bool wait, bool ok)
+{
+    if (!wait) {
+        if (ok) {
+            return !m->pds[pd].failed;
+        }
+        (void)suspend(m, pd);
+    }
+    return resume(m, pd, ok);
+}
+
 /* ------------------------------------------------------------------------
- * Clean-up (steps 3 to 5). The holder is suspended and the kernel has already
+ * Clean-up (steps 3 to 5). The holder cannot run and the kernel has already
  * removed the rights. Later steps run even if an earlier one fails.
  * --------------------------------------------------------------------- */
 
@@ -113,7 +141,7 @@ static bool has_client(const struct agentic_monitor *m, const struct agentic_obj
 }
 
 static bool clean_up(struct agentic_monitor *m, agentic_pd_id_t holder, agentic_object_id_t object,
-                     uint32_t badge, uint32_t removed)
+                     uint32_t badge, uint32_t removed, uint32_t kept_rights)
 {
     struct agentic_object *o = &m->objects[object];
     bool ok = true;
@@ -141,8 +169,13 @@ static bool clean_up(struct agentic_monitor *m, agentic_pd_id_t holder, agentic_
             }
         }
     }
-    /* A badge is never reused, so it identifies this capability alone. */
-    if (!is_memory(o) && (removed & AGENTIC_RIGHT_WRITE) != 0) {
+    /* A badge is never reused, so it identifies this capability alone. The kernel
+     * lets the holder of `call` send as well, so losing the last of the two rights
+     * also needs a drain. */
+    if (!is_memory(o)
+        && ((removed & AGENTIC_RIGHT_WRITE) != 0
+            || ((removed & AGENTIC_RIGHT_CALL) != 0
+                && (kept_rights & AGENTIC_RIGHT_WRITE) == 0))) {
         if (!agentic_plat_drain(object, badge)) {
             ok = false;
         }
@@ -160,17 +193,18 @@ static bool cut_off(struct agentic_monitor *m, agentic_pd_id_t pd, uint32_t slot
 {
     struct agentic_cap *c = &m->pds[pd].caps[slot];
     uint32_t removed = c->rights & ~rights;
-    bool ok = suspend(m, pd);
+    bool wait = must_wait(&m->objects[c->object], removed);
+    bool ok = begin(m, pd, wait);
 
     if (agentic_plat_cut_off(pd, slot, rights)) {
         c->rights = rights;
-        if (!clean_up(m, pd, c->object, c->badge, removed)) {
+        if (!clean_up(m, pd, c->object, c->badge, removed, rights)) {
             ok = false;
         }
     } else {
         ok = false;
     }
-    return resume(m, pd, ok);
+    return end(m, pd, wait, ok);
 }
 
 static bool raise_taint(struct agentic_monitor *m, agentic_pd_id_t pd, agentic_label_t labels)
@@ -203,7 +237,7 @@ static bool change_client(struct agentic_monitor *m, agentic_object_id_t object,
         if (pd != o->server && pd != holder
             && (o->mapped[pd] || holder_has(m, pd, object, AGENTIC_RIGHTS_ALL))) {
             bool failed_before = m->pds[pd].failed;
-            bool pd_ok = suspend(m, pd);
+            bool pd_ok = true;
             for (uint32_t s = 1; s <= m->pds[pd].slots; s++) {
                 struct agentic_cap *c = &m->pds[pd].caps[s];
                 if (c->live && c->object == object && c->rights != 0) {
@@ -221,7 +255,7 @@ static bool change_client(struct agentic_monitor *m, agentic_object_id_t object,
                     pd_ok = false;
                 }
             }
-            if (!resume(m, pd, pd_ok) && !(failed_before && pd_ok)) {
+            if (!end(m, pd, false, pd_ok) && !(failed_before && pd_ok)) {
                 ok = false;
             }
         }
@@ -287,7 +321,7 @@ struct agentic_reply agentic_grant(struct agentic_monitor *m, agentic_pd_id_t ho
     struct agentic_object *o;
     struct agentic_reply r;
     bool maps;
-    bool ok;
+    bool ok = true;
 
     if (holder >= m->pd_count || object >= m->object_count) {
         return reply(AGENTIC_NO_SUCH_OBJECT, 0);
@@ -309,12 +343,8 @@ struct agentic_reply agentic_grant(struct agentic_monitor *m, agentic_pd_id_t ho
         return reply(AGENTIC_DENIED, 0);
     }
 
-    /* The holder must not read before its taint is raised. */
-    ok = suspend(m, holder);
-    if (!ok) {
-        (void)resume(m, holder, false);
-        return reply(AGENTIC_KERNEL_ERROR, 0);
-    }
+    /* The holder does not run, and so reads nothing, until this returns or a
+     * cut-off suspends it. Its taint is raised before either. */
     r = issue(m, holder, object, rights, 0);
     if (r.status == AGENTIC_OK && maps) {
         if (agentic_plat_map(holder, object, memory_rights(m, holder, object))) {
@@ -331,7 +361,7 @@ struct agentic_reply agentic_grant(struct agentic_monitor *m, agentic_pd_id_t ho
             r.status = AGENTIC_CLEANUP_FAILED;
         }
     }
-    if (!resume(m, holder, ok) && r.status == AGENTIC_OK) {
+    if (!end(m, holder, false, ok) && r.status == AGENTIC_OK) {
         r.status = AGENTIC_CLEANUP_FAILED;
     }
     return r;
@@ -395,6 +425,7 @@ struct agentic_reply agentic_narrow(struct agentic_monitor *m, agentic_pd_id_t h
     struct agentic_cap *c;
     uint32_t kept;
     uint32_t removed;
+    bool wait;
     bool ok;
 
     if (!valid_slot(m, holder, slot)) {
@@ -408,17 +439,18 @@ struct agentic_reply agentic_narrow(struct agentic_monitor *m, agentic_pd_id_t h
     }
     kept = rights & c->rights;
     removed = c->rights & ~kept;
-    ok = suspend(m, holder);
+    wait = must_wait(&m->objects[c->object], removed);
+    ok = begin(m, holder, wait);
     if (agentic_plat_narrow(holder, slot, kept)) {
         c->rights = kept;
         c->issued = rights;
-        if (removed != 0 && !clean_up(m, holder, c->object, c->badge, removed)) {
+        if (removed != 0 && !clean_up(m, holder, c->object, c->badge, removed, kept)) {
             ok = false;
         }
     } else {
         ok = false;
     }
-    ok = resume(m, holder, ok);
+    ok = end(m, holder, wait, ok);
     return reply(ok ? AGENTIC_OK : AGENTIC_CLEANUP_FAILED, 0);
 }
 
@@ -426,22 +458,24 @@ struct agentic_reply agentic_revoke(struct agentic_monitor *m, agentic_pd_id_t h
                                     uint32_t slot)
 {
     struct agentic_cap *c;
+    bool wait;
     bool ok;
 
     if (!valid_slot(m, holder, slot)) {
         return reply(AGENTIC_NO_SUCH_SLOT, 0);
     }
     c = &m->pds[holder].caps[slot];
-    ok = suspend(m, holder);
+    wait = must_wait(&m->objects[c->object], c->rights);
+    ok = begin(m, holder, wait);
     if (agentic_plat_revoke(holder, slot)) {
         c->live = false;
-        if (!clean_up(m, holder, c->object, c->badge, c->rights)) {
+        if (!clean_up(m, holder, c->object, c->badge, c->rights, 0)) {
             ok = false;
         }
     } else {
         ok = false;
     }
-    ok = resume(m, holder, ok);
+    ok = end(m, holder, wait, ok);
     return reply(ok ? AGENTIC_OK : AGENTIC_CLEANUP_FAILED, 0);
 }
 

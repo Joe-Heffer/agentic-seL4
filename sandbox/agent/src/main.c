@@ -15,6 +15,44 @@
 #include <sel4/sel4.h>
 
 #include <agentic/system.h>
+#include <agentic/tool.h>
+
+/* Slot 1 is where the seL4 libraries put a process's own CNode, if they give it
+ * one. Trying other slots would send a message to whatever endpoint is there. */
+static seL4_Word copy(seL4_CPtr slot)
+{
+    return seL4_CNode_Copy(1, SLOT_GRANT(0), CSPACE_BITS, 1, slot, CSPACE_BITS, seL4_AllRights);
+}
+
+static seL4_Word call(seL4_CPtr slot, seL4_Word arg, seL4_Word number, seL4_Word *status)
+{
+    seL4_SetMR(0, arg);
+    seL4_SetMR(1, number);
+    seL4_MessageInfo_t info = seL4_Call(slot, seL4_MessageInfo_new(AGENTIC_TOOL_REQUEST, 0, 0, 2));
+    seL4_Word error = seL4_MessageInfo_get_label(info);
+    *status = error != 0 ? CALL_REFUSED_BY_KERNEL + error : seL4_GetMR(0);
+    return error != 0 ? 0 : seL4_GetMR(3);
+}
+
+/* Answer messages for the idle tool until `count` of them have come from anyone,
+ * or from the monitor only. Returns how many came from clients. */
+static seL4_Word serve(seL4_Word count, int only_monitor)
+{
+    seL4_Word clients = 0;
+    while (count > 0) {
+        seL4_Word badge;
+        seL4_Recv(SLOT_SERVE, &badge);
+        clients += badge != AGENTIC_TOOL_MONITOR_BADGE;
+        if (badge == AGENTIC_TOOL_MONITOR_BADGE || !only_monitor) {
+            count--;
+        }
+        for (int i = 0; i < 4; i++) {
+            seL4_SetMR(i, 0); /* AGENTIC_TOOL_OK, and nothing else */
+        }
+        seL4_Reply(seL4_MessageInfo_new(0, 0, 0, 4));
+    }
+    return clients;
+}
 
 int main(void)
 {
@@ -23,7 +61,9 @@ int main(void)
         seL4_Word command = seL4_MessageInfo_get_label(info);
         seL4_Word address = seL4_GetMR(0);
         seL4_Word value = seL4_GetMR(1);
+        seL4_Word extra = seL4_GetMR(2);
         seL4_Word result = 0;
+        seL4_Word status = 0;
 
         if (command == CMD_COUNT_CAPS) {
             for (seL4_CPtr slot = 0; slot < (1u << CSPACE_BITS); slot++) {
@@ -33,8 +73,15 @@ int main(void)
             result = *(volatile seL4_Word *)address;
         } else if (command == CMD_WRITE) {
             *(volatile seL4_Word *)address = value;
+        } else if (command == CMD_COPY_CAP) {
+            result = copy(address);
+        } else if (command == CMD_CALL) {
+            result = call(address, value, extra, &status);
+        } else if (command == CMD_SERVE || command == CMD_SERVE_MONITOR) {
+            result = serve(address, command == CMD_SERVE_MONITOR);
         }
         seL4_SetMR(0, result);
-        seL4_Send(SLOT_REPORTS, seL4_MessageInfo_new(command, 0, 0, 1));
+        seL4_SetMR(1, status);
+        seL4_Send(SLOT_REPORTS, seL4_MessageInfo_new(command, 0, 0, 2));
     }
 }

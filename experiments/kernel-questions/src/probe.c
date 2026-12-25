@@ -66,6 +66,11 @@ static noreturn void loop(void)
         case CMD_RECEIVE_CAP:
             result = seL4_MessageInfo_get_extraCaps(info);
             break;
+        case CMD_SPIN:
+            while (((volatile seL4_Word *)a)[1] == 0) {
+                ((volatile seL4_Word *)a)[0]++;
+            }
+            break;
         default:
             break;
         }

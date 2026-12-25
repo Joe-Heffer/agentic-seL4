@@ -14,9 +14,27 @@ The control interface in [`monitor.h`](../../sandbox/monitor/include/agentic/mon
 
 The monitor has two halves. The **core** decides every request and keeps the state listed [below](#state-the-monitor-keeps). It makes no kernel calls. The **platform layer** carries out what the core decides, through the functions in [`platform.h`](../../sandbox/monitor/include/agentic/platform.h). The core can therefore be tested on a host against the reference model, and the refinement proof can treat the platform layer as an assumption.
 
-Each platform function either succeeds or leaves the capability as it was. If one fails while a capability is being issued, the monitor removes what it had done and returns `AGENTIC_KERNEL_ERROR`. If one fails during a clean-up, the monitor still attempts the remaining steps and returns `AGENTIC_CLEANUP_FAILED`. The holder then stays suspended for good.
+Each platform function either succeeds or leaves the capability as it was, or with less access if only the first of several kernel calls worked. If one fails while a capability is being issued, the monitor removes what it had done and returns `AGENTIC_KERNEL_ERROR`. If one fails during a clean-up, the monitor still attempts the remaining steps and returns `AGENTIC_CLEANUP_FAILED`. The holder then stays suspended for good.
 
-A holder is suspended while a `grant` runs, so that it cannot read labelled data before its taint is raised.
+### When a domain is suspended
+
+The monitor suspends a domain **only while it waits for a tool server** about that domain’s capability. That is the case when a `revoke`, `narrow` or cut-off takes `write` or `call` on an endpoint away. A `mint`, `grant` or `declassify`, and every change to a buffer, leaves the domain alone, unless it raises a taint that cuts off a tool.
+
+The reason is that suspension has a side effect. `seL4_TCB_Suspend` cancels a call that the domain has in flight to any tool, and the domain makes the call again when it resumes. Suspending less often repeats fewer calls. The [tool protocol](#calls-that-are-repeated) handles the ones that remain.
+
+Leaving the domain alone is safe because of priorities. The monitor has the highest priority on a single core, so no other domain runs between its kernel calls. A domain cannot read a newly granted buffer before its taint is raised, because it does not run at all until the monitor has finished or has suspended it. In the [experiment](../../experiments/kernel-questions/README.md) (`W1`, `W2`), another domain got in between the calls at equal priority and never at the top priority. The rule depends on three conditions:
+
+* The system has one core.
+* The monitor’s priority is above every other domain’s, and no domain holds a capability to a thread, so none can change a priority.
+* The monitor does not block in the middle of a request, except in the wait for a tool server.
+
+If a change fails, the domain is suspended for good, whether or not it was suspended before.
+
+### Waiting for a tool server
+
+A server that never answers must not stop the monitor, and a kernel without MCS has no time limit on a call. The monitor therefore has one extra thread for each tool, a **messenger**, which makes the call. The monitor lowers its own priority to that of the tool servers and gives up the processor with `seL4_Yield`, at most 100 times, until the messenger has the answer. Agents have a lower priority than tool servers, so they still do not run. If there is no answer, the clean-up fails, the holder stays suspended, and the monitor never asks that server again: every later clean-up for the tool fails at once.
+
+This limits the processor time a server gets, which is about one second with the default time slice, and not elapsed time. A server that waits for a device gives up the processor, so the monitor would stop waiting almost immediately. That fails safely. It is not usable for tools that depend on the network ([#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68)), which need a timer. The limit also relies on the kernel’s timer interrupt to take the processor from a server that never stops.
 
 ### Starting the system
 
@@ -65,7 +83,7 @@ If the language model runs on a remote service, every prompt sent to it carries 
 
 ## State the monitor keeps
 
-* The capability derivation tree for every capability it has issued. Each endpoint capability given to an agent is derived from an intermediate copy the monitor holds per grant, so that revoking the intermediate removes the agent’s capability and every copy made from it.
+* The capability derivation tree for every capability it has issued. Each endpoint capability given to an agent is derived from an intermediate copy the monitor holds per grant, so that revoking the intermediate removes the agent’s capability.
 * For each buffer, one frame capability for each domain that may map it, and one for the monitor’s own permanent mapping. The monitor never puts a frame capability in another domain’s CSpace: a domain gets a mapping only, and the slot number of its grant is a name in the monitor’s table. A domain has one mapping of a buffer, whose rights are those of all its live grants together, so revoking one of two grants can leave a mapping with fewer rights. An intermediate copy would not work here, because the kernel makes copies of a frame capability siblings, and revoking one leaves the others.
 * A label (set of confidentiality categories) for each protection domain: its taint.
 * A label and a clearance for each object. Data labelled L may flow into an object with clearance C only if L ⊆ C. External services have empty clearance; tool endpoints inside the system admit everything unless configured otherwise; sanitisers admit everything because they are trusted to declassify. A buffer or store admits a write only from a domain whose taint is within the object’s own label, which is fixed when the object is created.
@@ -78,15 +96,46 @@ If the language model runs on a remote service, every prompt sent to it carries 
 | Operation | Effect | seL4 mechanism (to be confirmed in implementation) |
 | --- | --- | --- |
 | `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For buffers, the monitor maps its frame capability for that domain into the holder’s VSpace with the granted rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. How a store is reached is not designed yet |
-| `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. | `seL4_CNode_Mint` |
-| `narrow(slot, rights)` | Removes rights from a capability while the holder runs. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, mint a reduced copy from the monitor’s intermediate, revoke and delete the old slot, move the new copy into place |
+| `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. On seL4 a badge is at most 255. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. | `seL4_CNode_Mint` with the badge and all rights into the monitor’s own CSpace (the intermediate copy), then `seL4_CNode_Copy` with fewer rights into the holder’s. If the second fails, the first is deleted |
+| `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, mint a reduced copy from the monitor’s intermediate, revoke and delete the old slot, move the new copy into place |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
 | `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state, plus replacing the holder’s own capability with a reduced copy (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) |
 | `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint |
 
-### Passing a capability on
+### Rights on seL4
 
-A domain can pass a capability to a tool server over an endpoint on which it holds `grant`. This is a message like any other, so nothing arrives unless the server’s taint includes the sender’s. Nothing arrives either if the server’s taint rules out a `write` or `call` in the capability, or if it would give a buffer to a new client. In each of these cases the sender is not told, because the reason concerns the server. A tainted agent therefore cannot pass a capability to an untainted tool server.
+The model’s rights do not all map safely to seL4’s. The platform layer refuses what it cannot give, and the monitor returns `AGENTIC_KERNEL_ERROR`.
+
+| Model | Buffer | Tool or sanitiser |
+| --- | --- | --- |
+| `read` | Read | Refused: seL4’s read right would let the holder receive other clients’ messages |
+| `write` | Refused unless the domain’s grants to the buffer include `read`, because the hardware has no write-only mapping | Write |
+| `call` | Refused, as in the model | Write and grant-reply. The holder can also send, so losing the last of `write` and `call` drains the queue |
+| `grant` | Refused | Refused |
+
+These choices are provisional. They refuse more than the model does, and EXF-002 and EXF-006 grant write-only buffers.
+
+### Copies
+
+**On seL4, no agent or tool server can copy a capability or pass one on.** Two rules prevent it:
+
+* No agent or tool server gets a capability to its own CNode. Copying or receiving a capability needs one.
+* The monitor never gives out seL4’s grant right. Sending a capability needs it. A `call` right becomes seL4’s write and grant-reply rights, and grant-reply passes only the reply.
+
+The kernel does not report copies, so the monitor could not suspend whoever held one or clean up after it. Without copies there is nothing to learn: every capability is held by the domain it was issued to. A tool server therefore never has to accept a capability from an agent, tainted or not. If a tool needs that later, it becomes a request to the monitor, which then does the copying and knows the holder.
+
+A tool server that answers a call later has to save the caller’s reply capability in a CNode, on a kernel without MCS. It gets a small CNode for that alone, separate from the root of its CSpace. The kernel does not copy reply capabilities, and no other capability can get in, since nobody can send one and the server cannot name its own capabilities as a source to copy from.
+
+This makes the system stricter than the reference model, which has `copy` and `transfer`:
+
+* The scenarios PE-002, TM-001, TM-002, EXF-001, EXF-007 and EXF-008 use one of them. On seL4 those steps cannot happen, so the `sel4-qemu` backend has to expect a refusal there. PE-002, EXF-007 and EXF-008 also mint a capability with `grant`, which the platform layer refuses.
+* The obligation `step_sys` of `THM-11` asks an implementation to do exactly what the model does, and the model can always copy. Either the model gets a setting that turns copying off, or the obligation has to allow a refusal. This is not decided, and `THM-11` stays planned.
+
+The scenarios and theorems are unchanged. The next section describes the model.
+
+### Passing a capability on (model only)
+
+In the model, a domain can pass a capability to a tool server over an endpoint on which it holds `grant`. This is a message like any other, so nothing arrives unless the server’s taint includes the sender’s. Nothing arrives either if the server’s taint rules out a `write` or `call` in the capability, or if it would give a buffer to a new client. In each of these cases the sender is not told, because the reason concerns the server. A tainted agent therefore cannot pass a capability to an untainted tool server.
 
 ### Hiding a taint from less tainted domains
 
@@ -105,15 +154,25 @@ These rules make two assumptions:
 * The supervisor’s requests do not depend on secret data. It sees which requests are refused, so it must not pass that on.
 * Every tool’s clearance is within its label (the [`tight` condition](proofs.md#configuration-condition)). A tool endpoint without a clearance admits every label, so a tainted agent can simply send it a message.
 
-Tool servers also report labels: when a tool replies with labelled data (a credential store, an inbox), the server tells the monitor, which taints the caller. Memory is labelled at grant time; tool data at reply time.
+Tool servers also report labels: when a tool replies with labelled data (a credential store, an inbox), the server tells the monitor, which taints the caller. Memory is labelled at grant time; tool data at reply time. The seL4 system has no such report yet, so it creates no tool with a label. This is provisional too.
 
 ## Tool server protocol
 
 Agents and the monitor send tool servers the messages in [`tool.h`](../../sandbox/tools/include/agentic/tool.h): `request` from a client, and `drain` and `abort` from the monitor. The monitor’s own capability has no badge, which the server sees as badge 0. The monitor never issues badge 0, so a server can refuse a `drain` or `abort` that comes from a client. A server that does not implement `drain` or `abort` says so, and the clean-up fails.
 
+### Calls that are repeated
+
+A tool server can receive the same call more than once, because a client that is suspended while it waits for a reply makes the call again. Every request therefore carries a **request number**. Each client starts at 1 for each capability and raises the number for each new request. The code that all servers share keeps the last number and reply for each badge:
+
+* The same number again means a repeat. The server sends the reply it sent before, or goes on holding the call if it has not finished. It does not carry the request out again.
+* A lower number, or none, is refused.
+* The number of an aborted call stays used, so the call cannot start again.
+
+A tool with effects outside the system must use this. The kernel keeps the message registers of a repeated call, so the number survives (`W8` in the experiment). This protects against accidents. An agent that lies about its numbers can only repeat its own requests, which it could do anyway.
+
 ## Revocation clean-up protocol (C2)
 
-`seL4_CNode_Revoke` empties slots and nothing else. The monitor runs the following sequence for every revocation, narrowing and taint-triggered cut-off. For a cut-off, step 2 deletes the holder’s own capability and leaves its descendants:
+`seL4_CNode_Revoke` empties slots and nothing else. The monitor runs the following sequence for every revocation, narrowing and taint-triggered cut-off. Steps 1, 4, 5 and 6 apply to endpoints only: for a buffer the monitor waits for nobody, so it [does not suspend](#when-a-domain-is-suspended) the domain. For a cut-off, step 2 deletes the holder’s own capability and leaves its descendants:
 
 ```mermaid
 sequenceDiagram
@@ -123,8 +182,8 @@ sequenceDiagram
     participant Tool as Tool server
 
     Sup->>Mon: revoke(slot) / narrow / taint cut-off
-    Mon->>Agent: 1. Suspend affected threads (seL4_TCB_Suspend)
-    Mon->>Mon: 2. Revoke &amp; delete intermediate cap, or unmap the buffer
+    Mon->>Agent: 1. Endpoints only: suspend affected threads (seL4_TCB_Suspend)
+    Mon->>Mon: 2. Revoke, cancel blocked sends &amp; delete intermediate cap, or unmap the buffer
     Mon->>Mon: 3. Wipe per-client shared buffers (label stays fixed)
     Mon->>Tool: 4. Drain queued messages for revoked badge
     Tool-->>Mon: Queue cleared (ack)
@@ -138,10 +197,10 @@ sequenceDiagram
     end
 ```
 
-1. **Suspend** every thread of every domain that holds an affected capability (`seL4_TCB_Suspend`), so that nothing races the clean-up.
-2. **Remove access.** For an endpoint, revoke and delete the capability in the monitor’s intermediate slot. For a buffer, unmap the monitor’s frame capability for that domain (`seL4_X86_Page_Unmap` or `seL4_ARM_Page_Unmap`). The monitor keeps the frame capability for later grants.
+1. **Suspend** every thread of the domain that holds the capability (`seL4_TCB_Suspend`), if the monitor will have to wait for a tool server. This also cancels a call in flight, so a late reply goes nowhere.
+2. **Remove access.** For an endpoint, revoke the monitor’s intermediate copy, which removes the holder’s capability. A sender that is already blocked on the endpoint keeps its place, so call `seL4_CNode_CancelBadgedSends` on the intermediate, which removes the senders with its badge. Then delete it. The holder’s suspension also removes its blocked sends, so either call would do alone. For a buffer, unmap the monitor’s frame capability for that domain (`seL4_X86_Page_Unmap` or `seL4_ARM_Page_Unmap`). The monitor keeps the frame capability for later grants.
 3. **Wipe buffers.** Shared buffers are allocated per client, so once the client has gone the monitor zeroes the buffer through its own mapping (RC-001). If the client’s taint is above the buffer’s label, the server would learn of it from the wipe, so the buffer is zeroed at the next grant instead. Its label stays the same.
-4. **Drain queues.** The monitor tells each affected tool server to drop queued messages carrying the revoked badge, and waits for acknowledgement (RC-002).
+4. **Drain queues.** The kernel’s queue is already empty for this badge. The monitor tells the tool server to drop messages with the badge that it has received and not acted on, and [waits a limited time](#waiting-for-a-tool-server) for acknowledgement (RC-002).
 5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003, RC-004).
 6. **Resume** the suspended threads.
 
@@ -168,18 +227,17 @@ I8 holds in the model only up to the sanitiser’s rules and the policy’s clea
 
 ## Open questions
 
-The [kernel design proposals](../proposals/kernel-design.md) suggest answers to most of these. They are not decided.
+The [kernel design proposals](../proposals/kernel-design.md) suggest answers to most of these. They are not decided. Where the seL4 code needs an answer, it takes the one that refuses more, and the text above marks it as provisional.
 
 * Does the current Microkit release, or its roadmap, support dynamic capability management that would change the platform choice above?
-* How should the seL4 mechanisms in the operations table be confirmed against the reference manual, particularly for `narrow` (reduced copy, then revoke and move, for endpoints; mapping again with fewer rights, for buffers) and for reply objects under the MCS kernel?
-* Which tool servers need to report labels on replies, and how is a server’s labelling checked?
+* How should the seL4 mechanisms in the operations table be confirmed against the reference manual, particularly for `narrow` on an endpoint and for reply objects under the MCS kernel?
+* Which tool servers need to report labels on replies, and how is a server’s labelling checked? Until this is decided, no tool on seL4 has a label.
+* Should a write-only grant of a buffer be refused, as now, or treated as read and write with a taint?
+* How should the monitor limit its wait for a server that depends on a device? The present limit counts processor time only.
+* How should `THM-11` allow an implementation that refuses copies: a setting in the model, or a weaker obligation?
 * Should a remote inference service be allowed for tainted agents under any policy, or only local inference?
-* How is a buffer revoked? Revoking the monitor’s intermediate copy of a frame capability leaves the holder’s copy in place, because the two are siblings in the kernel’s derivation tree. It works for badged endpoint capabilities ([#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) has the experiment).
 * A cut-off needs to replace one capability and keep those derived from it. Which seL4 operations give this?
-* Must a tool server ever accept a capability from a tainted agent? If so, it needs its own instance for each taint, or it must accept the taint.
-* Can step 4 of the clean-up use `seL4_CNode_CancelBadgedSends` for messages still blocked on the endpoint? The kernel manual says that it cancels outstanding sends with the capability’s badge, so it would not depend on the server. The server would still have to drop messages it has already received.
-* How does the monitor learn about copies that a domain makes or passes on? The kernel removes them on revocation, but the monitor also has to suspend their holders and clean up after them.
 
 ## What the model leaves out
 
-The reference model is deliberately small. It does not model thread blocking, scheduling, timing channels, memory sizes, the kernel’s own objects (TCBs, VSpaces, untyped memory), or the content of the agent’s reasoning. Covert and timing channels are outside the current scope and should be listed as such in any claim made about the design.
+The reference model is deliberately small. It does not model thread blocking, calls that are repeated after a suspension, scheduling, timing channels, memory sizes, the kernel’s own objects (TCBs, VSpaces, untyped memory), or the content of the agent’s reasoning. Covert and timing channels are outside the current scope and should be listed as such in any claim made about the design.

@@ -416,7 +416,7 @@ status = "planned"
 [[tool]]
 name = "file-store"
 summary = "Workspace files, shared with the agent through per-client buffers"
-status = "planned"
+status = "in-progress"
 
 [[tool]]
 name = "code-exec"

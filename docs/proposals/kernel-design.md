@@ -1,6 +1,6 @@
 # Proposals for the open kernel questions (#62)
 
-**Status: questions 1 to 3 were accepted on 2026-12-25 and are in the [sandbox specification](../spec/sandbox.md). The rest are proposals and are not decided.** These are draft answers to the questions in [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) and to the [open questions in the sandbox specification](../spec/sandbox.md#open-questions), for Joe to accept, change or reject. No monitor operation has been implemented.
+**Status: questions 1 to 3 were accepted on 2026-12-25, and so were question 6 and, for question 7, options 2 and 1. They are in the [sandbox specification](../spec/sandbox.md). The rest are proposals and are not decided.** The code follows question 4, and takes the stricter choice for questions 8 to 10 until they are decided. These are draft answers to the questions in [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) and to the [open questions in the sandbox specification](../spec/sandbox.md#open-questions), for Joe to accept, change or reject.
 
 The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buffer, revoke it, show that access is gone and the buffer is wiped, as in RC-001).
 
@@ -217,7 +217,7 @@ The intermediate needs **all** rights, because `CancelBadgedSends` refuses a cap
 
 **Confidence.** High that this prevents copies. Medium that no planned tool needs them.
 
-**Effect on the model and theorems.** The model’s `copy` and `transfer` allow more than the system would. That is safe for `THM-01` to `THM-10`. `THM-11` is affected: `step_sys` in `Agentic_Refinement.thy` requires the implementation to do exactly what the model does, and `DCopy` in `Agentic_Flow_System.thy` is always available. Either the model gets a setting that turns copying off, or the obligation is weakened to allow a refusal. PE-002, TM-002, EXF-001, EXF-007 and EXF-008 use `copy` or `transfer`, so the `sel4-qemu` backend (#64) needs an expected result of “refused” for those steps.
+**Effect on the model and theorems.** The model’s `copy` and `transfer` allow more than the system would. That is safe for `THM-01` to `THM-10`. `THM-11` is affected: `step_sys` in `Agentic_Refinement.thy` requires the implementation to do exactly what the model does, and `DCopy` in `Agentic_Flow_System.thy` is always available. Either the model gets a setting that turns copying off, or the obligation is weakened to allow a refusal. PE-002, TM-001, TM-002, EXF-001, EXF-007 and EXF-008 use `copy` or `transfer`, so the `sel4-qemu` backend (#64) needs an expected result of “refused” for those steps.
 
 ## 7. Stopping a domain and calls in flight
 
@@ -246,7 +246,9 @@ I would take the second and add the first for tools with outside effects.
 
 **Alternatives.** None found that keeps a call alive across `seL4_TCB_Suspend`.
 
-**Confidence.** High on the behaviour. Low on the remedy, which has not been tried. With MCS, tool servers should each have their own scheduling context. I did not test servers that borrow the caller’s.
+**Tested on 2026-12-25, after the decision.** At equal priority the timer let another domain run between the monitor’s calls (`W1`). At the top priority it took no step during five times as many calls (`W2`). A buffer could be revoked from a running domain, whose next access faulted (`W5`), and a call in flight to another tool was answered once and not repeated (`W6`, `W7`). A repeated call carried the same request number (`W8`). The lines `W1` to `W5` need timer pre-emption, which did not happen in QEMU on AArch64 with hypervisor support; they passed on the same board without it and on x86-64.
+
+**Confidence.** High on the behaviour. The remedy was untried when this was written, and has now been tested as above. With MCS, tool servers should each have their own scheduling context. I did not test servers that borrow the caller’s.
 
 **Effect on the model and theorems.** In the model, suspension leaves calls in flight alone. On seL4 they are cancelled and repeated. The model should gain this, or the specification should state that tools see a call at least once. `THM-07` and the call part of `THM-10` describe `inflight` and need the same choice.
 
@@ -381,5 +383,5 @@ The specification is corrected for buffers (question 3). The others need correct
 * **capDL.** I did not build a system with it.
 * **Hardware.** QEMU does not model caches, so the wipe’s behaviour with caches is argued from the source only.
 * **More than one core.** All kernels had one core. The second option in question 7 depends on that.
-* **Remedies in question 7.** Only the MCS one was tried, and only for a server with its own scheduling context.
-* **Bounded waits in question 13.** Timer notifications and asynchronous `drain`/`abort` acknowledgements were not tested in the experiment.
+* **Remedies in question 7.** The MCS one was tried only for a server with its own scheduling context. The one that was chosen was not tested on AArch64 with hypervisor support, as in the reference configuration.
+* **Bounded waits in question 13.** Timer notifications were not tested. The code limits the wait by processor time, without a timer (`W3`, `W4`).

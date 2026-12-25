@@ -83,7 +83,7 @@ In seL4, `seL4_CNode_Revoke` empties capability slots and nothing else (challeng
 
 The monitor therefore treats revocation, narrowing and taint cut-off as a **six-step clean-up protocol**:
 
-1. **Suspend** every affected thread so nothing races the clean-up.
+1. **Suspend** the affected domain, if the monitor will have to wait for a tool server.
 2. **Remove access:** revoke and delete the monitor’s intermediate endpoint capability, or unmap the buffer.
 3. **Wipe** per-client shared buffers before reuse (their label stays fixed).
 4. **Drain** queued messages carrying the revoked badge from tool servers.

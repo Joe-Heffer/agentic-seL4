@@ -28,4 +28,5 @@ enum command {
     CMD_CALL,        /* a: slot, b: value */
     CMD_RECV,        /* a: slot */
     CMD_RECEIVE_CAP, /* does a capability in this very reply arrive? */
+    CMD_SPIN,        /* a: address. Count there until the next word is not 0 */
 };
