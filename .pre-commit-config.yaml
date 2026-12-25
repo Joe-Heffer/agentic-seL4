@@ -1,0 +1,30 @@
+# Quick local checks on staged files. `make test` and CI remain the full suite.
+# Set up once with: pip install pre-commit && pre-commit install
+# Keep the actionlint and markdownlint-cli2 versions in step with
+# .github/workflows/lint.yml.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: check-toml
+      - id: check-yaml
+        exclude: ^mkdocs\.yml$  # uses custom !!python tags
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        args: [--severity=warning]
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.7
+    hooks:
+      - id: actionlint
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.24.2
+    hooks:
+      - id: markdownlint-cli2
+        exclude: ^\.github/pull_request_template\.md$
