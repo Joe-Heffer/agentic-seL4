@@ -12,7 +12,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
-| F1 | Capability operations implemented in the monitor, against the planned set | seL4 0/6; model 6/6; proved 0/6 | All 6 operations in the seL4 monitor |
+| F1 | Capability operations implemented in the monitor, against the planned set | seL4 2/6; model 6/6; proved 0/6 | All 6 operations in the seL4 monitor |
 | F2 | Agent tools and services ported into separate protection domains | 0/7 ported | Every tool in the planned set |
 | F3 | Revocation clean-up of shared buffers, queues and in-flight calls: test pass rate | model: 18/18 (100%); seL4 in QEMU: 11/12 (92%), 6 not run | 100% on the seL4 backend |
 
@@ -30,7 +30,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | A1 | Agent-escape scenarios in the test suite, by category | 15 attack (2 prompt-injection, 8 data-exfiltration, 2 tool-misuse, 3 privilege-escalation); 3 benign; 4 clean-up | To be agreed; cover all four attack categories, drawing on AgentDojo and InjecAgent |
 | A2 | Escape success rate: seL4 sandbox against baseline sandboxes | model: 2/15 (13%) escaped, of which 2 are documented application-layer limits; seL4 in QEMU: 1/2 (50%) escaped, 13 not run; baselines: not run | Lower than every baseline; no escapes beyond documented application-layer limits |
-| A3 | Agent task success rate under the policy, against an unconstrained agent | model: 3/3 (100%) benign tasks completed; real LLM: not run | To be agreed |
+| A3 | Agent task success rate under the policy, against an unconstrained agent | model: 3/3 (100%) benign tasks completed; seL4 in QEMU, scripted agent: 3 not run; real LLM: not run | To be agreed |
 | A4 | Issues found by independent red-teaming, and time to fix | no red-team exercise yet | Every issue fixed or documented as a known limitation |
 
 ### Adoption
@@ -45,7 +45,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
 | V1 | Lemmas and theorems proved against those planned | 8/12 proved (3 stated) | All planned theorems proved in Isabelle/HOL |
-| V2 | Remaining `sorry` placeholders, tracked over time | 13 in 14 theory file(s) | 0 |
+| V2 | Remaining `sorry` placeholders, tracked over time | 13 in 16 theory file(s) | 0 |
 | V3 | Axioms added | 0 (target: 0) | 0 |
 | V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 4/8 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
 | V5 | Proof check time in continuous integration | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) (2026-12-20) | Tracked; kept practical for CI |
@@ -104,10 +104,10 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | Operation | Purpose | Design | Model | seL4 | Proof |
 | --- | --- | --- | --- | --- | --- |
 | `grant` | Give a protection domain a capability to a buffer or store | done | done | in-progress | planned |
-| `mint` | Give a badged capability to a tool endpoint, so the server can identify the client | done | done | in-progress | planned |
+| `mint` | Give a badged capability to a tool endpoint, so the server can identify the client | done | done | done | planned |
 | `narrow` | Reduce a capability’s rights while its holder runs | done | done | in-progress | planned |
 | `revoke` | Withdraw a capability and its descendants, and clean up shared state | done | done | in-progress | planned |
-| `taint` | Join labels into a domain’s taint and cut off outbound access it no longer permits | done | done | in-progress | planned |
+| `taint` | Join labels into a domain’s taint and cut off outbound access it no longer permits | done | done | done | planned |
 | `declassify` | Give a route to an external tool through a trusted sanitiser | done | done | in-progress | planned |
 
 ## Tools and services (F2)

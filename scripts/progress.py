@@ -201,8 +201,10 @@ def auto_escapes(ctx: Context) -> str:
 
 
 def auto_utility(ctx: Context) -> str:
-    s = ctx.summary
-    return f"model: {_pct(s['benign_ok'], s['benign'])} benign tasks completed; real LLM: not run"
+    s, q = ctx.summary, ctx.sel4["summary"]
+    ran = f"{_pct(q['benign_ok'], q['benign'])} completed, " if q["benign"] else ""
+    return (f"model: {_pct(s['benign_ok'], s['benign'])} benign tasks completed; "
+            f"seL4 in QEMU, scripted agent: {ran}{s['benign'] - q['benign']} not run{ctx.sel4_note}; real LLM: not run")
 
 
 def auto_redteam(ctx: Context) -> str:
