@@ -40,10 +40,19 @@ from prover import (  # noqa: E402
     classify_failure,
     default_ablation_configs,
     format_markdown_report,
+    format_retry_diagnostics,
     pass_at_k,
     run_ablation_suite,
     write_provenance,
 )
+from prover.isabelle_backend import CheckResult, _merge_tool_findings  # noqa: E402
+from prover.isabelle_tools import (  # noqa: E402
+    IsabelleMessage,
+    OpenProof,
+    char_to_symbol_offset,
+    find_open_proofs,
+)
+from prover.orchestrator import AttemptRecord  # noqa: E402
 
 
 def setUpModule():
@@ -579,6 +588,645 @@ class LiveCLITests(unittest.TestCase):
                 rc2 = cli.main(["eval", "--suite", str(suite), "--isabelle-port", "9999"])
             self.assertEqual(rc2, 1)
             self.assertIn("--llm-model", err2.getvalue())
+
+
+class FeedbackLoopBackendTests(unittest.TestCase):
+    def _start_scripted_server(
+        self,
+        seen_commands: list[tuple[str, dict]],
+        seen_sources: list[str],
+        use_theories_handler,
+    ):
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(8)
+        host, port = srv.getsockname()
+        stop_evt = threading.Event()
+        lock = threading.Lock()
+        sessions: set[str] = set()
+
+        def handle_conn(conn: socket.socket) -> None:
+            with conn:
+                rfile = conn.makefile("rb")
+                pw = rfile.readline().decode("utf-8").strip()
+                if pw != "secret":
+                    conn.sendall(b'ERROR {"message":"bad password"}\n')
+                    return
+                conn.sendall(b'OK {"isabelle_id":"fake"}\n')
+                while True:
+                    line = rfile.readline()
+                    if not line:
+                        break
+                    cmd, _, rest = line.decode("utf-8").strip().partition(" ")
+                    args = json.loads(rest) if rest else {}
+                    with lock:
+                        seen_commands.append((cmd, args))
+                    if cmd == "cancel":
+                        conn.sendall(b'OK {}\n')
+                    elif cmd == "purge_theories":
+                        conn.sendall(b'OK {"task":"tp"}\n')
+                        conn.sendall(b'FINISHED {"task":"tp","ok":true}\n')
+                    elif cmd == "session_start":
+                        sid = f"sid-{len(sessions) + 1}"
+                        sessions.add(sid)
+                        conn.sendall(b'OK {"task":"ts"}\n')
+                        conn.sendall(
+                            json.dumps({"task": "ts", "session_id": sid}).join(
+                                ["FINISHED ", "\n"]
+                            ).encode("utf-8")
+                        )
+                    elif cmd == "use_theories":
+                        thy = args["theories"][0]
+                        src_path = Path(args["master_dir"]) / f"{thy}.thy"
+                        src = src_path.read_text(encoding="utf-8") if src_path.is_file() else ""
+                        with lock:
+                            seen_sources.append(src)
+                            call_idx = len(seen_sources)
+                        conn.sendall(b'OK {"task":"tu"}\n')
+                        reply = use_theories_handler(call_idx, args, src)
+                        if reply is None:
+                            # Simulate a hung Pass 2 until timeout/close.
+                            continue
+                        reply["task"] = "tu"
+                        conn.sendall(("FINISHED " + json.dumps(reply) + "\n").encode("utf-8"))
+                    elif cmd == "session_stop":
+                        sessions.discard(args.get("session_id", ""))
+                        conn.sendall(b'OK {"task":"tx"}\n')
+                        conn.sendall(b'FINISHED {"task":"tx","ok":true}\n')
+                        break
+
+        def serve() -> None:
+            srv.settimeout(0.1)
+            while not stop_evt.is_set():
+                try:
+                    conn, _ = srv.accept()
+                except TimeoutError:
+                    continue
+                except OSError:
+                    break
+                threading.Thread(target=handle_conn, args=(conn,), daemon=True).start()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        return srv, host, port, stop_evt, thread
+
+    @staticmethod
+    def _msg(kind: str, text: str, line: int, offset: int, theory: str = "T") -> dict:
+        return {
+            "kind": kind,
+            "message": text,
+            "pos": {"line": line, "offset": offset, "file": f"/tmp/{theory}.thy"},
+        }
+
+    def test_default_options_enable_show_states(self):
+        backend = IsabelleServerBackend()
+        self.assertIn("quick_and_dirty=false", backend.options)
+        self.assertIn("show_states=true", backend.options)
+
+    def test_sketcher_nitpick_counterexample_in_same_session(self):
+        source = (
+            "theory T imports Main begin\n"
+            'lemma claim: "P x"\n'
+            "  sorry\n"
+            "end\n"
+        )
+        sorry_off = char_to_symbol_offset(source, source.index("sorry"))
+        claim_off = char_to_symbol_offset(source, source.index("lemma claim"))
+
+        def handler(call_idx: int, args: dict, src: str):
+            if call_idx == 1:
+                msgs = [
+                    self._msg("state", "proof (prove)\ngoal (1 subgoal):\n 1. P x", 2, claim_off),
+                ]
+                return {"ok": True, "errors": [], "nodes": [{"messages": msgs}]}
+            self.assertIn("nitpick [timeout = 7]", src)
+            self.assertIn("/_tools", args["master_dir"])
+            msgs = [
+                self._msg("writeln", "Nitpick found a counterexample:\n  x = 0", 3, sorry_off),
+            ]
+            return {"ok": True, "errors": [], "nodes": [{"messages": msgs}]}
+
+        seen_cmds: list[tuple[str, dict]] = []
+        seen_srcs: list[str] = []
+        srv, host, port, stop_evt, thread = self._start_scripted_server(
+            seen_cmds, seen_srcs, handler
+        )
+        try:
+            backend = IsabelleServerBackend(host=host, port=port, password="secret")
+            res = backend.check_snippet("T", source, run_nitpick=True, tool_timeout_s=7)
+        finally:
+            stop_evt.set()
+            srv.close()
+            thread.join(timeout=2)
+
+        cmds = [c for c, _ in seen_cmds]
+        self.assertEqual(
+            cmds,
+            ["session_start", "use_theories", "purge_theories", "use_theories", "session_stop"],
+        )
+        self.assertFalse(res.ok)
+        self.assertIn("Nitpick found a counterexample", res.nitpick_counterexample or "")
+        self.assertEqual(res.subgoals, ["P x"])
+        self.assertGreaterEqual(res.tools_elapsed_s, 0.0)
+
+    def test_sketcher_nitpick_clean_keeps_ok(self):
+        source = 'theory T imports Main begin\nlemma claim: "P x"\n  sorry\nend\n'
+        claim_off = char_to_symbol_offset(source, source.index("lemma claim"))
+
+        def handler(call_idx: int, _args: dict, src: str):
+            if call_idx == 1:
+                msgs = [self._msg("state", "goal (1 subgoal):\n 1. P x", 2, claim_off)]
+                return {"ok": True, "errors": [], "nodes": [{"messages": msgs}]}
+            self.assertIn("nitpick [timeout = 5]", src)
+            msgs = [self._msg("writeln", "Nitpick found no counterexample", 3, 50)]
+            return {"ok": True, "errors": [], "nodes": [{"messages": msgs}]}
+
+        seen_cmds: list[tuple[str, dict]] = []
+        seen_srcs: list[str] = []
+        srv, host, port, stop_evt, thread = self._start_scripted_server(
+            seen_cmds, seen_srcs, handler
+        )
+        try:
+            backend = IsabelleServerBackend(host=host, port=port, password="secret")
+            res = backend.check_snippet("T", source, run_nitpick=True, tool_timeout_s=5)
+        finally:
+            stop_evt.set()
+            srv.close()
+            thread.join(timeout=2)
+
+        self.assertTrue(res.ok)
+        self.assertIsNone(res.nitpick_counterexample)
+        self.assertIsNone(res.tools_error)
+        self.assertEqual(len(seen_srcs), 2)
+
+    def test_worker_sledgehammer_hints_and_unproved_filter(self):
+        source = (
+            "theory T imports Main begin\n"
+            'lemma one: "P"\n'
+            "  by (rule nope)\n"
+            'lemma two: "Q"\n'
+            "  by blast\n"
+            "end\n"
+        )
+        one_off = char_to_symbol_offset(source, source.index("lemma one"))
+        by1_off = char_to_symbol_offset(source, source.index("by (rule"))
+        two_off = char_to_symbol_offset(source, source.index("lemma two"))
+        by2_off = char_to_symbol_offset(source, source.index("by blast"))
+
+        def handler(call_idx: int, args: dict, src: str):
+            if call_idx == 1:
+                err1 = self._msg("error", 'Undefined fact: "nope"', 3, by1_off)
+                err2 = self._msg(
+                    "error",
+                    "Failed to apply initial proof method:\ngoal (1 subgoal):\n 1. Q",
+                    5,
+                    by2_off,
+                )
+                msgs = [
+                    self._msg("state", "goal (1 subgoal):\n 1. P", 2, one_off),
+                    err1,
+                    self._msg("state", "goal (1 subgoal):\n 1. Q", 4, two_off),
+                    err2,
+                ]
+                return {"ok": False, "errors": [err1, err2], "nodes": [{"messages": msgs}]}
+            self.assertEqual(src.count("sledgehammer [timeout = 6] by"), 2)
+            self.assertIn("/_tools", args["master_dir"])
+            msgs = [
+                self._msg("writeln", "metis: Try this: by (metis one) (5 ms)", 5, by2_off),
+                self._msg(
+                    "writeln", "metis: Try this: by (metis admits_def) (12 ms)", 5, by2_off
+                ),
+            ]
+            return {"ok": True, "errors": [], "nodes": [{"messages": msgs}]}
+
+        seen_cmds: list[tuple[str, dict]] = []
+        seen_srcs: list[str] = []
+        srv, host, port, stop_evt, thread = self._start_scripted_server(
+            seen_cmds, seen_srcs, handler
+        )
+        try:
+            backend = IsabelleServerBackend(host=host, port=port, password="secret")
+            res = backend.check_snippet("T", source, run_sledgehammer=True, tool_timeout_s=6)
+        finally:
+            stop_evt.set()
+            srv.close()
+            thread.join(timeout=2)
+
+        self.assertFalse(res.ok)
+        self.assertEqual(res.sledgehammer_hints, ["by (metis admits_def)"])
+        self.assertEqual(res.subgoals, ["Q", "P"])
+        self.assertEqual(sum(1 for c, _ in seen_cmds if c == "session_start"), 1)
+
+    def test_syntax_error_without_open_goal_skips_pass_two(self):
+        source = "theory T imports Main begin\nlemma bad\nend\n"
+
+        def handler(_call_idx: int, _args: dict, _src: str):
+            err = self._msg("error", "Outer syntax error", 2, 30)
+            return {"ok": False, "errors": [err], "nodes": [{"messages": [err]}]}
+
+        seen_cmds: list[tuple[str, dict]] = []
+        seen_srcs: list[str] = []
+        srv, host, port, stop_evt, thread = self._start_scripted_server(
+            seen_cmds, seen_srcs, handler
+        )
+        try:
+            backend = IsabelleServerBackend(host=host, port=port, password="secret")
+            res = backend.check_snippet(
+                "T", source, run_nitpick=True, run_sledgehammer=True, tool_timeout_s=5
+            )
+        finally:
+            stop_evt.set()
+            srv.close()
+            thread.join(timeout=2)
+
+        self.assertEqual(sum(1 for c, _ in seen_cmds if c == "use_theories"), 1)
+        self.assertFalse(res.ok)
+
+    def test_pass_two_timeout_preserves_pass_one_results(self):
+        source = 'theory T imports Main begin\nlemma g: "Q"\n  by simp\nend\n'
+        by_off = char_to_symbol_offset(source, source.index("by simp"))
+
+        def handler(call_idx: int, _args: dict, _src: str):
+            if call_idx == 1:
+                err = self._msg(
+                    "error",
+                    "Failed to apply proof method:\ngoal (1 subgoal):\n 1. Q",
+                    3,
+                    by_off,
+                )
+                return {"ok": False, "errors": [err], "nodes": [{"messages": [err]}]}
+            return None  # hang Pass 2
+
+        seen_cmds: list[tuple[str, dict]] = []
+        seen_srcs: list[str] = []
+        srv, host, port, stop_evt, thread = self._start_scripted_server(
+            seen_cmds, seen_srcs, handler
+        )
+        try:
+            backend = IsabelleServerBackend(host=host, port=port, password="secret")
+            res = backend.check_snippet(
+                "T",
+                source,
+                timeout_s=0.3,
+                run_sledgehammer=True,
+                tool_timeout_s=0,
+            )
+        finally:
+            stop_evt.set()
+            srv.close()
+            thread.join(timeout=2)
+
+        self.assertFalse(res.ok)
+        self.assertFalse(res.timed_out)
+        self.assertEqual(res.subgoals, ["Q"])
+        self.assertIn("Failed to apply proof method", res.errors[0])
+        self.assertIn("time limit passed", res.tools_error or "")
+        self.assertIn("session_stop", [c for c, _ in seen_cmds])
+
+    def test_keep_session_with_tools_purges_and_keeps_alive(self):
+        source = 'theory T imports Main begin\nlemma g: "Q"\n  by simp\nend\n'
+        by_off = char_to_symbol_offset(source, source.index("by simp"))
+
+        def handler(call_idx: int, _args: dict, _src: str):
+            if call_idx == 1:
+                err = self._msg(
+                    "error",
+                    "Failed to apply proof method:\ngoal (1 subgoal):\n 1. Q",
+                    3,
+                    by_off,
+                )
+                return {"ok": False, "errors": [err], "nodes": [{"messages": [err]}]}
+            msgs = [self._msg("writeln", "Try this: by auto (2 ms)", 3, by_off)]
+            return {"ok": True, "errors": [], "nodes": [{"messages": msgs}]}
+
+        seen_cmds: list[tuple[str, dict]] = []
+        seen_srcs: list[str] = []
+        srv, host, port, stop_evt, thread = self._start_scripted_server(
+            seen_cmds, seen_srcs, handler
+        )
+        try:
+            backend = IsabelleServerBackend(
+                host=host, port=port, password="secret", keep_session=True
+            )
+            res = backend.check_snippet("T", source, run_sledgehammer=True, tool_timeout_s=5)
+            self.assertIsNotNone(backend.session_id)
+        finally:
+            stop_evt.set()
+            srv.close()
+            thread.join(timeout=2)
+
+        cmds = [c for c, _ in seen_cmds]
+        self.assertEqual(
+            cmds,
+            ["session_start", "use_theories", "purge_theories", "use_theories", "purge_theories"],
+        )
+        self.assertEqual(res.sledgehammer_hints, ["by auto"])
+
+    def test_pool_forwards_tool_kwargs(self):
+        worker = mock.Mock(spec=IsabelleServerBackend)
+        pool = IsabelleServerPool([worker])
+        pool.check_snippet(
+            "T",
+            "theory T imports Main begin end",
+            timeout_s=15.0,
+            run_nitpick=True,
+            run_sledgehammer=True,
+            tool_timeout_s=9,
+        )
+        worker.check_snippet.assert_called_once_with(
+            "T",
+            "theory T imports Main begin end",
+            timeout_s=15.0,
+            extra_theories=None,
+            run_nitpick=True,
+            run_sledgehammer=True,
+            tool_timeout_s=9,
+        )
+
+    def test_findings_name_the_goal_and_cover_each_open_proof(self):
+        source = "theory T imports Main begin\nlemma a: P\n  sorry\nlemma b: Q\n  sorry\nend\n"
+        base = CheckResult(ok=True)
+        messages = [
+            IsabelleMessage("writeln", f"Try this: by {m} (1 ms)", "T", line)
+            for line, m in ((3, "simp"), (3, "auto"), (3, "force"), (5, "blast"))
+        ]
+        messages.append(IsabelleMessage("writeln", "Nitpick found a counterexample: x", "T", 5))
+        sites = [OpenProof(1, 3, ["P"]), OpenProof(2, 5, ["Q"])]
+        _merge_tool_findings("T", source, base, CheckResult(ok=True, messages=messages), sites)
+        self.assertEqual(base.sledgehammer_hints, ["by simp", "by blast", "by auto", "by force"])
+        self.assertEqual(
+            base.nitpick_counterexample, "Goal: Q\nNitpick found a counterexample: x"
+        )
+        self.assertFalse(base.ok)
+
+    def test_goals_of_an_earlier_lemma_are_not_reported(self):
+        source = "theory T imports Main begin\nlemma a: P\n  sorry\nlemma b: oops_typo\nend\n"
+        first = char_to_symbol_offset(source, source.index("lemma a"))
+        error = char_to_symbol_offset(source, source.index("oops_typo"))
+        messages = [
+            IsabelleMessage("state", "goal (1 subgoal):\n 1. P", "T", 2, first),
+            IsabelleMessage("error", "Undefined constant", "T", 4, error),
+        ]
+        sites = find_open_proofs("T", source, messages)
+        self.assertEqual([(site.line, site.goals) for site in sites], [(3, ["P"])])
+
+    def test_mock_backend_two_pass_tools(self):
+        isa = MockIsabelleBackend()
+        ce = isa.check_snippet(
+            "T",
+            'theory T imports Main begin\nlemma f: "P" (* MOCK_FALSE *)\n  sorry\nend\n',
+            run_nitpick=True,
+        )
+        self.assertFalse(ce.ok)
+        self.assertIn("Nitpick found a counterexample", ce.nitpick_counterexample or "")
+        self.assertEqual(isa.tool_calls, 1)
+
+        sh = isa.check_snippet(
+            "T",
+            'theory T imports Main begin\nlemma u: "P s" (* MOCK_UNCLOSED *)\n  by simp\nend\n',
+            run_sledgehammer=True,
+        )
+        self.assertFalse(sh.ok)
+        self.assertEqual(sh.sledgehammer_hints, ["by blast"])
+        self.assertEqual(isa.tool_calls, 2)
+
+        syn = isa.check_snippet(
+            "T",
+            "theory T imports Main begin\nlemma bad (* MOCK_SYNTAX_ERROR *)\nend\n",
+            run_sledgehammer=True,
+        )
+        self.assertFalse(syn.ok)
+        self.assertEqual(isa.tool_calls, 2)
+
+
+class FeedbackLoopOrchestratorTests(unittest.TestCase):
+    def test_sketcher_nitpick_refutation_feeds_wave_one(self):
+        ob = Obligation(id="F-01", name="claim", theory="T", statement='lemma claim: "P s"')
+        seen_prompts: list[str] = []
+
+        def handler(role: str, strategy: str, prompt: str, temperature: float, seed: int | None) -> LLMResponse:
+            seen_prompts.append(prompt)
+            if role == "sketcher":
+                return LLMResponse(text="(* MOCK_FALSE *) sorry", model="sk", cost_usd=0.01)
+            if "Nitpick counterexample:" in prompt:
+                return LLMResponse(text="by auto", model="wk", cost_usd=0.01)
+            return LLMResponse(text="MOCK_UNCLOSED by simp", model="wk", cost_usd=0.01)
+
+        cfg = OrchestratorConfig(
+            name="nitpick-feedback",
+            strategies=("simp_auto",),
+            max_workers=1,
+            use_sketcher=True,
+            use_nitpick=True,
+            use_feedback=True,
+            budget=Budget(max_attempts=2, max_cost_usd=1.0),
+        )
+        res = Orchestrator(
+            isabelle=MockIsabelleBackend(),
+            llm=ScriptedLLMBackend(handler),
+            config=cfg,
+        ).prove("r-np", ob)
+        self.assertEqual(res.status, "proved")
+        self.assertFalse(res.sketch_valid)
+        self.assertIn("Nitpick counterexample:", seen_prompts[1])
+        self.assertIn("Nitpick found a counterexample", res.attempts[0].nitpick_counterexample or "")
+
+    def test_worker_sledgehammer_hints_feed_wave_two_and_persist(self):
+        ob = Obligation(id="F-02", name="u", theory="T", statement='lemma u: "P s"')
+        seen_prompts: list[str] = []
+
+        def handler(role: str, strategy: str, prompt: str, temperature: float, seed: int | None) -> LLMResponse:
+            seen_prompts.append(prompt)
+            if "Sledgehammer hints:" in prompt and "by blast" in prompt:
+                return LLMResponse(text="by blast", model="wk-2", cost_usd=0.01)
+            return LLMResponse(text="MOCK_UNCLOSED by simp", model="wk-1", cost_usd=0.01)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "runs.sqlite"
+            jsonl = Path(tmp) / "attempts.jsonl"
+            store = RunStore(db)
+            cfg = OrchestratorConfig(
+                name="sh-feedback",
+                strategies=("simp_auto",),
+                max_workers=1,
+                use_sketcher=False,
+                use_sledgehammer=True,
+                use_feedback=True,
+                budget=Budget(max_attempts=2, max_cost_usd=1.0),
+            )
+            store.record_run("r-sh", cfg)
+            res = Orchestrator(
+                isabelle=MockIsabelleBackend(),
+                llm=ScriptedLLMBackend(handler),
+                config=cfg,
+                store=store,
+            ).prove("r-sh", ob)
+            store.export_attempts_jsonl("r-sh", jsonl)
+            store.close()
+
+            self.assertEqual(res.status, "proved")
+            self.assertEqual(res.winning_model, "wk-2")
+            self.assertEqual(res.attempts[0].sledgehammer_hints, ["by blast"])
+            self.assertTrue(res.attempts[0].subgoals)
+            self.assertIn("Remaining subgoals:", seen_prompts[1])
+            self.assertIn("1. P s", seen_prompts[1])
+            self.assertNotIn("1. 1. P s", seen_prompts[1])
+            self.assertIn("- by blast", seen_prompts[1])
+
+            rows = [json.loads(line) for line in jsonl.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(rows[0]["sledgehammer_hints"], ["by blast"])
+            self.assertEqual(rows[0]["subgoals"], ["1. P s"])
+
+    def test_disable_flags_turn_off_tools_and_feedback(self):
+        ob = Obligation(id="F-03", name="d", theory="T", statement='lemma d: "P s"')
+        seen_prompts: list[str] = []
+
+        def handler(role: str, strategy: str, prompt: str, temperature: float, seed: int | None) -> LLMResponse:
+            seen_prompts.append(prompt)
+            if role == "sketcher":
+                return LLMResponse(text="(* MOCK_FALSE *) sorry", model="sk", cost_usd=0.01)
+            return LLMResponse(text="MOCK_UNCLOSED by simp", model="wk", cost_usd=0.01)
+
+        isa = MockIsabelleBackend()
+        cfg = OrchestratorConfig(
+            name="disabled",
+            strategies=("simp_auto",),
+            max_workers=1,
+            use_sketcher=True,
+            use_nitpick=False,
+            use_sledgehammer=False,
+            use_feedback=False,
+            budget=Budget(max_attempts=3, max_cost_usd=1.0),
+        )
+        res = Orchestrator(
+            isabelle=isa,
+            llm=ScriptedLLMBackend(handler),
+            config=cfg,
+        ).prove("r-off", ob)
+        self.assertEqual(isa.tool_calls, 0)
+        self.assertIsNone(res.attempts[0].nitpick_counterexample)
+        self.assertIsNone(res.escalation["nitpick_counterexample"])
+        self.assertTrue(all("Previous attempt diagnostics" not in p for p in seen_prompts))
+        self.assertEqual(res.status, "needs_human")
+        self.assertEqual(res.escalation["sledgehammer_hints"], [])
+        self.assertEqual(res.escalation["remaining_subgoals"], ["1. P s"])
+
+    def test_escalation_includes_sledgehammer_hints_and_subgoals(self):
+        ob = Obligation(id="F-04", name="esc", theory="T", statement='lemma esc: "P s"')
+        cfg = OrchestratorConfig(
+            name="esc-test",
+            strategies=("simp_auto",),
+            max_workers=1,
+            use_sketcher=False,
+            budget=Budget(max_attempts=2, max_cost_usd=1.0),
+        )
+        res = Orchestrator(
+            isabelle=MockIsabelleBackend(),
+            llm=ScriptedLLMBackend(lambda *a: LLMResponse(text="MOCK_UNCLOSED by simp", model="m")),
+            config=cfg,
+        ).prove("r-esc", ob)
+        self.assertEqual(res.status, "needs_human")
+        self.assertEqual(res.escalation["sledgehammer_hints"], ["by blast"])
+        self.assertEqual(res.escalation["remaining_subgoals"], ["1. P s"])
+
+    def test_runstore_migrates_old_attempts_schema(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "legacy.sqlite"
+            conn = sqlite3.connect(db)
+            conn.executescript(
+                """
+                CREATE TABLE attempts (
+                    run_id TEXT NOT NULL,
+                    obligation_id TEXT NOT NULL,
+                    attempt_index INTEGER NOT NULL,
+                    role TEXT NOT NULL,
+                    strategy TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    prompt_hash TEXT NOT NULL,
+                    tactic_fingerprint TEXT NOT NULL,
+                    ok INTEGER NOT NULL,
+                    failure_category TEXT,
+                    errors_json TEXT NOT NULL,
+                    nitpick_counterexample TEXT,
+                    llm_elapsed_s REAL NOT NULL,
+                    check_elapsed_s REAL NOT NULL,
+                    prompt_tokens INTEGER NOT NULL,
+                    completion_tokens INTEGER NOT NULL,
+                    cost_usd REAL NOT NULL,
+                    used_retrieval INTEGER NOT NULL,
+                    retrieved_json TEXT NOT NULL,
+                    proof_text TEXT NOT NULL,
+                    PRIMARY KEY (run_id, obligation_id, attempt_index)
+                );
+                """
+            )
+            conn.commit()
+            conn.close()
+
+            store = RunStore(db)
+            try:
+                cols = {
+                    row[1]
+                    for row in store._conn.execute("PRAGMA table_info(attempts)").fetchall()
+                }
+                self.assertIn("subgoals_json", cols)
+                self.assertIn("sledgehammer_hints_json", cols)
+                jsonl = Path(tmp) / "out.jsonl"
+                self.assertEqual(store.export_attempts_jsonl("r", jsonl), 0)
+            finally:
+                store.close()
+
+    def test_format_retry_diagnostics_empty_for_passing(self):
+        self.assertIsNone(format_retry_diagnostics([]))
+
+    def test_format_retry_diagnostics_keeps_the_counterexample(self):
+        def attempt(index: int, errors: list[str], ce: str | None = None) -> AttemptRecord:
+            return AttemptRecord(
+                "r", "o", index, "worker", "s", "m", "h", f"proof{index}", "none", False,
+                "other", errors, ce, 0.0, 0.0, 0, 0, 0.0, False, [],
+            )  # fmt: skip
+
+        ce = "Nitpick found a counterexample: x"
+        records = [attempt(0, [ce], ce)] + [attempt(i, ["bad"]) for i in range(1, 7)]
+        text = format_retry_diagnostics(records) or ""
+        self.assertEqual(text.count(ce), 1)  # not repeated among the errors
+        self.assertEqual(text.count("- Attempt "), 4)
+        for shown in ("proof0", "proof4", "proof5", "proof6"):
+            self.assertIn(shown, text)
+
+    def test_cli_eval_feedback_flags(self):
+        from prover import cli
+
+        suite_path = ROOT / "benchmarks" / "proving" / "dev_suite.toml"
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "out"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cli.main(
+                    [
+                        "eval",
+                        "--suite",
+                        str(suite_path),
+                        "--mock",
+                        "--tool-timeout",
+                        "5",
+                        "--no-nitpick",
+                        "--no-sledgehammer",
+                        "--no-feedback",
+                        "--output",
+                        str(out_dir),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+            for exp in summary["experiments"]:
+                cfg = exp["config"]
+                self.assertFalse(cfg["use_nitpick"])
+                self.assertFalse(cfg["use_sledgehammer"])
+                self.assertFalse(cfg["use_feedback"])
+                self.assertEqual(cfg["budget"]["tool_timeout_s"], 5)
 
 
 if __name__ == "__main__":

@@ -16,16 +16,24 @@ import threading
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import zip_longest
 from pathlib import Path
 from typing import Protocol
 
 from .isabelle_tools import (
+    MAX_TOOL_SITES,
     IsabelleMessage,
+    OpenProof,
     char_to_symbol_offset,
     extract_goals,
+    find_open_proofs,
+    find_placeholders,
+    insert_tools,
     parse_failure,
     parse_messages,
+    suggestion_uses_unproved,
     tool_findings,
+    unproved_lemmas,
 )
 
 
@@ -41,10 +49,75 @@ class CheckResult:
     messages: list[IsabelleMessage] = field(default_factory=list)
     # The server or session failed, so the snippet itself was not judged.
     backend_error: bool = False
+    tools_elapsed_s: float = 0.0  # included in ``elapsed_s``
+    # Why the tools did not finish. Without it, no counterexample would look like a pass.
+    tools_error: str | None = None
 
 
 class SessionStartError(Exception):
     """The server could not start the requested session."""
+
+
+def _write_theories(directory: Path, sources: Mapping[str, str]) -> None:
+    for name, source in sources.items():
+        path = directory / f"{name}.thy"
+        path.write_text(source, encoding="utf-8")
+        os.chmod(path, 0o644)
+
+
+def _enrich_subgoals(theory_name: str, theory_source: str, result: CheckResult) -> None:
+    """Append open proof goals recovered from ``show_states`` messages."""
+    for proof in find_open_proofs(
+        theory_name, theory_source, result.messages, include_placeholders=True
+    ):
+        for goal in proof.goals:
+            if goal not in result.subgoals:
+                result.subgoals.append(goal)
+
+
+def _merge_tool_findings(
+    theory_name: str,
+    theory_source: str,
+    base: CheckResult,
+    tool_res: CheckResult,
+    sites: Sequence[OpenProof],
+) -> None:
+    """Merge Nitpick counterexamples and filtered Sledgehammer hints into ``base``."""
+    if tool_res.timed_out:
+        base.tools_error = "the time limit passed while the tools were running"
+    elif tool_res.backend_error:
+        base.tools_error = "; ".join(tool_res.errors)
+    tool_found = tool_findings(
+        m for m in tool_res.messages if m.theory in (theory_name, None)
+    )
+    error_pairs: list[tuple[int | None, str]] = [
+        (m.line, m.text)
+        for m in base.messages
+        if m.kind == "error" and m.theory in (theory_name, None)
+    ]
+    error_pairs.extend(
+        (theory_source.count("\n", 0, idx) + 1, f"proof left open by `{tok}`")
+        for _, idx, tok in find_placeholders(theory_source)
+    )
+    unproved = unproved_lemmas(theory_source, error_pairs)
+    by_line: dict[int | None, list[str]] = {}
+    for line, text in tool_found.suggestions:
+        if not suggestion_uses_unproved(text, unproved):
+            by_line.setdefault(line, []).append(text)
+    # Take turns between the open proofs, because a retry prompt shows only a few hints.
+    for round_ in zip_longest(*by_line.values()):
+        for text in round_:
+            if text is not None and text not in base.sledgehammer_hints:
+                base.sledgehammer_hints.append(text)
+    if tool_found.counterexamples and base.nitpick_counterexample is None:
+        line, ce = tool_found.counterexamples[0]
+        # The goal can be one step of a proof, and then the lemma itself may be true.
+        goal = next((s.goals[0] for s in sites if s.line == line and s.goals), None)
+        if goal is not None:
+            ce = f"Goal: {goal}\n{ce}"
+        base.nitpick_counterexample = ce
+        base.ok = False
+        base.errors.append(ce)
 
 
 class IsabelleBackend(Protocol):
@@ -55,6 +128,9 @@ class IsabelleBackend(Protocol):
         *,
         timeout_s: float = 30.0,
         extra_theories: Mapping[str, str] | None = None,
+        run_nitpick: bool = False,
+        run_sledgehammer: bool = False,
+        tool_timeout_s: int = 10,
     ) -> CheckResult: ...
 
 
@@ -134,11 +210,13 @@ class IsabelleServerBackend:
         session: str = "HOL",
         *,
         session_dirs: tuple[str, ...] | list[str] = (),
-        options: tuple[str, ...] | list[str] = ("quick_and_dirty=false",),
+        options: tuple[str, ...] | list[str] = ("quick_and_dirty=false", "show_states=true"),
         scratch_dir: str | Path | None = None,
         container_scratch_dir: str | Path | None = None,
         keep_session: bool = False,
         session_id: str | None = None,
+        tool_timeout_s: int = 10,
+        max_tool_sites: int = MAX_TOOL_SITES,
     ) -> None:
         self.host = host
         self.port = port
@@ -152,6 +230,8 @@ class IsabelleServerBackend:
         )
         self.keep_session = keep_session
         self.session_id = session_id
+        self.tool_timeout_s = tool_timeout_s
+        self.max_tool_sites = max_tool_sites
 
     def _connect(self, timeout_s: float) -> _ServerConnection:
         return _ServerConnection(self.host, self.port, self.password, timeout_s)
@@ -206,11 +286,17 @@ class IsabelleServerBackend:
         timeout_s: float = 30.0,
         extra_theories: Mapping[str, str] | None = None,
         stall_s: float | None = None,
+        run_nitpick: bool = False,
+        run_sledgehammer: bool = False,
+        tool_timeout_s: int | None = None,
     ) -> CheckResult:
         """Check a theory, with ``extra_theories`` placed beside it for its imports.
 
         ``stall_s`` ends the check early when nothing has progressed for that long."""
         t0 = time.monotonic()
+        effective_tool_timeout = (
+            self.tool_timeout_s if tool_timeout_s is None else tool_timeout_s
+        )
         parent_dir: str | None = None
         if self.scratch_dir is not None:
             self.scratch_dir.mkdir(parents=True, exist_ok=True)
@@ -219,10 +305,7 @@ class IsabelleServerBackend:
         with tempfile.TemporaryDirectory(prefix="agentic_isa_", dir=parent_dir) as tmp:
             thy_dir = Path(tmp)
             os.chmod(thy_dir, 0o755)
-            for name, source in {**(extra_theories or {}), theory_name: theory_source}.items():
-                thy_path = thy_dir / f"{name}.thy"
-                thy_path.write_text(source, encoding="utf-8")
-                os.chmod(thy_path, 0o644)
+            _write_theories(thy_dir, {**(extra_theories or {}), theory_name: theory_source})
 
             if self.container_scratch_dir is not None:
                 master_dir = f"{self.container_scratch_dir.rstrip('/')}/{thy_dir.name}"
@@ -230,7 +313,18 @@ class IsabelleServerBackend:
                 master_dir = str(thy_dir)
 
             try:
-                result = self._check(theory_name, master_dir, timeout_s, stall_s)
+                result = self._check(
+                    theory_name,
+                    theory_source,
+                    thy_dir,
+                    master_dir,
+                    timeout_s,
+                    stall_s=stall_s,
+                    extra_theories=extra_theories,
+                    run_nitpick=run_nitpick,
+                    run_sledgehammer=run_sledgehammer,
+                    tool_timeout_s=effective_tool_timeout,
+                )
             except TimeoutError:
                 result = CheckResult(
                     ok=False, errors=[f"Timed out after {timeout_s:.1f}s"], timed_out=True
@@ -247,7 +341,18 @@ class IsabelleServerBackend:
             return result
 
     def _check(
-        self, theory_name: str, master_dir: str, timeout_s: float, stall_s: float | None = None
+        self,
+        theory_name: str,
+        theory_source: str,
+        thy_dir: Path,
+        master_dir: str,
+        timeout_s: float,
+        *,
+        stall_s: float | None = None,
+        extra_theories: Mapping[str, str] | None = None,
+        run_nitpick: bool = False,
+        run_sledgehammer: bool = False,
+        tool_timeout_s: int = 10,
     ) -> CheckResult:
         conn = self._connect(timeout_s)
         session_id = self.session_id if self.keep_session else None
@@ -277,9 +382,33 @@ class IsabelleServerBackend:
                 reused = False
                 session_id = self._start_session(conn)
             result = self._parse_use_theories(status, body, 0.0)
+            _enrich_subgoals(theory_name, theory_source, result)
+
+            if (run_nitpick or run_sledgehammer) and not (
+                result.timed_out or result.backend_error
+            ):
+                use_args = self._run_tools(
+                    conn,
+                    use_args,
+                    theory_name,
+                    theory_source,
+                    thy_dir,
+                    result,
+                    timeout_s=timeout_s,
+                    extra_theories=extra_theories or {},
+                    nitpick=run_nitpick and result.nitpick_counterexample is None,
+                    sledgehammer=run_sledgehammer and not result.sledgehammer_hints,
+                    tool_timeout_s=tool_timeout_s,
+                )
+
             # A proof method that does not terminate keeps running after the
             # watchdog fires; stopping the session is what ends it.
-            stop = not self.keep_session or result.timed_out or result.backend_error
+            stop = (
+                not self.keep_session
+                or result.timed_out
+                or result.backend_error
+                or result.tools_error is not None
+            )
             if not stop:
                 conn.command("purge_theories", use_args)
             return result
@@ -293,6 +422,70 @@ class IsabelleServerBackend:
                 self.stop_session(session_id)
             if self.keep_session:
                 self.session_id = None if stop else session_id
+
+    def _run_tools(
+        self,
+        conn: _ServerConnection,
+        use_args: dict,
+        theory_name: str,
+        theory_source: str,
+        thy_dir: Path,
+        result: CheckResult,
+        *,
+        timeout_s: float,
+        extra_theories: Mapping[str, str],
+        nitpick: bool,
+        sledgehammer: bool,
+        tool_timeout_s: int,
+    ) -> dict:
+        """Check the theory again with tools at its open proofs, and add to ``result``.
+
+        Returns the arguments of the last ``use_theories``, for purging. A failure keeps
+        the first check and sets ``tools_error``.
+        """
+        if not (nitpick or sledgehammer):
+            return use_args
+        sites = find_open_proofs(
+            theory_name,
+            theory_source,
+            result.messages,
+            fallback_sorry_without_states=nitpick,
+        )[: self.max_tool_sites]
+        if not sites:
+            return use_args
+        t0 = time.monotonic()
+        # Each tool overruns its own timeout slightly while it stops the provers.
+        budget = timeout_s + len(sites) * (nitpick + sledgehammer) * (tool_timeout_s + 5)
+        try:
+            conn.set_timeout(budget)
+            conn.command("purge_theories", use_args)
+            tools_dir = thy_dir / "_tools"
+            tools_dir.mkdir()
+            os.chmod(tools_dir, 0o755)
+            source = insert_tools(
+                theory_source,
+                [site.offset for site in sites],
+                nitpick=nitpick,
+                sledgehammer=sledgehammer,
+                tool_timeout_s=tool_timeout_s,
+            )
+            _write_theories(tools_dir, {**extra_theories, theory_name: source})
+            use_args = {**use_args, "master_dir": f"{use_args['master_dir'].rstrip('/')}/_tools"}
+            watchdog = max(1, int(budget - max(1.0, budget / 10)))
+            status, body = conn.command(
+                "use_theories", {**use_args, "watchdog_timeout": watchdog}
+            )
+            tools = self._parse_use_theories(status, body, time.monotonic() - t0)
+            _merge_tool_findings(theory_name, theory_source, result, tools, sites)
+        except OSError as exc:  # includes TimeoutError
+            self._cancel(conn)
+            result.tools_error = (
+                "the time limit passed while the tools were running"
+                if isinstance(exc, TimeoutError)
+                else f"isabelle server connection error: {exc}"
+            )
+        result.tools_elapsed_s = time.monotonic() - t0
+        return use_args
 
     @staticmethod
     def _parse_use_theories(status: str, body: dict, elapsed_s: float) -> CheckResult:
@@ -358,10 +551,19 @@ class IsabelleServerPool:
         *,
         timeout_s: float = 30.0,
         extra_theories: Mapping[str, str] | None = None,
+        run_nitpick: bool = False,
+        run_sledgehammer: bool = False,
+        tool_timeout_s: int | None = None,
     ) -> CheckResult:
         worker = self._next_worker()
         return worker.check_snippet(
-            theory_name, theory_source, timeout_s=timeout_s, extra_theories=extra_theories
+            theory_name,
+            theory_source,
+            timeout_s=timeout_s,
+            extra_theories=extra_theories,
+            run_nitpick=run_nitpick,
+            run_sledgehammer=run_sledgehammer,
+            tool_timeout_s=tool_timeout_s,
         )
 
 
@@ -394,6 +596,7 @@ class MockIsabelleBackend:
     def __init__(self, latency_s: float = 0.0) -> None:
         self.latency_s = latency_s
         self.calls = 0
+        self.tool_calls = 0
 
     def check_snippet(
         self,
@@ -402,8 +605,47 @@ class MockIsabelleBackend:
         *,
         timeout_s: float = 30.0,
         extra_theories: Mapping[str, str] | None = None,
+        run_nitpick: bool = False,
+        run_sledgehammer: bool = False,
+        tool_timeout_s: int = 10,
     ) -> CheckResult:
         self.calls += 1
+        result = self._check_once(theory_name, theory_source, timeout_s)
+        if (
+            (run_nitpick or run_sledgehammer)
+            and not result.timed_out
+            and not result.backend_error
+        ):
+            do_nitpick = run_nitpick and result.nitpick_counterexample is None
+            do_sledgehammer = run_sledgehammer and not result.sledgehammer_hints
+            sites = find_open_proofs(
+                theory_name,
+                theory_source,
+                result.messages,
+                include_placeholders=True,
+                fallback_sorry_without_states=do_nitpick,
+            )[:MAX_TOOL_SITES]
+            if sites and (do_nitpick or do_sledgehammer):
+                self.tool_calls += 1
+                tool_source = insert_tools(
+                    theory_source,
+                    [s.offset for s in sites],
+                    nitpick=do_nitpick,
+                    sledgehammer=do_sledgehammer,
+                    tool_timeout_s=tool_timeout_s,
+                )
+                tool_res = self._check_once(theory_name, tool_source, timeout_s)
+                result.tools_elapsed_s = tool_res.elapsed_s
+                result.elapsed_s += tool_res.elapsed_s
+                _merge_tool_findings(theory_name, theory_source, result, tool_res, sites)
+        return result
+
+    def _check_once(
+        self,
+        theory_name: str,
+        theory_source: str,
+        timeout_s: float,
+    ) -> CheckResult:
         result = self._judge(theory_source, timeout_s)
         # Place each error at the last proof command, as Isabelle would.
         last = None
