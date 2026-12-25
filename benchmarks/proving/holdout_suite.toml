@@ -1,0 +1,328 @@
+# The held-out benchmark for metric AI2 (issue #32).
+#
+# Lemmas are named here and not quoted, because this repository is public and a
+# quoted statement could end up in training data. proofs/prover/holdout.py rebuilds
+# each one from the pinned sources, in its original form and with names replaced.
+# The rules for choosing, checking and reporting are in
+# docs/proposals/holdout-protocol.md. Every entry must also be in holdout.toml.
+#
+# public            the earliest day the lemma can have been published there: the
+#                   author date of the l4v commit that added it, or the date of the
+#                   AFP entry
+# difficulty        from the length of the authors' proof: one line is easy, up to
+#                   nine is medium, ten or more is hard
+# statement_sha256  digest of the statement, with runs of white space made one space
+# variables         names of the statement to replace in the renamed form
+# declared          names that the scanner misses but the theory declares, such as
+#                   constructors, to replace as well
+# keep              names that the theory declares but that Isabelle also uses, such as
+#                   the constant `show`, which cannot be replaced
+#
+# This suite is frozen. To change it, add a new version with a new id.
+
+[suite]
+id = "holdout-v1"
+kind = "held-out"
+name = "Held-out l4v and AFP lemmas (v1)"
+version = "1.0.0"
+description = "Lemmas first published after 2026-08-29, each in an original and a renamed form."
+contamination_check = "docs/proposals/holdout-protocol.md"
+isabelle = "Isabelle2025-2"
+session = "Lib" # the l4v session whose heap every obligation is checked in
+
+[source.l4v]
+commit = "3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f"
+arch = "AARCH64"
+# The commit that moved l4v to Isabelle2025-2, after `refine` was split by architecture.
+baseline = "9b7b14847dbf2e9c4a0a99615951f2810e330d6d"
+baseline_date = 2026-08-29
+
+[source.afp]
+version = "2026-12-24"
+sha256 = "598b5e9f3e7231836e20a0ae481725164c8f9b504b6ce8dd40b7ce9fa6ce879d"
+baseline = "2026-02-06"
+baseline_date = 2026-02-06
+
+[source.afp.entries]
+Teichmuller_Tukey_Lemma = { submitted = 2026-09-21 }
+TSP_Dyn_Prog = { submitted = 2026-09-24 }
+Integer_Frieze_Rows = { submitted = 2026-12-15 }
+
+[[obligation]]
+id = "HO-01"
+source = "l4v"
+session = "Lib"
+theory = "Lib"
+name = "map_option_fun_upd_None"
+difficulty = "easy"
+public = 2026-08-30
+commit = "3a8db669425d10b023bd27ab0ecc220340d7937d"
+statement_sha256 = "cdc632dfa4f64487ff8d4c95ccfb1a85dcfd9ac85aca83738826400281f1ac87"
+variables = ["f", "g", "x", "y"]
+keep = ["split", "funpow_add"]
+
+[[obligation]]
+id = "HO-02"
+source = "l4v"
+session = "Lib"
+theory = "LemmaBucket"
+name = "butlast_enum_Cons"
+difficulty = "hard"
+public = 2026-08-30
+commit = "3a8db669425d10b023bd27ab0ecc220340d7937d"
+statement_sha256 = "4b9de581c6a2e516003dc52d9891e9ab91c41245849466cf39fab9abb54a3dcd"
+variables = ["x", "y"]
+
+[[obligation]]
+id = "HO-03"
+source = "l4v"
+session = "Lib"
+theory = "LemmaBucket"
+name = "find_absorb_all"
+difficulty = "easy"
+public = 2026-08-30
+commit = "3a8db669425d10b023bd27ab0ecc220340d7937d"
+statement_sha256 = "c5861e5824feae8d2645cb68d6de8c418679ea8e4cd9597e296b1648ecc88996"
+variables = ["xs", "Q", "P", "x"]
+
+[[obligation]]
+id = "HO-04"
+source = "l4v"
+session = "Lib"
+theory = "LemmaBucket"
+name = "find_drop_elem"
+difficulty = "medium"
+public = 2026-08-30
+commit = "3a8db669425d10b023bd27ab0ecc220340d7937d"
+statement_sha256 = "c34f1f7fb8aba5c38d74ad8e225fe901537c3743bdba5f712f676403d5abd25c"
+variables = ["xs", "y", "ys", "P", "x"]
+
+[[obligation]]
+id = "HO-05"
+source = "l4v"
+session = "Lib"
+theory = "HaskellLib_H"
+name = "init_eq_butlast"
+difficulty = "medium"
+public = 2026-08-30
+commit = "9ae6b8106f5ef4dd14cb0e9543d9fe14101bbc4f"
+statement_sha256 = "6498c3a9f4a1e2d050601449e8ee3848bd2be6023e1a569b6123bef7ee62b2b7"
+variables = []
+declared = ["init"]
+keep = ["show"]
+
+[[obligation]]
+id = "HO-06"
+source = "l4v"
+session = "Lib"
+theory = "Corres_UL"
+name = "corres_chaos"
+difficulty = "medium"
+public = 2026-10-18
+commit = "35aa3e038689728288e81da285c6f8d794fa1a82"
+statement_sha256 = "530a58797b065ffd75132f9b2c2b0847378d3b2e20c444a15c7e0ac46f9bc39a"
+variables = ["nf", "t", "t'", "sr", "rv", "rv'", "r", "nf'", "P'", "m"]
+
+[[obligation]]
+id = "HO-07"
+source = "l4v"
+session = "Lib"
+theory = "ExtraCorres"
+name = "corres_ex_abs_lift_rv"
+difficulty = "easy"
+public = 2026-12-16
+commit = "131a7329060d08caa2144c986dd598ccfa36b422"
+statement_sha256 = "1aa32b8a55e22b302638e81d4adc5db6739f1fc08e0af39a46d561ef37785946"
+variables = ["srel", "nf'", "rrel", "G", "G'", "f", "f'", "P", "Q", "Q'", "rv", "rv'", "s"]
+
+[[obligation]]
+id = "HO-08"
+source = "l4v"
+session = "Monads"
+theory = "Nondet_VCG"
+name = "chaosE_wp"
+difficulty = "medium"
+public = 2026-10-18
+commit = "35aa3e038689728288e81da285c6f8d794fa1a82"
+statement_sha256 = "11ff9a479dec2139ca18bbac87c4932ff30c87fc1fe73993ace2bd6f41253993"
+variables = ["Q", "E", "rv", "s", "e"]
+
+[[obligation]]
+id = "HO-09"
+source = "l4v"
+session = "Monads"
+theory = "Nondet_VCG"
+name = "state_select_sp"
+difficulty = "easy"
+public = 2026-11-13
+commit = "eb33986150637303c2c598add16dc721c632741a"
+statement_sha256 = "d5333fe8ef94b4d3036c0160fdc34f19b91cf263c53f3d2285c0cb065bdb4cf0"
+variables = ["P", "r", "rv", "s", "s'"]
+
+[[obligation]]
+id = "HO-10"
+source = "l4v"
+session = "Monads"
+theory = "Nondet_VCG"
+name = "if_sp"
+difficulty = "medium"
+public = 2026-11-13
+commit = "eb33986150637303c2c598add16dc721c632741a"
+statement_sha256 = "569368d29d75b1ed6e8ee62098b2dcf51c34cf18332e2288e93d38261bbf6668"
+variables = ["P", "b", "f", "Q", "g", "Q'", "rv", "s"]
+
+[[obligation]]
+id = "HO-11"
+source = "l4v"
+session = "Monads"
+theory = "Nondet_VCG"
+name = "when_sp"
+difficulty = "easy"
+public = 2026-11-13
+commit = "eb33986150637303c2c598add16dc721c632741a"
+statement_sha256 = "c02feba265ea1893b81fc192fecb145cdff70144f372c47d64f70384fb39e041"
+variables = ["P", "b", "f", "Q", "rv", "s"]
+
+[[obligation]]
+id = "HO-12"
+source = "l4v"
+session = "Monads"
+theory = "Nondet_More_VCG"
+name = "bindE_prefix_inv"
+difficulty = "medium"
+public = 2026-12-16
+commit = "131a7329060d08caa2144c986dd598ccfa36b422"
+statement_sha256 = "066ea99926ea1a781b5717382c9ae23891ce4513fb7baa393a2f025f80d02832"
+variables = ["P", "I", "m'", "m", "c", "Q'", "f", "x", "Q"]
+
+[[obligation]]
+id = "HO-13"
+source = "afp"
+session = "Teichmuller_Tukey_Lemma"
+theory = "Teichmuller_Tukey_Lemma"
+name = "enlarge_subset"
+difficulty = "easy"
+public = 2026-09-21
+statement_sha256 = "2b01d1ccc3da15f1612dccb5e43c9e7dd9ac47a9b808451fc850719b4861256d"
+variables = ["F", "J"]
+
+[[obligation]]
+id = "HO-14"
+source = "afp"
+session = "Teichmuller_Tukey_Lemma"
+theory = "Teichmuller_Tukey_Lemma"
+name = "property_inter_subclass"
+difficulty = "hard"
+public = 2026-09-21
+statement_sha256 = "13a40d21bd30b79836ac8da4f306a926fb9bbfb3d6b6cd59d45864f9832f989d"
+variables = ["J", "Y", "c"]
+
+[[obligation]]
+id = "HO-15"
+source = "afp"
+session = "Teichmuller_Tukey_Lemma"
+theory = "Teichmuller_Tukey_Lemma"
+name = "step2"
+difficulty = "hard"
+public = 2026-09-21
+statement_sha256 = "2c828e918b4d152d4426e0f8de2cd19e6739fc4d928d56f9f4224e0255cadfb3"
+variables = ["J", "Y", "c", "D"]
+
+[[obligation]]
+id = "HO-16"
+source = "afp"
+session = "Teichmuller_Tukey_Lemma"
+theory = "Teichmuller_Tukey_Lemma"
+name = "step4"
+difficulty = "medium"
+public = 2026-09-21
+statement_sha256 = "06b07fb4c7c4676226b05163c79de8667b19593c430b6ab871e1c12e7f286be5"
+variables = ["J", "Y", "c"]
+
+[[obligation]]
+id = "HO-17"
+source = "afp"
+session = "TSP_Dyn_Prog"
+theory = "TSP_Dyn_Prog"
+name = "opt_Hamiltonian_paths_not_empty"
+difficulty = "medium"
+public = 2026-09-24
+statement_sha256 = "bf0085cf900b0ef0465871370d8a5eac2a5aba96b56a5cd857fe7cf693c55708"
+variables = ["V", "p", '\<delta>', "s", "t"]
+
+[[obligation]]
+id = "HO-18"
+source = "afp"
+session = "TSP_Dyn_Prog"
+theory = "TSP_Dyn_Prog"
+name = "rem1S_length"
+difficulty = "medium"
+public = 2026-09-24
+statement_sha256 = "a4ce242a886b7ce80dee5e9e1c9b9b96f3d4a25cba2d247d3b3f3bd994ae4189"
+variables = ["xs", "a"]
+
+[[obligation]]
+id = "HO-19"
+source = "afp"
+session = "TSP_Dyn_Prog"
+theory = "TSP_Dyn_Prog"
+name = "sorted_lists_eq"
+difficulty = "hard"
+public = 2026-09-24
+statement_sha256 = "62062327deeaf6ffc3ff1e0684bf3ac63d7141cdef153d945f30f61e7095bd3d"
+variables = ["as", "bs"]
+
+[[obligation]]
+id = "HO-20"
+source = "afp"
+session = "TSP_Dyn_Prog"
+theory = "TSP_Dyn_Prog"
+name = "nat2list_shift"
+difficulty = "hard"
+public = 2026-09-24
+statement_sha256 = "15ae7b126f27ac5d12e12aecd69308860d69bc59a7daea414936df95a753d5eb"
+variables = ["b", "c"]
+
+[[obligation]]
+id = "HO-21"
+source = "afp"
+session = "Integer_Frieze_Rows"
+theory = "Integer_Frieze_Rows"
+name = "nth_ins"
+difficulty = "hard"
+public = 2026-12-15
+statement_sha256 = "e74a1d0b366f71cb23e07e203cf04d6c2ae2eb53eb3d7b68361344666d098726"
+variables = ["j", "V", "k"]
+
+[[obligation]]
+id = "HO-22"
+source = "afp"
+session = "Integer_Frieze_Rows"
+theory = "Integer_Frieze_Rows"
+name = "det_recurrence"
+difficulty = "medium"
+public = 2026-12-15
+statement_sha256 = "46d9795e00be95420d0eedf81b4ab5c089848bb4a45f441d1dcc281d4fd7cb2c"
+variables = ["k", "V", "x"]
+
+[[obligation]]
+id = "HO-23"
+source = "afp"
+session = "Integer_Frieze_Rows"
+theory = "Integer_Frieze_Rows"
+name = "KP_det"
+difficulty = "hard"
+public = 2026-12-15
+statement_sha256 = "6920ba90725219b74ab91ed3cc70ec8f26943bd7b93e94d4bd0a185aa735f74b"
+variables = ["k", "V", "i", "m"]
+
+[[obligation]]
+id = "HO-24"
+source = "afp"
+session = "Integer_Frieze_Rows"
+theory = "Integer_Frieze_Rows"
+name = "ins2_frieze"
+difficulty = "medium"
+public = 2026-12-15
+statement_sha256 = "64ef1c093ce5879b526b566c1d617415b683e45265bf22401cb18617001e7e44"
+variables = ["V", "j"]

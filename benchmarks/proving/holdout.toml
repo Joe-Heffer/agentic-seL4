@@ -1,5 +1,5 @@
 # Facts that must never appear in the premise index, because they belong to the
-# held-out benchmark for metric AI2 (issue #32). The rules are in
+# held-out benchmark for metric AI2 (holdout_suite.toml, issue #32). The rules are in
 # docs/spec/proofs.md, "Premise search and held-out facts".
 #
 # Add one table per entry. `session` is required. Leave out `name` to exclude a
@@ -12,3 +12,106 @@
 #
 # An entry that matches nothing in an indexed session is an error, so a misspelt
 # name cannot leave its lemma in the index.
+
+# ---------------------------------------------------------------------------
+# AFP entries that held-out lemmas come from. None is indexed today, and none may
+# be while this benchmark is in use.
+# ---------------------------------------------------------------------------
+
+[[holdout]]
+session = "Teichmuller_Tukey_Lemma"
+
+[[holdout]]
+session = "TSP_Dyn_Prog"
+
+[[holdout]]
+session = "Integer_Frieze_Rows"
+
+# ---------------------------------------------------------------------------
+# l4v lemmas in the benchmark
+# ---------------------------------------------------------------------------
+
+[[holdout]]
+session = "Lib"
+theory = "Lib"
+name = "map_option_fun_upd_None"
+
+[[holdout]]
+session = "Lib"
+theory = "LemmaBucket"
+name = "butlast_enum_Cons"
+
+[[holdout]]
+session = "Lib"
+theory = "LemmaBucket"
+name = "find_absorb_all"
+
+[[holdout]]
+session = "Lib"
+theory = "LemmaBucket"
+name = "find_drop_elem"
+
+[[holdout]]
+session = "Lib"
+theory = "HaskellLib_H"
+name = "init_eq_butlast"
+
+[[holdout]]
+session = "Lib"
+theory = "Corres_UL"
+name = "corres_chaos"
+
+[[holdout]]
+session = "Lib"
+theory = "ExtraCorres"
+name = "corres_ex_abs_lift_rv"
+
+[[holdout]]
+session = "Monads"
+theory = "Nondet_VCG"
+name = "chaosE_wp"
+
+[[holdout]]
+session = "Monads"
+theory = "Nondet_VCG"
+name = "state_select_sp"
+
+[[holdout]]
+session = "Monads"
+theory = "Nondet_VCG"
+name = "if_sp"
+
+[[holdout]]
+session = "Monads"
+theory = "Nondet_VCG"
+name = "when_sp"
+
+[[holdout]]
+session = "Monads"
+theory = "Nondet_More_VCG"
+name = "bindE_prefix_inv"
+
+# ---------------------------------------------------------------------------
+# l4v lemmas that follow from one above, or restate it for the trace monad. Copies
+# in the same words are removed without being listed.
+# ---------------------------------------------------------------------------
+
+[[holdout]]
+session = "Lib"
+theory = "Corres_UL"
+name = "corres_chaos_nf'"
+
+[[holdout]]
+session = "Lib"
+theory = "Corres_UL"
+name = "corres_chaos_nf"
+
+[[holdout]]
+session = "Monads"
+theory = "Trace_RG"
+name = "chaosE_twp"
+
+[[holdout]]
+session = "Monads"
+theory = "Trace_VCG"
+name = "chaosE_wp"
