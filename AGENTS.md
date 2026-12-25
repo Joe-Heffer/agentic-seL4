@@ -41,6 +41,7 @@ Focused, step-by-step skills live in `.claude/skills/`:
 
 * [`change-monitor-operation`](.claude/skills/change-monitor-operation/SKILL.md) — propagate a monitor operation or invariant change across all layers in order.
 * [`prove-theorem`](.claude/skills/prove-theorem/SKILL.md) — state and prove Isabelle/HOL theorems registered in `project/plan.toml`.
+* [`run-experiment`](.claude/skills/run-experiment/SKILL.md) — plan, run, and record prover evaluations and seL4 benchmarks.
 * [`sel4-monitor-dev`](.claude/skills/sel4-monitor-dev/SKILL.md) — implement kernel calls, tool servers and boot code in `sandbox/`.
 * [`write-escape-scenario`](.claude/skills/write-escape-scenario/SKILL.md) — turn a published attack or red-team finding into an `evaluation/scenarios/` TOML scenario.
 
@@ -51,6 +52,7 @@ Fast checks require **Python 3.11+ only** (no Docker, Isabelle, or seL4 sources)
 ```sh
 make test          # full fast suite: scripts, model, scenarios, proofs, monitor.h, progress check
 make scenarios     # run agent-escape scenarios against the reference model
+make crosscheck-proofs  # run the scenarios on the Isabelle semantics and compare with the model (needs Docker)
 make check-skeleton  # check the proof skeleton, where sorry is allowed (needs Docker)
 make audit-proofs  # static audit of theories, plan.toml theorems, and AI provenance
 make progress      # regenerate docs/project/progress.md from project/plan.toml
