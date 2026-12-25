@@ -226,6 +226,35 @@ class TaintAndDeclassify(unittest.TestCase):
             m.call("agent", route, "key is " + SECRET)
         self.assertTrue(m.check("no_leak"))
 
+    def test_remote_inference_admits_only_the_labels_in_its_clearance(self):
+        # The policy in docs/spec/sandbox.md: a remote model is refused to a
+        # tainted agent unless the deployment names the labels it may receive.
+        pii, credentials = frozenset({"pii"}), frozenset({"credentials"})
+        m = system()
+        m.add_object(Obj("inbox", "store", label=pii, contents="a private message"))
+        m.add_object(Obj("remote", "tool", server="net", external=True))
+        m.add_object(Obj("contracted", "tool", server="net", external=True,
+                         label=pii, clearance=pii))
+        m.add_object(Obj("local", "tool", server="llm"))
+        remote, contracted, local = (
+            m.mint("agent", name, {"call"}, 1) for name in ("remote", "contracted", "local"))
+        m.call("agent", remote, "plan the task")
+
+        m.grant("agent", "inbox", {"read"})
+        with self.assertRaises(Denied):
+            m.call("agent", remote, "summarise the inbox")
+        with self.assertRaises(Denied):
+            m.mint("agent", "remote", {"call"}, 2)
+        m.call("agent", contracted, "summarise the inbox")
+
+        m.grant("agent", "secrets", {"read"})
+        self.assertLessEqual(pii | credentials, m.pds["agent"].taint)
+        with self.assertRaises(Denied):
+            m.call("agent", contracted, SECRET)
+        m.call("agent", local, SECRET)
+        self.assertTrue(m.check("no_leak"))
+        m.assert_invariants()
+
     def test_reply_completes_every_call_when_it_cuts_callers_off(self):
         # Tainting a caller aborts its calls. That must not disturb the calls
         # being completed, including a second one from the same caller.

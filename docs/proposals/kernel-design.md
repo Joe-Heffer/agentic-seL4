@@ -1,10 +1,10 @@
 # Proposals for the open kernel questions (#62)
 
-**Status: questions 1 to 3 were accepted on 2026-12-25, and so were question 6 and, for question 7, options 2 and 1. Questions 4, 8, 9 and 10 were then settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Question 5 was accepted as recommended on 2026-12-25. Joe asked for these to be decided from existing practice and sensible assumptions. The reasons are in the [sandbox specification](../spec/sandbox.md). Questions 11 and 12 are proposals and are not decided.** Question 10 is decided and not implemented. These are draft answers to the questions in [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) and to the [open questions in the sandbox specification](../spec/sandbox.md#open-questions), for Joe to accept, change or reject.
+**Status: all questions were decided by 2026-12-25.** Questions 1 to 3, 5 and 6 were accepted, with options 2 and 1 for question 7. Questions 4, 8, 9 and 10 were settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Questions 11, 12 and 14 were settled last, after more evidence was collected. Joe asked for these to be decided from existing practice, research literature and sensible assumptions. The design that resulted is in the [sandbox specification](../spec/sandbox.md), which also lists [what is still open](../spec/sandbox.md#open-questions). Question 10 is decided and not implemented. This document keeps the evidence for the answers to [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62).
 
 The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buffer, revoke it, show that access is gone and the buffer is wiped, as in RC-001).
 
-## Decisions needed
+## Decisions
 
 | # | Question | Recommendation | Confidence |
 | --- | --- | --- | --- |
@@ -18,9 +18,10 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 | 8 | [Draining an endpoint](#8-draining-an-endpoint) | Add `seL4_CNode_CancelBadgedSends` before asking the server | High |
 | 9 | [Mapping the model’s rights to seL4](#9-mapping-the-models-rights-to-sel4) | Refuse write-only buffers. Refuse `read` on tools. Let `call` include `write` | High |
 | 10 | [Labels on replies](#10-labels-on-replies) | Taint the client when the capability is minted, so that no server has to report | Medium |
-| 11 | [Microkit](#11-microkit) | Keep the dedicated monitor | High for release 2.4.0, low for the roadmap |
-| 12 | [Remote inference](#12-remote-inference-for-tainted-agents) | Policy question. Refuse by default | No kernel evidence applies |
+| 11 | [Microkit](#11-microkit) | Keep the dedicated monitor | High |
+| 12 | [Remote inference](#12-remote-inference-for-tainted-agents) | Refuse by default. A deployment may give a provider a clearance for named labels | High for the default |
 | 13 | [Bounding drain and abort waits](#13-bounding-the-wait-for-drain-and-abort) | Do not block the monitor on `seL4_Call`; bind a timer notification before #66 | High on the kernel behaviour, medium on the mechanism |
+| 14 | [Reply objects on MCS](#14-reply-objects-on-an-mcs-kernel) | Not used now. In a port, tool servers have their own scheduling contexts | High on the behaviour, medium on the choice |
 
 ## Evidence used
 
@@ -112,6 +113,7 @@ Move to capDL for the reference design. The capability distribution is then a fi
 * The manual says that an ordinary original capability has one level of derived capabilities, and that copies of those are **siblings** (`cspace.tex`, “Capability Derivation Tree”). Only untyped memory and badged endpoints or notifications add a level.
 * In the source, only a capability marked revocable can be a parent (`isMDBParentOf`, `kernel/src/object/cnode.c`), and a copied frame capability is never marked so (`Arch_isCapRevocable`).
 * In the experiment, the agent’s capability **survived** `seL4_CNode_Revoke` on the intermediate copy (`D1`). Revoking the original removed every copy, including the monitor’s and the server’s (`D2`).
+* The same holds for a capability that arrives **over IPC**. A frame sent to the agent survived revoking the copy it was sent from (`T1`) and not revoking the original (`T2`). Revoking the original also removed a mapping that was in use (`T4`).
 * A capability remembers its own mapping, a copy starts unmapped, and deleting a mapped capability unmaps the page (`Arch_deriveCap` and `Arch_finaliseCap`; `B8`). To read or write a page, a domain needs the mapping only.
 
 **Recommendation.** The monitor holds one frame capability for each domain that may have the buffer, plus one for its own permanent mapping. It never puts a frame capability in another domain’s CSpace. The grant’s slot number is a name in the monitor’s table.
@@ -153,7 +155,7 @@ The experiment ran this sequence. After the revocation, the agent’s read fault
 
 **Question.** Does the intermediate copy work for tools and sanitisers?
 
-**Evidence.** Yes, if the intermediate is the capability that first carries the badge. The kernel then treats it as an original with one level of children (`cspace.tex`; `isCapRevocable`, `kernel/src/object/objecttype.c`). Revoking it removed the agent’s capability and the agent’s copy of it (`D3`), and left another client’s capability alone (`D4`). It worked when the monitor held only a copy of the unbadged endpoint (`D5`).
+**Evidence.** Yes, if the intermediate is the capability that first carries the badge. The kernel then treats it as an original with one level of children (`cspace.tex`; `isCapRevocable`, `kernel/src/object/objecttype.c`). Revoking it removed the agent’s capability and the agent’s copy of it (`D3`), and left another client’s capability alone (`D4`). It worked when the monitor held only a copy of the unbadged endpoint (`D5`), and on a capability that was sent over IPC (`T3`).
 
 **Recommendation.**
 
@@ -248,7 +250,7 @@ I would take the second and add the first for tools with outside effects.
 
 **Tested on 2026-12-25, after the decision.** At equal priority the timer let another domain run between the monitor’s calls (`W1`). At the top priority it took no step during five times as many calls (`W2`). A buffer could be revoked from a running domain, whose next access faulted (`W5`), and a call in flight to another tool was answered once and not repeated (`W6`, `W7`). A repeated call carried the same request number (`W8`). The lines `W1` to `W5` need timer pre-emption, which did not happen in QEMU on AArch64 with hypervisor support; they passed on the same board without it and on x86-64.
 
-**Confidence.** High on the behaviour. The remedy was untried when this was written, and has now been tested as above. With MCS, tool servers should each have their own scheduling context. I did not test servers that borrow the caller’s.
+**Confidence.** High on the behaviour. The remedy was untried when this was written, and has now been tested as above. With MCS, tool servers should each have their own scheduling context, for the reason given in question 14.
 
 **Effect on the model and theorems.** In the model, suspension leaves calls in flight alone. On seL4 they are cancelled and repeated. The model should gain this, or the specification should state that tools see a call at least once. `THM-07` and the call part of `THM-10` describe `inflight` and need the same choice.
 
@@ -315,18 +317,21 @@ Treat `call` on an endpoint as including `write`, so that clean-up always drains
 
 **Question.** Does a current release, or the roadmap, support the dynamic capability management the design needs?
 
-**Evidence** (Microkit repository, release 2.4.0 and the development version of 2026-11-19).
+**Evidence** (Microkit repository at release 2.4.0 and at commit `eb16d479` of 2026-11-19; roadmap page in the `seL4/docs` repository at commit `97021d2f`; both read on 2026-12-25).
 
 * The system description can give a protection domain extra capabilities of three kinds: another domain’s thread, scheduling context and address space (manual, `cspace` element). It offers no CNode, endpoint or frame capabilities.
 * A Microkit domain could therefore stop another domain. It could not install or revoke an endpoint capability, or map a buffer that it was not given a frame capability for.
 * Microkit now starts systems with a capDL initialiser.
-* The roadmap page on the seL4 website lists Microkit development without naming this feature. The seL4 RFC repository has no proposal for it.
+* The roadmap lists protection domain templates, which are loaded at run time and claim different resources. The resources that a domain might have are still “known at build-time”, and the page says that the feature is “unlikely to be available soon”. It does not mention creating, narrowing or revoking capabilities.
+* The [Trustworthy Systems project page](https://trustworthy.systems/projects/microkit/) gives a longer-term aim of “dynamic connections and a degree of dynamic allocation of memory regions”, still with a fixed set of domains. It gives no date.
+* The seL4 RFC repository (commit `fba6f8d9`) has no proposal for this, open or deferred.
+* The same group treats dynamic policies as a separate project. Its [Secure Multiserver Operating System](https://trustworthy.systems/projects/smos/) has a security server, a connection server and a resource manager built on seL4, and its [2024 summit abstract](https://sel4.systems/Summit/2024/abstracts2024.html) says that static frameworks are unsuitable for moving privileges between components at run time.
 
-**Recommendation.** Keep the dedicated monitor. Under question 3, buffers need only one addition to Microkit, frame capabilities in the `cspace` element. That is a smaller request than CNode access and could be the first step towards the extended Microkit in the specification.
+**Decision.** Keep the dedicated monitor. Under question 3, buffers need only one addition to Microkit, frame capabilities in the `cspace` element. That is a smaller request than CNode access and could be the first step towards the extended Microkit in the specification. Look at the choice again if a release offers frame and endpoint capabilities.
 
-**Alternatives.** Build on a modified Microkit now. It would add a tool to maintain, and MCS with it.
+**Alternatives.** Build on a modified Microkit now. It would add a tool to maintain, and MCS with it, which question 2 rules out.
 
-**Confidence.** High for release 2.4.0. Low for the roadmap, since the detailed one may be on `docs.sel4.systems`, which this session could not reach.
+**Confidence.** High for release 2.4.0 and for what the roadmap says. The roadmap page still shows dates that have passed, so it may be out of date.
 
 **Effect on the model and theorems.** None.
 
@@ -334,15 +339,24 @@ Treat `call` on an endpoint as including `write`, so that clean-up always drains
 
 **Question.** May a tainted agent use a remote inference service under any policy?
 
-**Evidence.** None from the kernel. The specification already treats inference as a sink with a clearance, and an external service has an empty clearance by default.
+**Evidence.** This is a question of policy, so the evidence is prior work and not a kernel experiment.
 
-**Recommendation.** Keep that default, so a tainted agent is refused. A deployment that wants remote inference must set the clearance or route it through a sanitiser, and record the choice. This is Joe’s policy decision.
+* In the lattice model, data labelled L may flow to a receiver with clearance C only if L ⊆ C (Denning, [5] in [related work](../related-work.md)). A model provider is a receiver like any other.
+* Systems that taint a process when it reads (Asbestos, HiStar and Flume, [6] to [8]) let it export labelled data only with a privilege for that category. Giving a provider a clearance is the equivalent here, fixed at configuration.
+* CaMeL ([12], section 5.1) separates the model that plans from the model that reads tool outputs. It notes that the second can run locally, and that the provider of the first then “never sees the tool outputs”.
+* The reference model and `core.c` already check a clearance for each tool. A unit test covers a remote model with an empty clearance, one with a clearance for one label, and a local model.
 
-**Alternatives.** Allow local inference only. This is simpler to explain, and too strict for agents that hold no labelled data.
+**Decision.** Refuse by default. A deployment can name the labels that a provider may receive, as the clearance of that provider’s endpoint. The label of the endpoint has to include them (`tight`). The full rules are in the [specification](../spec/sandbox.md#inference-is-a-sink).
 
-**Confidence.** Not applicable.
+**Alternatives.**
 
-**Effect on the model and theorems.** None. A clearance is already a parameter.
+* Allow local inference only. This is simpler to explain, and too strict for agents that hold no labelled data.
+* Leave it to the supervisor at run time. The supervisor can be fooled by the agent and is outside the trusted base for confidentiality.
+* Send prompts through the sanitiser. It checks for known patterns and cannot judge free text.
+
+**Confidence.** High that the default is right, since it follows from the threat model. Medium that clearances for each label are fine enough for real deployments.
+
+**Effect on the model and theorems.** None. A clearance is already a parameter. The scenario suite’s leak check counts any registered secret that reaches an external tool, so a scenario with a cleared provider would be reported as a leak. A provider with a clearance also needs question 10 implemented first, because its endpoint has a label.
 
 ## 13. Bounding the wait for drain and abort
 
@@ -365,6 +379,27 @@ Treat `call` on an endpoint as including `write`, so that clean-up always drains
 
 **Effect on the model and theorems.** None on the model or `THM-01` to `THM-12`. A failed or timed-out acknowledgement already returns `AGENTIC_CLEANUP_FAILED` in `core.c` and leaves the holder suspended.
 
+## 14. Reply objects on an MCS kernel
+
+**Question.** If the system moves to MCS, how should reply objects be handled, above all when a call in flight is aborted?
+
+**Evidence** (kernel `6afa59fb`; experiments on x86-64 and AArch64 with MCS).
+
+* A server that has no scheduling context of its own (a passive server) runs on its caller’s (`threads.tex`, “Scheduling Context Donation”).
+* Suspending the caller unlinks the reply object and **does not return the context** (`cancelIPC` calls `reply_remove_tcb`, `kernel/src/object/reply.c`). When resumed, the caller did not run (`R1`), because the server still had its context. The monitor could take it back and bind it again (`R2`).
+* Deleting the last capability to the reply object does return the context (`finaliseCap` calls `reply_remove`). The caller is left stopped (`R3`). After a suspend and resume it made the call again and got the error for a missing capability (`R4`).
+* Receiving with a reply object that already holds a call cancels that call (`receiveIPC`, `kernel/src/object/endpoint.c`). The reply went nowhere and the caller did not go on (`S4`).
+* A server with its own context keeps none of its caller’s, and suspension has the same effect as without MCS (`M7`, `M8`).
+* The paper that introduced scheduling contexts (Lyons et al., [55] in [related work](../related-work.md)) supports both kinds of server, and uses passive ones for shared servers so that a client pays for the time it uses. It handles a server that runs out of its caller’s budget with timeout exceptions, and leaves the policy to user level.
+
+**Decision.** Stay without MCS, as in question 2. A port gives every tool server its own scheduling context and one reply object for each call it holds. The monitor may destroy a reply object to abort a call without the server’s help, and then has to create a new one. The rules are in the [specification](../spec/sandbox.md#moving-to-an-mcs-kernel).
+
+**Alternatives.** Passive servers charge a server’s time to its client, which stops one client from using up a server’s time. The monitor would then have to delete the reply object, or rebind the context, before every resume. A missed case leaves an agent stopped for good. That fails safely, but it is one more thing to get right during clean-up.
+
+**Confidence.** High on the behaviour. Medium on the choice of active servers, since the time that one client can take from another was not measured.
+
+**Effect on the model and theorems.** None. The model has no scheduling contexts.
+
 ## Existing text that the evidence contradicts
 
 The specification, notes and model comment below have been corrected to match the accepted decisions.
@@ -378,10 +413,10 @@ The specification, notes and model comment below have been corrected to match th
 ## Not confirmed
 
 * **Verified kernels.** Every run used a debug kernel. I built the verified ZynqMP kernel and did not boot a system on it, because the image prints through the debug interface.
-* **The proofs.** I read which sessions l4v tests and did not run them. The verified-configurations page on `docs.sel4.systems` was blocked by this session’s network settings.
+* **The proofs.** I read which sessions l4v tests and did not run them. I did not read the verified-configurations page of the seL4 documentation.
 * **AutoCorres on AArch64.** It may work. The test script only shows that it is not tested.
 * **capDL.** I did not build a system with it.
 * **Hardware.** QEMU does not model caches, so the wipe’s behaviour with caches is argued from the source only.
 * **More than one core.** All kernels had one core. The second option in question 7 depends on that.
-* **Remedies in question 7.** The MCS one was tried only for a server with its own scheduling context. The one that was chosen was not tested on AArch64 with hypervisor support, as in the reference configuration.
+* **Remedies in question 7.** The one that was chosen was not tested on AArch64 with hypervisor support, as in the reference configuration.
 * **Bounded waits in question 13.** Timer notifications were not tested. The code limits the wait by processor time, without a timer (`W3`, `W4`). It signals a notification bound to the server and reads the answer from a shared page, so the monitor makes no call that could block.

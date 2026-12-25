@@ -362,6 +362,47 @@ static void buffer(void)
            run(CMD_READ, BUFFER_VADDR, 0).fault);
 }
 
+/* T: capabilities that reach the probe over IPC, and a mapping that is in use.
+ * The probe has its CNode here, which the design never gives to an agent. */
+static void transfer(seL4_CPtr cap)
+{
+    start_with_cap(CMD_RECEIVE_CAP, 0, 0, cap);
+    ZF_LOGF_IF(wait_probe().value != 1 || !probe_has(SLOT_RECEIVE), "nothing was transferred");
+}
+
+static void transferred(void)
+{
+    vka_object_t frame, tool;
+    OK(vka_alloc_frame(&vka, seL4_PageBits, &frame));
+    OK(vka_alloc_endpoint(&vka, &tool));
+    give(1, cnode.cptr, seL4_AllRights);
+
+    seL4_CPtr middle = copy(frame.cptr, seL4_AllRights);
+    transfer(middle);
+    revoke(middle);
+    result("T1", "frame sent over IPC survives revoking the copy it came from",
+           probe_has(SLOT_RECEIVE));
+    revoke(frame.cptr);
+    result("T2", "frame sent over IPC survives revoking the original", probe_has(SLOT_RECEIVE));
+
+    seL4_CPtr client = badged(tool.cptr, seL4_AllRights, 5);
+    transfer(client);
+    revoke(client);
+    result("T3", "badged endpoint sent over IPC survives revoking the intermediate",
+           probe_has(SLOT_RECEIVE));
+    take(1);
+
+    /* buffer() has made the page tables for this address. */
+    seL4_CPtr mapped = copy(frame.cptr, seL4_AllRights);
+    OK(seL4_ARCH_Page_Map(mapped, probe.pd.cptr, BUFFER_VADDR, seL4_ReadWrite,
+                          seL4_ARCH_Default_VMAttributes));
+    ZF_LOGF_IF(run(CMD_READ, BUFFER_VADDR, 0).fault, "the mapping does not work");
+    revoke(frame.cptr);
+    struct event e = run(CMD_READ, BUFFER_VADDR, 0);
+    result("T4", "revoking the original removes a mapping in use",
+           e.fault && e.label == seL4_Fault_VMFault && e.value == BUFFER_VADDR);
+}
+
 /* C: replacing one endpoint capability. */
 static void cut_off(void)
 {
@@ -642,10 +683,91 @@ static void stop_without_suspending(void)
     OK(seL4_SchedContext_Bind(context, tcb));
     result("S2", "once restored it gets the first reply", wait_probe().value == 77);
     result("S3", "the server gets the same call twice", poll(tool.cptr) == 5);
+    take(SLOT_A);
+    /* That poll used the reply object that held the probe's request. */
+    start(CMD_NOTHING, 0, 0);
+    let_run();
+    result("S4", "a held call can be answered after its reply object is used to receive",
+           poll(harness.cptr) != 0);
+    restart_probe();
 #else
-    printf("result S1 not MCS\n");
-    printf("result S2 not MCS\n");
-    printf("result S3 not MCS\n");
+    for (int i = 1; i <= 4; i++) {
+        printf("result S%d not MCS\n", i);
+    }
+#endif
+}
+
+/* R, MCS only: a passive server, which runs on its caller's scheduling context. */
+#ifdef CONFIG_KERNEL_MCS
+struct server {
+    sel4utils_thread_t thread;
+    vka_object_t endpoint, hold, reply;
+    volatile int stage; /* 1 before it waits for a call, 2 once it holds one */
+};
+
+static void serve_one_call(void *arg0, UNUSED void *arg1, UNUSED void *ipc_buffer)
+{
+    struct server *s = arg0;
+    s->stage = 1;
+    seL4_Recv(s->endpoint.cptr, NULL, s->reply.cptr);
+    s->stage = 2;
+    seL4_Wait(s->hold.cptr, NULL); /* holds the call, and the caller's context */
+    seL4_TCB_Suspend(s->thread.tcb.cptr);
+}
+
+/* Start a server, make it passive, and let the probe's call reach it. */
+static void hold_a_call(struct server *s)
+{
+    OK(vka_alloc_endpoint(&vka, &s->endpoint));
+    OK(vka_alloc_notification(&vka, &s->hold));
+    OK(vka_alloc_reply(&vka, &s->reply));
+    sel4utils_thread_config_t config = thread_config_priority(thread_config_new(&simple),
+                                                              PROBE_PRIORITY);
+    config.sched_params = sched_params_round_robin(config.sched_params, &simple, 0,
+                                                   CONFIG_BOOT_THREAD_TIME_SLICE * US_IN_MS);
+    OK(sel4utils_configure_thread_config(&vka, &vspace, &vspace, config, &s->thread));
+    OK(sel4utils_start_thread(&s->thread, serve_one_call, s, NULL, 1));
+    let_run();
+    ZF_LOGF_IF(s->stage != 1, "the server did not start");
+    OK(seL4_SchedContext_UnbindObject(s->thread.sched_context.cptr, s->thread.tcb.cptr));
+
+    give(SLOT_A, badged(s->endpoint.cptr, seL4_CapRights_new(1, 0, 0, 1), 5), seL4_AllRights);
+    start(CMD_CALL, SLOT_A, 1);
+    let_run();
+    take(SLOT_A); /* so that a repeated call fails and the probe reports it */
+    ZF_LOGF_IF(s->stage != 2 || poll(harness.cptr) != 0, "the call was not held");
+}
+#endif
+
+static void passive_server(void)
+{
+#ifdef CONFIG_KERNEL_MCS
+    static struct server first, second;
+    seL4_CPtr context = probe.thread.sched_context.cptr;
+
+    hold_a_call(&first);
+    suspend();
+    resume();
+    let_run();
+    result("R1", "caller of a passive server runs after suspend and resume",
+           poll(harness.cptr) != 0);
+    OK(seL4_SchedContext_UnbindObject(context, first.thread.tcb.cptr));
+    OK(seL4_SchedContext_Bind(context, probe.thread.tcb.cptr));
+    result("R2", "the server had its scheduling context; given back, the caller goes on",
+           wait_probe().value == 1000 + seL4_InvalidCapability);
+
+    hold_a_call(&second);
+    OK(seL4_CNode_Delete(ROOT, second.reply.cptr, DEPTH));
+    let_run();
+    result("R3", "deleting the reply object lets the caller run at once", poll(harness.cptr) != 0);
+    suspend();
+    resume();
+    result("R4", "but its context is back, so after suspend and resume it goes on",
+           wait_probe().value == 1000 + seL4_InvalidCapability);
+#else
+    for (int i = 1; i <= 4; i++) {
+        printf("result R%d not MCS\n", i);
+    }
 #endif
 }
 
@@ -657,11 +779,13 @@ int main(void)
     loader();
     derivation();
     buffer();
+    transferred();
     cut_off();
     messages();
     without_suspending();
     separate_cnode();
     stop_without_suspending();
+    passive_server();
     printf("experiment: done\n");
     seL4_TCB_Suspend(seL4_CapInitThreadTCB);
     return 0;

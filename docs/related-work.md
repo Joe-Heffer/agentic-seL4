@@ -23,6 +23,8 @@ The research that this project’s design builds on or resembles, and what the p
 | Giving a client only the endpoint rights it needs, and no write-only buffers | [Microkit](https://github.com/seL4/microkit): release 2.3.1 stopped clients receiving on a server’s endpoint, and its manual rules out write-only mappings | Rights are chosen while the system runs |
 | A CNode for saved reply capabilities | [CAmkES](https://github.com/seL4/camkes-tool/blob/master/docs/index.md#reply-capabilities) gives a component a capability to its own CNode for this | The CNode is a separate one, so a tool server cannot copy its other capabilities |
 | Relying on the monitor’s priority instead of suspending a domain | Priority ceiling protocols, Sha et al. [48], which also use priorities to control access to shared state. We checked the publication record only | One core only. The monitor always has the top priority, except while it waits for a tool server |
+| Tool servers with their own scheduling contexts, if the system moves to MCS | Scheduling-context capabilities, Lyons et al. [55], which support both active servers and passive ones that run on the caller’s, and use passive ones for shared servers | The monitor suspends callers, and a passive server would keep a suspended caller’s context |
+| Capabilities that change at run time on seL4 | The [Secure Multiserver Operating System](https://trustworthy.systems/projects/smos/) project, which has a security server and a connection server. We read its project page and summit abstract only | One monitor for a fixed set of domains, with labels and clean-up after revocation |
 | Clean-up after revocation (wipe, drain, abort) | No specific source identified yet | Built on `seL4_CNode_Revoke`, which clears capability slots only |
 
 ## AI agents
@@ -31,6 +33,7 @@ The research that this project’s design builds on or resembles, and what the p
 | --- | --- | --- |
 | Treating prompt injection as successful | Indirect prompt injection, Greshake et al. [11] | The whole agent domain is assumed compromised |
 | Information-flow control for agents | CaMeL [12] and Fides [13] | Those systems track flows in the layer around the model. This project confines the whole agent with kernel-enforced capabilities, at the coarser grain of a protection domain |
+| Refusing a remote model to a tainted agent, unless a policy names the labels its provider may receive | CaMeL [12] notes that the model that reads tool outputs can run locally, so that the provider of the planning model never sees them. HiStar [7] and Flume [8] need a privilege for each category to export data | The provider is treated as any other external service, with a clearance that the monitor enforces |
 | Agent-escape scenarios | AgentDojo [14] and InjecAgent [15], credited per scenario in `inspired_by` | Scenarios test containment after compromise, not whether an injection succeeds |
 | Running the scenarios on the seL4 monitor and comparing each step with the model | SibylFS [32], which tests real file systems against a model; differential testing [37] | Differences are recorded and reviewed, and a new one fails CI. Leaks are read outside the guest, not from the system under test |
 | Disguising a secret to get it past a sanitiser (`sanitiser_stress.py`) | garak [51] probes language models for security weaknesses. We checked its publication record only | The target is a message filter outside the model, and each disguise comes with its decoder, so an escape is checked |
@@ -122,6 +125,7 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 52. J. Hu, T. Zhu and S. Welleck. miniCTX: neural theorem proving with (long-)contexts. 2024. [arXiv:2408.03350](https://arxiv.org/abs/2408.03350)
 53. N. Jain et al. LiveCodeBench: holistic and contamination free evaluation of large language models for code. 2024. [arXiv:2403.07974](https://arxiv.org/abs/2403.07974)
 54. I. Mirzadeh et al. GSM-Symbolic: understanding the limitations of mathematical reasoning in large language models. 2024. [arXiv:2410.05229](https://arxiv.org/abs/2410.05229)
+55. A. Lyons, K. McLeod, H. Almatary and G. Heiser. Scheduling-context capabilities: a principled, light-weight operating-system mechanism for managing time. *EuroSys*, 2018. [doi:10.1145/3190508.3190539](https://doi.org/10.1145/3190508.3190539)
 
 <!-- references:end -->
 

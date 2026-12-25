@@ -4,11 +4,11 @@ The design of the secure sandbox as it currently stands. The reference model in 
 
 ## Platform (C1)
 
-[Microkit](https://github.com/seL4/microkit) and [CAmkES](https://docs.sel4.systems/projects/camkes/) fix the capability distribution at build time and do not let one protection domain create, narrow or revoke capabilities in another while the system runs. The sandbox therefore uses a **dedicated capability monitor built on the seL4 API**: a component started with authority over the agent and tool domains (by a custom root task at first, and later from a [capDL](https://docs.sel4.systems/projects/capdl/) specification) that carries out the operations below with `seL4_CNode_*` and page mapping calls (see the [seL4 Reference Manual](https://sel4.systems/Info/Docs/seL4-manual-latest.pdf)).
+[Microkit](https://github.com/seL4/microkit) and [CAmkES](https://docs.sel4.systems/projects/camkes/) fix the capability distribution at build time and do not let one protection domain create, narrow or revoke capabilities in another while the system runs. Microkit 2.4.0 can give a domain capabilities to another domain’s thread, scheduling context and address space, but none to a CNode, endpoint or frame. Its [roadmap](https://github.com/seL4/docs/blob/master/projects/microkit/roadmap.md) plans domains that are loaded at run time, from resources that are still fixed at build time. The sandbox therefore uses a **dedicated capability monitor built on the seL4 API**: a component started with authority over the agent and tool domains (by a custom root task at first, and later from a [capDL](https://docs.sel4.systems/projects/capdl/) specification) that carries out the operations below with `seL4_CNode_*` and page mapping calls (see the [seL4 Reference Manual](https://sel4.systems/Info/Docs/seL4-manual-latest.pdf)).
 
 This needs no changes to existing tools, maps one to one onto the reference model, and gives the monitor full control of the derivation tree, including the per-grant intermediate copies that revocation of endpoint capabilities relies on. The cost is more custom code in the trusted base (metric P3) and a design that is less familiar to teams using Microkit, which matters for reuse (S5).
 
-The control interface in [`monitor.h`](../../sandbox/monitor/include/agentic/monitor.h) is kept independent of the platform, so that the operations, tests and scenarios carry over if the platform changes. An **extended Microkit**, in which a designated protection domain receives CNode capabilities to others and the system description declares which objects it may hand out, is the expected route to adoption once the operations are stable. CAmkES with a privileged component is not pursued: it is heavier, and new seL4 systems increasingly use Microkit.
+The control interface in [`monitor.h`](../../sandbox/monitor/include/agentic/monitor.h) is kept independent of the platform, so that the operations, tests and scenarios carry over if the platform changes. An **extended Microkit**, in which a designated protection domain receives CNode capabilities to others and the system description declares which objects it may hand out, is the expected route to adoption once the operations are stable. The platform choice should be looked at again if a Microkit release offers frame and endpoint capabilities to a domain. CAmkES with a privileged component is not pursued: it is heavier, and new seL4 systems increasingly use Microkit.
 
 ### Structure of the monitor
 
@@ -55,6 +55,15 @@ The first implementation starts from a **custom root task**. It supplies the age
 
 seL4 has no integrity or confidentiality proof for x86-64, and none was found for MCS kernels. Results from the first implementation therefore cannot rest on those theorems. The evidence for these choices is in the [kernel design proposals](../proposals/kernel-design.md).
 
+### Moving to an MCS kernel
+
+The design does not use MCS until seL4 has integrity and confidentiality proofs for it. On MCS a server holds each call in a **reply object**, and a thread needs a scheduling context to run. A port has to follow these rules. The names in brackets are lines of the [experiment](../../experiments/kernel-questions/README.md).
+
+* **Each tool server and the monitor have their own scheduling context.** A server without one runs on its caller’s. If the monitor suspends such a caller, the context stays with the server, and the caller does not run when it is resumed (`R1`, `R2`). With its own context, a server behaves as it does without MCS: the late reply goes nowhere and the caller makes the call again (`M7`, `M8`).
+* **One reply object for each call that a server holds.** Receiving with an object that already holds a call cancels that call, and its caller stops with no error (`S4`).
+* **A call can be aborted without the server’s help.** If the monitor destroys the reply object, by removing every capability to it, the server can no longer answer. The caller stops until it is suspended and resumed, and then makes the call again (`R3`, `R4`), which fails if its capability is gone. The monitor has to keep the original capability, so that it can revoke the server’s copy, and create a new object for the server afterwards. This removes trust in the server for replies. The server can still act on what it has read.
+* **A domain can be stopped without repeating its calls**, by taking its scheduling context away instead of suspending it (`S1` to `S3`).
+
 ## Components
 
 ```mermaid
@@ -85,7 +94,18 @@ The threat model treats the agent as adversarial: a prompt injection is assumed 
 
 ### Inference is a sink
 
-If the language model runs on a remote service, every prompt sent to it carries the agent’s context out of the system. The inference channel is therefore an external sink with its own clearance, like email or web fetch. A policy that lets a tainted agent keep calling a remote model has declassified everything in its context to the model provider. Local inference avoids this but costs hardware; the choice has to be explicit in each deployment’s policy.
+If the language model runs on a remote service, every prompt sent to it carries the agent’s context out of the system. The inference channel is therefore an external sink with its own clearance, like email or web fetch. A policy that lets a tainted agent keep calling a remote model has declassified everything in its context to the model provider. Local inference avoids this but costs hardware.
+
+The rules are:
+
+* **A tainted agent may not use a remote model by default.** An external service has an empty clearance, so the taint cuts it off.
+* **A deployment may name the labels that a provider can receive**, as the clearance of that provider’s endpoint. This is a decision to release every prompt with those labels to the provider. It is made when the system is configured, for each label, and no request at run time can change it. An agent with any other label is still refused.
+* **The endpoint’s label includes its clearance**, to meet the [`tight` condition](proofs.md#configuration-condition). An agent that uses it is therefore tainted with those labels. An agent that should stay untainted uses a separate endpoint with an empty clearance.
+* **A local model is an ordinary tool inside the system.** A server that keeps text from one client’s prompt must not let it reach another, so clients with different labels need separate servers, or a server that is trusted to keep them apart.
+
+The monitor enforces the first two with the clearance check that it applies to every tool (`test_remote_inference_admits_only_the_labels_in_its_clearance`). Allowing local inference only was rejected, because it would stop an agent that holds no labelled data from using a remote model. Sending whole prompts through the sanitiser was rejected too, because its filter checks for known patterns and cannot judge free text.
+
+An agent can still use a stronger remote model for planning if it is split into two domains: an untainted one that plans with the remote model, and one that reads labelled data and uses a local model. CaMeL makes the same split, and notes that the provider of the planning model then never sees tool outputs ([related work](../related-work.md#ai-agents)).
 
 ## State the monitor keeps
 
@@ -267,11 +287,16 @@ The invariants also say nothing about what an allowed call asks for. An agent th
 
 ## Open questions
 
-The [kernel design proposals](../proposals/kernel-design.md) suggest answers to these remaining questions. They are not decided.
+The kernel questions are settled above, with the evidence in the [kernel design proposals](../proposals/kernel-design.md). These points are still open:
 
-* Does the current Microkit release, or its roadmap, support dynamic capability management that would change the platform choice above?
-* How should reply objects be handled if the system later moves to the MCS kernel?
-* Should a remote inference service be allowed for tainted agents under any policy, or only local inference?
+| Open point | Effect on the implementation |
+| --- | --- |
+| Tainting a domain when it is minted `call` on a labelled tool is [decided and not implemented](#hiding-a-taint-from-less-tainted-domains) | No tool on seL4 may have a label until `mint` changes in the model, the C core and the Isabelle semantics. This includes an inference endpoint with a clearance |
+| `THM-11` does not yet restrict its inputs to what seL4 can carry out ([Copies](#copies)) | The refinement proof (#30) cannot start from the current statement |
+| The monitor has no timer ([Waiting for a tool server](#waiting-for-a-tool-server)) | A tool that waits for a device, such as the network tools and a remote model (#68), must not be given to an agent |
+| The verified AArch64 kernel has been built and not booted with this system. In QEMU, the timer did not take the processor from a running thread on that board with hypervisor support | The rule that limits a server’s processor time is untested in the reference configuration. It has to be tested there, or on hardware (#70), before the move |
+| No capDL specification has been written | The first implementation keeps the custom root task, which holds more authority than the reference design allows |
+| Whether the first deployment runs its model locally or remotely (#68) | The rules under [Inference is a sink](#inference-is-a-sink) cover both. The choice decides whether the inference tool needs the network domain |
 
 ## What the model leaves out
 

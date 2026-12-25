@@ -34,18 +34,20 @@ All are debug kernels, so none is a configuration that the seL4 proofs cover.
 
 ## Results
 
-On 2026-12-24 the first four configurations and both RISC-V ones gave the results in `check_texts.py`, apart from the `W` and `N` lines. Those were added on 2026-12-25 and ran on the five default configurations, not on RISC-V. A value of 1 means yes and 0 means no, unless the line says that it counts something.
+On 2026-12-24 the first four configurations and both RISC-V ones gave the results in `check_texts.py`, apart from the `T`, `W`, `N`, `S4` and `R` lines. Those were added on 2026-12-25 and ran on the five default configurations, not on RISC-V. A value of 1 means yes and 0 means no, unless the line says that it counts something.
 
 | Lines | Tests |
 | --- | --- |
 | `L1` to `L5` | What a process can do without a capability to its own CNode |
 | `D1` to `D5` | Which copies `seL4_CNode_Revoke` reaches, for frames and for endpoints |
 | `B1` to `B8` | Granting, narrowing, revoking and wiping a buffer, as in RC-001 |
+| `T1` to `T4` | Which capabilities sent over IPC a revocation reaches, and whether it removes a mapping in use |
 | `C0` to `C4` | Replacing one endpoint capability and keeping copies of it |
 | `M1` to `M9` | Rights on endpoints, blocked senders, and calls in flight when a thread is suspended |
 | `W1` to `W8` | Leaving a domain running while the monitor works, and what a repeated call carries |
 | `N1`, `N2` | A process with a capability to a CNode that is not its own |
-| `S1` to `S3` | MCS only: stopping a thread by taking away its scheduling context |
+| `S1` to `S4` | MCS only: stopping a thread by taking away its scheduling context, and receiving with a reply object that is in use |
+| `R1` to `R4` | MCS only: aborting a call to a server that runs on its caller’s scheduling context |
 
 As a check on the test itself, removing the wipe made `B7` fail, and removing the unmap made `B6` fail.
 
