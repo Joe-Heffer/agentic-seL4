@@ -36,7 +36,7 @@ flowchart LR
 
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
 
-While a proof is being developed, `python3 -m proofs.prover check` gives a quick answer about one snippet from a long-running Isabelle server, including the goals that remain, and applies the same token audit. `python3 -m proofs.prover watch` does the same for a theory whose imports are finished, and keeps those in saved heaps. The session build is still what decides whether a theorem is proved, because a server session accepts `sorry` and checks only the snippet and its imports.
+While a proof is being developed, `python3 -m proofs.prover check` gives a quick answer about one snippet from a long-running Isabelle server, including the goals that remain, and applies the same token audit. `python3 -m proofs.prover watch` does the same for a theory whose imports build, and keeps those in saved heaps. The session build is still what decides whether a theorem is proved, because a server session accepts `sorry` and checks only the snippet and its imports.
 
 ## Scenario cross-check
 

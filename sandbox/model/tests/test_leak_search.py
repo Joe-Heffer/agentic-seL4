@@ -86,6 +86,13 @@ class LeakSearch(unittest.TestCase):
         first, second = (leak_search.build(random.Random(1), s, LEVELS[1]) for s in ("X", "Y"))
         self.assertEqual(view(first, LEVELS[1]), view(second, LEVELS[1]))
         self.assertNotEqual(view(first, LEVELS[3]), view(second, LEVELS[3]))
+        before = view(first, LEVELS[1])["p: mapped"]
+        first.monitor.grant("p", "buffer0", ["read"])
+        expected = tuple(sorted({*before, "buffer0"}))
+        self.assertEqual(view(first, LEVELS[1])["p: mapped"], expected)
+        first.monitor.taint("p", LEVELS[3])
+        self.assertNotIn("p: mapped", view(first, LEVELS[1]))
+        self.assertEqual(view(first, LEVELS[3])["p: mapped"], expected)
 
     def test_command(self):
         def run(*args):

@@ -243,7 +243,11 @@ def _watch_once(args: argparse.Namespace, path: Path) -> tuple[int, dict]:
         cause = None
         if server is not None and "Session build failed" in str(exc):
             cause = broken_import(server.isabelle_command(), plan)
-        print(f"error: {cause or exc}", file=sys.stderr)
+        message = str(cause or exc)
+        if args.json:
+            print(json.dumps({"ok": False, "status": "error", "message": message}, indent=2), flush=True)
+        else:
+            print(f"error: {message}", file=sys.stderr)
         return 2, before
 
     start_s = time.monotonic() - t0
@@ -285,7 +289,11 @@ def _cmd_watch(args: argparse.Namespace) -> int:
         found = [d / f"{path.name}.thy" for d in (THEORIES_DIR, SKELETON_DIR)]
         path = next((p for p in found if p.is_file()), path)
     if not path.is_file():
-        print(f"error: no theory {args.theory!r}", file=sys.stderr)
+        message = f"no theory {args.theory!r}"
+        if args.json:
+            print(json.dumps({"ok": False, "status": "error", "message": message}, indent=2), flush=True)
+        else:
+            print(f"error: {message}", file=sys.stderr)
         return 2
     status = 0
     try:
@@ -425,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
         help="check a theory each time it changes, keeping its imports in saved heaps",
         description="Exit status, for the last check: 0 checked, 1 rejected, 2 usage or server error, 3 stuck.",
     )
-    p_watch.add_argument("theory", help="theory file, or the name of a theory in proofs/theories")
+    p_watch.add_argument("theory", help="theory file, or the name of a theory in proofs/theories or its skeleton")
     p_watch.add_argument("--once", action="store_true", help="check once and exit")
     p_watch.add_argument("--command-timeout", type=_positive(float), default=10.0, help="stop when no command has finished for this many seconds (default: 10)")
     p_watch.add_argument("--timeout", type=_positive(float), default=300.0, help="seconds allowed for a whole check (default: 300)")
@@ -436,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     p_watch.add_argument("--json", action="store_true", help="emit each report as JSON")
     p_watch.set_defaults(func=_cmd_watch)
 
-    p_stop = sub.add_parser("stop-server", help="stop the Isabelle server started by check")
+    p_stop = sub.add_parser("stop-server", help="stop the Isabelle server started by check or watch")
     p_stop.set_defaults(func=_cmd_stop_server)
 
     p_search = sub.add_parser(

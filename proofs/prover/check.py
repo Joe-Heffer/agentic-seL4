@@ -51,6 +51,9 @@ _IMPORTS_RE = re.compile(r"\bimports\b(.*?)\b(?:keywords|abbrevs|begin)\b", re.D
 _IMPORT_NAME_RE = re.compile(r"\"([^\"\n]+)\"|([A-Za-z][\w'.]*)")
 _RESULT_RE = re.compile(r"(?:theorem|have|show|hence|thus)\b")
 _PLACEHOLDER_RE = re.compile(r"\b(sorry|oops)\b")
+_LEMMA_START_RE = re.compile(
+    r"^[ \t]*(?:lemma|theorem|corollary|proposition|schematic_goal)\b", re.MULTILINE
+)
 
 
 class SnippetError(ValueError):
@@ -210,9 +213,20 @@ def _line_at(source: str, index: int) -> int:
 
 def _lemma_offsets(snippet: Snippet) -> list[int]:
     """Where each lemma starts. A proof state from before that belongs to another one."""
-    code = _code_with_strings(snippet.source)
-    starts = proof_audit._THEOREM_DECL_RE.finditer(code)
+    masked = _masked(snippet.source)
+    starts = _LEMMA_START_RE.finditer(masked)
     return [char_to_symbol_offset(snippet.source, m.start()) for m in starts]
+
+
+def _proof_boundaries(snippet: Snippet) -> list[int]:
+    """Symbol offsets where a previous proof ends (at ``oops`` or a new lemma)."""
+    masked = _masked(snippet.source)
+    abandoned = [
+        char_to_symbol_offset(snippet.source, m.start())
+        for m in _PLACEHOLDER_RE.finditer(masked)
+        if m.group(1) == "oops"
+    ]
+    return abandoned + _lemma_offsets(snippet)
 
 
 def _failures(
@@ -225,8 +239,7 @@ def _failures(
         (char_to_symbol_offset(snippet.source, m.start()), m.start(), m.group(1))
         for m in _PLACEHOLDER_RE.finditer(masked)
     ]
-    abandoned = [offset for offset, _, token in placeholders if token == "oops"]
-    abandoned += _lemma_offsets(snippet)
+    abandoned = _proof_boundaries(snippet)
     end_offset = char_to_symbol_offset(snippet.source, len(snippet.source))
     end_line = _line_at(snippet.source, len(snippet.source.rstrip()))
 
@@ -266,11 +279,15 @@ def _goals_before(snippet: Snippet, messages: list[IsabelleMessage], line: int) 
     own = [m for m in messages if m.theory in (snippet.theory, None) and m.offset is not None]
     # A final `by` reports its result before its proof is done, so its own messages
     # are left out. Otherwise the goals are the last ones printed up to that line.
-    results = [m.offset for m in own if m.line == line and _RESULT_RE.match(m.text)]
+    results = [
+        m.offset
+        for m in own
+        if m.kind == "writeln" and m.line == line and _RESULT_RE.match(m.text)
+    ]
     following = snippet.source.split("\n", line)[line:]
     end = len(snippet.source) - len(following[0]) if following else len(snippet.source)
-    offset = results[0] if results else char_to_symbol_offset(snippet.source, end)
-    return open_proof_at(own, offset, line, boundaries=_lemma_offsets(snippet)).goals
+    offset = min(results) if results else char_to_symbol_offset(snippet.source, end)
+    return open_proof_at(own, offset, line, boundaries=_proof_boundaries(snippet)).goals
 
 
 def _unproved_lemmas(snippet: Snippet, errors: list[ReportedError]) -> set[str]:
@@ -383,7 +400,9 @@ def check_proof(
     if not result.ok and not result.timed_out and not report.errors:
         report.errors = [ReportedError(None, e, []) for e in result.errors]
     found = tool_findings(m for m in result.messages if m.theory in (snippet.theory, None))
-    if (nitpick or sledgehammer) and sites:
+    if (nitpick or sledgehammer) and result.timed_out:
+        report.notes.append("the tools did not run because the check timed out")
+    elif (nitpick or sledgehammer) and sites:
         if len(sites) > MAX_TOOL_SITES:
             report.notes.append(
                 f"tools ran on the first {MAX_TOOL_SITES} of {len(sites)} open proofs"

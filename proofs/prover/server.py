@@ -255,9 +255,15 @@ class CheckServer:
 
         Each holds the memory of a whole Isabelle process."""
         with _locked_state(self.state_dir) as state:
-            server = state.get(server_mode())
-            if server is None or not _is_reachable(server):
-                return
+            if self.external is not None:
+                saved_server = state.get(f"{self.external['host']}:{self.external['port']}")
+                if saved_server is None or not _is_reachable(self.external):
+                    return
+                server = {**self.external, "sessions": saved_server["sessions"]}
+            else:
+                server = state.get(server_mode())
+                if server is None or not _is_reachable(server):
+                    return
             backend = IsabelleServerBackend(server["host"], server["port"], server["password"])
             for key, saved in list(server["sessions"].items()):
                 if key != self._session_key and json.loads(key)[0].startswith(prefix):

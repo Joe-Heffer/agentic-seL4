@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -22,7 +23,9 @@ sys.path.insert(0, str(ROOT / "proofs"))
 from prover import IsabelleServerBackend, check_proof, cli, load_snippet  # noqa: E402
 from prover.isabelle_backend import CheckResult  # noqa: E402
 from prover.isabelle_tools import IsabelleMessage, char_to_symbol_offset  # noqa: E402
+from prover.server import CheckServer  # noqa: E402
 from prover.watch import broken_import, find_stuck, make_plan, snapshot, wait_for_change  # noqa: E402
+from test_check import FakeServer  # noqa: E402
 
 FAKE_ISABELLE = """#!/bin/bash
 echo "$$" > "{pid}"
@@ -123,7 +126,6 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(self.find_stuck("exit 1")[0]), 2)
         self.assertLess(time.monotonic() - start, 10)
 
-
     def test_the_import_that_does_not_build_is_named(self):
         c = self.plan.sessions[1]
         script = self.tmp / "isabelle"
@@ -197,6 +199,59 @@ class StuckProofTests(unittest.TestCase):
     def test_not_finding_the_command_is_said(self):
         self.assertIn("no single command", " ".join(self.report([]).notes))
 
+    def test_unnamed_and_attributed_lemmas_do_not_inherit_earlier_goals(self):
+        source = (
+            "theory T imports Main begin\n"
+            'lemma one: "P"\n'
+            "  apply (rule r)\n"
+            'lemma "R"\n'
+            "  sorry\n"
+            'lemma [simp]: "S"\n'
+            "  sorry\n"
+            "end\n"
+        )
+        messages = [
+            IsabelleMessage(
+                "state",
+                "goal (1 subgoal):\n 1. P'",
+                "T",
+                3,
+                char_to_symbol_offset(source, source.index("apply (rule")),
+            )
+        ]
+
+        class Backend:
+            def check_snippet(self, theory, source, *, timeout_s, extra_theories, stall_s):
+                return CheckResult(ok=False, timed_out=True, messages=messages)
+
+        report = check_proof(Backend(), load_snippet(source), stall_s=7)
+        self.assertEqual(
+            [(e.line, e.message, e.goals) for e in report.errors],
+            [
+                (5, "proof left open by `sorry`", []),
+                (7, "proof left open by `sorry`", []),
+            ],
+        )
+
+    def test_tools_are_skipped_when_check_times_out(self):
+        calls = 0
+        messages = [
+            self.message("state", "goal (1 subgoal):\n 1. P", 2, "lemma one"),
+            self.message("error", "Failed", 3, "by (simp"),
+        ]
+
+        class Backend:
+            def check_snippet(self, theory, source, *, timeout_s, extra_theories, stall_s=None):
+                nonlocal calls
+                calls += 1
+                return CheckResult(ok=False, timed_out=True, messages=messages)
+
+        report = check_proof(
+            Backend(), load_snippet(self.SOURCE), stall_s=7, nitpick=True, sledgehammer=True
+        )
+        self.assertEqual(calls, 1)
+        self.assertIn("the tools did not run because the check timed out", report.notes)
+
 
 class CommandTests(unittest.TestCase):
     def test_unknown_theory_is_a_usage_error(self):
@@ -204,6 +259,35 @@ class CommandTests(unittest.TestCase):
         with contextlib.redirect_stderr(err):
             self.assertEqual(cli.main(["watch", "No_Such_Theory", "--once"]), 2)
         self.assertIn("No_Such_Theory", err.getvalue())
+
+    def test_unknown_theory_json_error(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["watch", "No_Such_Theory", "--once", "--json"]), 2)
+        payload = json.loads(out.getvalue())
+        self.assertEqual((payload["ok"], payload["status"]), (False, "error"))
+        self.assertIn("No_Such_Theory", payload["message"])
+
+    def test_stop_other_sessions_for_external_server(self):
+        fake = FakeServer()
+        self.addCleanup(fake.sock.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            external = {"host": "127.0.0.1", "port": fake.port, "password": "p"}
+            hol = CheckServer(session="HOL", state_dir=state_dir, external=external)
+            other = CheckServer(session="Watch_Old_1", state_dir=state_dir, external=external)
+            current = CheckServer(session="Watch_Cur_2", state_dir=state_dir, external=external)
+            for server in (hol, other, current):
+                server.connect()
+            self.assertEqual(len(fake.sessions), 3)
+            with mock.patch("prover.server.server_mode", side_effect=AssertionError("should not check local mode")):
+                current.stop_other_sessions("Watch_")
+            self.assertEqual(len(fake.sessions), 2)
+            state = json.loads((state_dir / "state.json").read_text(encoding="utf-8"))
+            saved_sessions = state[f"127.0.0.1:{fake.port}"]["sessions"]
+            self.assertIn(hol._session_key, saved_sessions)
+            self.assertIn(current._session_key, saved_sessions)
+            self.assertNotIn(other._session_key, saved_sessions)
 
     def test_stall_limit_becomes_the_server_watchdog(self):
         sent = {}

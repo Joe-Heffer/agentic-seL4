@@ -15,7 +15,7 @@ the call survives. Runs are abandoned when they reach such a state, unless
 
     python3 sandbox/model/leak_search.py                  # exit 0: none found, 1: leak
     python3 sandbox/model/leak_search.py --shared-calls   # finds the known leak
-    python3 sandbox/model/leak_search.py --shared-calls --replay 6765
+    python3 sandbox/model/leak_search.py --shared-calls --replay 1202
 """
 
 from __future__ import annotations
@@ -121,6 +121,7 @@ def view(system: System, observer: frozenset) -> dict[str, tuple]:
             seen[f"{p}: next capability number"] = (pd.slots + 1,)
             seen[f"{p}: answers"] = tuple(system.seen[p])
             seen[f"{p}: calls in flight"] = calls
+            seen[f"{p}: mapped"] = tuple(sorted(o.name for o in m.objects.values() if p in o.mapped))
     for o in m.objects.values():
         if o.label <= observer:
             seen[f"{o.name}: contents"] = (o.contents,)
@@ -258,6 +259,9 @@ def run_trial(seed: int, *, shared_calls: bool = False, monitor_class=Monitor) -
         for system in systems:
             share_a_call(random.Random(f"start {seed}"), system, observer)
         trial.start = _describe_start(systems[0].monitor)
+    if not shared_calls and any(has_shared_call(system.monitor) for system in systems):
+        trial.outcome = "shared"
+        return trial
     for _ in range(rng.randrange(15, 70)):
         event = ("act", rng.choice(DOMAINS)) if rng.random() < 0.55 else request(rng)
         trial.events.append(event)

@@ -12,6 +12,7 @@ So the server does the checking, and a build runs only to find a stuck command.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import re
 import subprocess
@@ -37,6 +38,7 @@ exec 3<&0
 pid=$!
 (
     cat <&3
+    kill -0 "$pid" || exit
     pkill -TERM -g "$pid" -x java && for _ in 1 2 3 4 5 6 7 8 9 10; do
         kill -0 "$pid" || exit
         sleep 1
@@ -151,10 +153,12 @@ def find_stuck(
     )
     found: dict[int, str] = {}
     stop = threading.Event()
+    timer: threading.Timer | None = None
 
     def stop_build() -> None:
         stop.wait(deadline_s)
-        proc.stdin.close()
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
 
     stopper = threading.Thread(target=stop_build, daemon=True)
     stopper.start()
@@ -164,9 +168,13 @@ def find_stuck(
             if m is None or m.group(4) != f"{plan.target_session}.{plan.snippet.theory}":
                 continue
             if not found:  # others that are stuck are reported within a second or so
-                threading.Timer(1.5, stop.set).start()
+                timer = threading.Timer(1.5, stop.set)
+                timer.daemon = True
+                timer.start()
             found[int(m.group(3))] = m.group(1)
     finally:
+        if timer is not None:
+            timer.cancel()
         stop.set()
         stopper.join()
         proc.wait()
