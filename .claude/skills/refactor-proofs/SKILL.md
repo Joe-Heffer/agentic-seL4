@@ -52,7 +52,7 @@ Lines saved are a guide, not the goal. Stop if the shorter proof is slower, or h
 make audit-proofs
 make check-proofs
 make check-skeleton
-make check-planted    # about three minutes
+make check-planted    # about eight minutes
 make progress && make test
 ```
 
