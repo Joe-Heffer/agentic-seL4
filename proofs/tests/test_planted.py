@@ -78,6 +78,23 @@ class PlantedTests(unittest.TestCase):
         self.assertEqual(listed["revoke_leaves_copies"], ["Agentic_Actions"])
         self.assertEqual(listed["extra_assumption"], ["Agentic_Checks"])
 
+    def test_shards_cover_every_error_once(self):
+        data = planted.load()
+        built = sorted(e["id"] for kind in ("theory", "audit") for e in data[kind])
+        parts = [planted.shard(data, f"{i}/3") for i in (1, 2, 3)]
+        self.assertEqual(sorted(e["id"] for p in parts for kind in p.values() for e in kind), built)
+
+    def test_bad_shards_are_rejected(self):
+        for spec in ("0/3", "4/3", "1", "a/b", "1/0", "2/2"):
+            with self.subTest(spec=spec), self.assertRaises(planted.PlantError):
+                planted.shard(DATA, spec)
+
+    def test_workflow_runs_every_shard(self):
+        workflow = (planted.ROOT / ".github" / "workflows" / "isabelle.yml").read_text(encoding="utf-8")
+        count = int(re.search(r"isabelle\.sh planted \$\{\{ matrix\.shard \}\}/(\d+)", workflow)[1])
+        listed = re.search(r"shard: \[([\d, ]+)\]", workflow)[1]
+        self.assertEqual([int(i) for i in listed.split(",")], list(range(1, count + 1)))
+
     def test_text_to_replace_must_be_unique(self):
         for find in ("absent", "lemma"):
             with self.assertRaises(planted.PlantError):

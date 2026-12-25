@@ -10,6 +10,9 @@ Usage:
     planted.py prepare DIR         write one Isabelle session per theory error to DIR
     planted.py judge DIR LOG       check the build log of those sessions
 
+``prepare`` and ``judge`` take ``--shard I/N`` to handle only the I-th of N parts
+of the errors. Each part has its own unchanged baseline.
+
 ``scripts/isabelle.sh planted`` runs ``prepare``, the build and ``judge``.
 """
 
@@ -71,6 +74,21 @@ def plant(source: str, entry: dict, edits: list[dict] | None = None) -> str:
             raise PlantError(f"{entry['id']}: text to replace occurs {count} times, wanted 1: {edit['find']!r}")
         source = source.replace(edit["find"], edit["replace"])
     return source
+
+
+def shard(data: dict, spec: str) -> dict:
+    """The I-th of N parts of the errors that Isabelle builds, for ``spec`` "I/N".
+
+    Errors are dealt out in turn, so that each part gets a similar mix.
+    """
+    match = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", spec)
+    if not match or (index := int(match[1])) > (count := int(match[2])):
+        raise PlantError(f"invalid shard {spec!r}: wanted I/N with 1 <= I <= N")
+    built = [(kind, e) for kind in ("theory", "audit") for e in data.get(kind, [])]
+    part = built[index - 1 :: count]
+    if not part:
+        raise PlantError(f"shard {spec} has no errors in it")
+    return {kind: [e for k, e in part if k == kind] for kind in ("theory", "audit")}
 
 
 # ---------------------------------------------------------------------------
@@ -272,13 +290,18 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("model")
     sub.add_parser("audit")
-    sub.add_parser("prepare").add_argument("directory", type=Path)
+    p_prepare = sub.add_parser("prepare")
+    p_prepare.add_argument("directory", type=Path)
     p_judge = sub.add_parser("judge")
     p_judge.add_argument("directory", type=Path)
     p_judge.add_argument("log", type=Path)
+    for parser in (p_prepare, p_judge):
+        parser.add_argument("--shard", metavar="I/N", help="handle only this part of the errors")
     args = ap.parse_args(argv)
     try:
         data = load()
+        if getattr(args, "shard", None):
+            data = shard(data, args.shard)
         if args.command == "prepare":
             prepare(args.directory, data)
             return 0

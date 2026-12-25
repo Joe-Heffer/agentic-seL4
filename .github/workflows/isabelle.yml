@@ -71,8 +71,8 @@ jobs:
         uses: actions/cache@v6
         with:
           path: workspace/.isabelle
-          key: isabelle2025-2-heaps-${{ hashFiles('proofs/theories/ROOT', 'proofs/theories/**/*.thy') }}
-          restore-keys: isabelle2025-2-heaps-
+          key: isabelle2025-2-heaps-v2-${{ hashFiles('proofs/theories/ROOT', 'proofs/theories/**/*.thy') }}
+          restore-keys: isabelle2025-2-heaps-v2-
 
       - name: Prepare cache directory permissions
         run: |
@@ -118,8 +118,13 @@ jobs:
             echo "* $(tail -n 1 crosscheck.log)"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The errors are split between runners, because this is the slowest job.
   planted:
-    name: Catch planted errors (Isabelle2025-2)
+    name: Catch planted errors ${{ matrix.shard }}/3 (Isabelle2025-2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -130,4 +135,4 @@ jobs:
           python-version: "3.12"
 
       - name: Plant errors in the theories and check that a proof fails
-        run: scripts/isabelle.sh planted
+        run: scripts/isabelle.sh planted ${{ matrix.shard }}/3

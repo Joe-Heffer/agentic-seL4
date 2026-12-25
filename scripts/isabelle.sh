@@ -24,7 +24,9 @@ Commands:
   build       Build and check the ${ISABELLE_SESSION} Isabelle/HOL session (quick_and_dirty=false)
   skeleton    Check the proof skeleton (${ISABELLE_SESSION}_Skeleton), where sorry is allowed
   crosscheck  Compare the semantics with the reference model, on scenarios and planted errors
-  planted     Plant each error in proofs/planted_errors.toml and check that a proof fails
+  planted [I/N]
+              Plant each error in proofs/planted_errors.toml and check that a proof
+              fails. With I/N, only the I-th of N parts of the errors.
   help        Show this help message
 
 Environment:
@@ -99,8 +101,10 @@ cmd_build() {
     log="$(mktemp)"
     # shellcheck disable=SC2064 # expand now: log is local
     trap "rm -f '$log'" EXIT
+    # -b keeps the heap image, so that the skeleton and cross-check sessions,
+    # which build on this one, do not build it again.
     AFTER_BUILD="$LIST_DEPENDENCIES" \
-        run_build "$ISABELLE_SESSION" -D "@ROOT@/proofs/theories" -o quick_and_dirty=false |
+        run_build "$ISABELLE_SESSION" -b -D "@ROOT@/proofs/theories" -o quick_and_dirty=false |
         tee "$log" | grep -v '^statement-check: '
     python3 "$ROOT/proofs/statements.py" --confirm "$log"
 }
@@ -120,18 +124,22 @@ cmd_skeleton() {
 # session would not appear in the log. One thread per session makes Isabelle stop
 # at the first broken proof, so the lemma that catches an error is always the same.
 cmd_planted() {
-    if [ "$#" -ne 0 ]; then
+    if [ "$#" -gt 1 ]; then
         die "unexpected argument(s) for planted: $*"
+    fi
+    local shard=()
+    if [ "$#" -eq 1 ]; then
+        shard=(--shard "$1")
     fi
 
     local dir
     dir="$(mktemp -d)"
     # shellcheck disable=SC2064 # expand now: dir is local
     trap "rm -rf '$dir'" EXIT
-    python3 "$ROOT/proofs/planted.py" prepare "$dir/theories"
+    python3 "$ROOT/proofs/planted.py" prepare "$dir/theories" ${shard[@]+"${shard[@]}"}
     chmod -R a+rX "$dir"
 
-    printf 'isabelle: building the planted errors (about eight minutes on four cores)\n'
+    printf 'isabelle: building the planted errors (all of them take about eight minutes on four cores)\n'
     if [ "${ISABELLE_NATIVE:-0}" = "1" ]; then
         command -v isabelle >/dev/null 2>&1 ||
             die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"
@@ -146,7 +154,7 @@ cmd_planted() {
             >"$dir/build.log" 2>&1 || true
     fi
 
-    if ! python3 "$ROOT/proofs/planted.py" judge "$dir/theories" "$dir/build.log"; then
+    if ! python3 "$ROOT/proofs/planted.py" judge "$dir/theories" "$dir/build.log" ${shard[@]+"${shard[@]}"}; then
         printf '\nLast lines of the build log:\n' >&2
         tail -n 40 "$dir/build.log" >&2
         return 1
