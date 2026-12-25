@@ -301,66 +301,55 @@ lemma low_equiv_refl: "low_equiv L s s"
 lemma low_equiv_trans: "low_equiv L s t \<Longrightarrow> low_equiv L t u \<Longrightarrow> low_equiv L s u"
   by (simp add: low_equiv_def)
 
+text \<open>
+  Two changes to equivalent states give equivalent states if they agree on each domain
+  and object that the observer sees, and on whether the others stay hidden.
+\<close>
+
+lemma low_equiv_stepI:
+  assumes eq: "low_equiv L s t" and label: "f_label s' = f_label t'"
+    and low: "\<And>q. \<lbrakk> f_taint s q \<subseteq> L; f_taint t q = f_taint s q; f_auth t q = f_auth s q;
+      f_seen t q = f_seen s q \<rbrakk> \<Longrightarrow> dom_view L s' q = dom_view L t' q"
+    and high: "\<And>q. \<lbrakk> \<not> f_taint s q \<subseteq> L; \<not> f_taint t q \<subseteq> L \<rbrakk>
+      \<Longrightarrow> dom_view L s' q = dom_view L t' q"
+    and data: "\<And>y. (f_label s y \<subseteq> L \<Longrightarrow> f_data t y = f_data s y) \<Longrightarrow> obj_view L s' y = obj_view L t' y"
+  shows "low_equiv L s' t'"
+proof (rule low_equivI)
+  show "dom_view L s' q = dom_view L t' q" for q
+    by (cases rule: low_cases[OF eq, of q]) (fact low, fact high)
+  show "obj_view L s' y = obj_view L t' y" for y
+    by (rule data) (rule low_data[OF eq])
+qed (fact label)
+
+lemmas low_simps = view_defs see_def raise_taint_def
+
 lemma low_equiv_see:
   assumes "low_equiv L s t"
   shows "low_equiv L (see p x s) (see p x t)"
-proof (rule low_equivI)
-  show "dom_view L (see p x s) q = dom_view L (see p x t) q" for q
-    by (cases rule: low_cases[OF assms, of q]) (auto simp: dom_view_def see_def)
-  show "obj_view L (see p x s) y = obj_view L (see p x t) y" for y
-    using low_label[OF assms] low_data[OF assms, of y]
-    by (auto simp: obj_view_def see_def)
-qed (simp add: low_label[OF assms])
+  by (rule low_equiv_stepI[OF assms]) (auto simp: low_label[OF assms] low_simps)
 
 lemma low_equiv_raise:
   assumes "low_equiv L s t"
   shows "low_equiv L (raise_taint clr p l s) (raise_taint clr p l t)"
-proof (rule low_equivI)
-  show "dom_view L (raise_taint clr p l s) q = dom_view L (raise_taint clr p l t) q" for q
-    by (cases rule: low_cases[OF assms, of q])
-      (auto simp: dom_view_def raise_taint_def cong: if_cong)
-  show "obj_view L (raise_taint clr p l s) y = obj_view L (raise_taint clr p l t) y" for y
-    using low_label[OF assms] low_data[OF assms, of y]
-    by (auto simp: obj_view_def raise_taint_def)
-qed (simp add: low_label[OF assms])
+  by (rule low_equiv_stepI[OF assms]) (auto simp: low_label[OF assms] low_simps cong: if_cong)
 
 lemma low_equiv_auth:
   assumes "low_equiv L s t"
   shows "low_equiv L (s\<lparr>f_auth := (f_auth s)(p := (f_auth s p)(x := g (f_auth s p x)))\<rparr>)
                      (t\<lparr>f_auth := (f_auth t)(p := (f_auth t p)(x := g (f_auth t p x)))\<rparr>)"
-    (is "low_equiv L ?s ?t")
-proof (rule low_equivI)
-  show "dom_view L ?s q = dom_view L ?t q" for q
-    by (cases rule: low_cases[OF assms, of q]) (auto simp: dom_view_def)
-  show "obj_view L ?s y = obj_view L ?t y" for y
-    using low_label[OF assms] low_data[OF assms, of y]
-    by (auto simp: obj_view_def)
-qed (simp add: low_label[OF assms])
+  by (rule low_equiv_stepI[OF assms]) (auto simp: low_label[OF assms] low_simps)
 
 lemma low_equiv_data:
   assumes "low_equiv L s t" and "f_label s x \<subseteq> L \<Longrightarrow> d = d'"
   shows "low_equiv L (s\<lparr>f_data := (f_data s)(x := d)\<rparr>) (t\<lparr>f_data := (f_data t)(x := d')\<rparr>)"
-    (is "low_equiv L ?s ?t")
-proof (rule low_equivI)
-  show "dom_view L ?s q = dom_view L ?t q" for q
-    by (cases rule: low_cases[OF assms(1), of q]) (auto simp: dom_view_def)
-  show "obj_view L ?s y = obj_view L ?t y" for y
-    using low_label[OF assms(1)] low_data[OF assms(1), of y] assms(2)
-    by (auto simp: obj_view_def)
-qed (simp add: low_label[OF assms(1)])
+  by (rule low_equiv_stepI[OF assms(1)])
+    (use assms(2) in \<open>auto simp: low_label[OF assms(1)] low_simps\<close>)
 
 lemma low_equiv_relabel:
   assumes "low_equiv L s t"
   shows "low_equiv L (s\<lparr>f_label := (f_label s)(x := f_label s x \<union> l)\<rparr>)
                      (t\<lparr>f_label := (f_label t)(x := f_label t x \<union> l)\<rparr>)"
-    (is "low_equiv L ?s ?t")
-proof (rule low_equivI)
-  show "dom_view L ?s q = dom_view L ?t q" for q
-    by (cases rule: low_cases[OF assms, of q]) (auto simp: dom_view_def)
-  show "obj_view L ?s y = obj_view L ?t y" for y
-    using low_label[OF assms] low_data[OF assms, of y]
-    by (auto simp: obj_view_def)
-qed (simp add: low_label[OF assms])
+  by (rule low_equiv_stepI[OF assms]) (auto simp: low_label[OF assms] low_simps)
 
 section \<open>Unwinding\<close>
 
@@ -465,14 +454,7 @@ text \<open>Two runs may show a domain different data if it ends above L in both
 lemma low_equiv_learn:
   assumes eq: "low_equiv L s t" and l: "\<not> l \<subseteq> L"
   shows "low_equiv L (raise_taint clr p l (see p a s)) (raise_taint clr p l (see p b t))"
-    (is "low_equiv L ?s ?t")
-proof (rule low_equivI)
-  show "dom_view L ?s q = dom_view L ?t q" for q
-    by (cases rule: low_cases[OF eq, of q]) (use l in \<open>auto simp: dom_view_def raise_taint_def see_def\<close>)
-  show "obj_view L ?s y = obj_view L ?t y" for y
-    using low_label[OF eq] low_data[OF eq, of y]
-    by (auto simp: obj_view_def raise_taint_def see_def)
-qed (simp add: low_label[OF eq])
+  by (rule low_equiv_stepI[OF eq]) (use l in \<open>auto simp: low_label[OF eq] low_simps\<close>)
 
 lemma low_action:
   assumes eq: "low_equiv L s t" and low: "f_taint s p \<subseteq> L"
