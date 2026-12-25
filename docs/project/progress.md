@@ -12,7 +12,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
-| F1 | Capability operations implemented in the monitor, against the planned set | seL4 5/6; model 6/6; proved 0/6 | All 6 operations in the seL4 monitor |
+| F1 | Capability operations implemented in the monitor, against the planned set | seL4 6/6; model 6/6; proved 0/6 | All 6 operations in the seL4 monitor |
 | F2 | Agent tools and services ported into separate protection domains | 4/7 ported | Every tool in the planned set |
 | F3 | Revocation clean-up of shared buffers, queues and in-flight calls: test pass rate | model: 25/25 (100%); seL4 in QEMU: 25/25 (100%), 0 not run | 100% on the seL4 backend |
 
@@ -105,7 +105,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- | --- | --- |
 | `grant` | Give a protection domain a capability to a buffer or store | done | done | done | planned |
 | `mint` | Give a badged capability to a tool endpoint, so the server can identify the client | done | done | done | planned |
-| `narrow` | Reduce a capability’s rights while its holder runs | done | done | in-progress | planned |
+| `narrow` | Reduce a capability’s rights while its holder runs | done | done | done | planned |
 | `revoke` | Withdraw a capability and its descendants, and clean up shared state | done | done | done | planned |
 | `taint` | Join labels into a domain’s taint and cut off outbound access it no longer permits | done | done | done | planned |
 | `declassify` | Give a route to an external tool through a trusted sanitiser | done | done | done | planned |

@@ -367,7 +367,7 @@ name = "narrow"
 summary = "Reduce a capability’s rights while its holder runs"
 design = "done"
 model = "done"
-sel4 = "in-progress"
+sel4 = "done"
 proof = "planned"
 
 [[operation]]
