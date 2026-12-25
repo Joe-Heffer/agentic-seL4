@@ -40,8 +40,10 @@ Theorems not yet proved are stated in `proofs/theories/skeleton/`, with `sorry` 
 
 ```sh
 make check-proofs   # Isabelle2025-2 session check (quick_and_dirty=false)
-make audit-proofs   # axiom, sorry, non-vacuity and provenance audit
+make audit-proofs   # axiom, sorry, non-vacuity, provenance, statement and style checks
 ```
+
+If you stated a new theorem, record its text with `python3 -m proofs.statements --update` and check the diff. If you only proved an existing one, the record must not change.
 
 ### 6. Record provenance and update the register
 

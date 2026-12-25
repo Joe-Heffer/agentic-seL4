@@ -8,6 +8,9 @@ on:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
+      - "proofs/lint.py"
+      - "proofs/statements.py"
+      - "proofs/statements.txt"
       - "proofs/docker/**"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
@@ -15,6 +18,9 @@ on:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
+      - "proofs/lint.py"
+      - "proofs/statements.py"
+      - "proofs/statements.txt"
       - "proofs/docker/**"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
@@ -40,7 +46,7 @@ jobs:
           python-version: "3.12"
 
       - name: Static proof audit
-        run: python3 proofs/audit.py
+        run: make audit-proofs
 
       - name: Cache Isabelle user heaps
         uses: actions/cache@v6

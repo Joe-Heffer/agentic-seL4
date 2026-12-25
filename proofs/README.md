@@ -17,20 +17,34 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | One record (`THM-12`) |
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses and provenance | Working |
-| `tests/` | Unit tests for `audit.py` and `prover/` | Working |
+| `statements.py`, `statements.txt` | Check that registered theorems, witnesses and the definitions behind them keep their approved text | Working |
+| `lint.py` | Style check: the source-level rules of the AFP, and lemmas that nothing uses | Working |
+| `tests/` | Unit tests for `audit.py`, `statements.py`, `lint.py` and `prover/` | Working |
 
 ## Checking proofs
 
 ```sh
-make audit-proofs                   # audit theories, ML blocks, plan.toml theorems and provenance
+make audit-proofs                   # all the static checks below
 python3 proofs/audit.py --strict    # also fail if any sorry/oops exists
 python3 proofs/audit.py --json      # machine-readable output
+python3 -m proofs.statements        # compare theorems with their approved text
+python3 -m proofs.lint              # style errors, and warnings about unused lemmas
 make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
 ```
 
 `make test` runs `proofs/tests/` and `proofs/audit.py` with Python 3.11+ (standard library only) and does not require Isabelle to be installed. Machine-checked builds run via `scripts/isabelle.sh build` (`makarius/isabelle:Isabelle2025-2`) and in GitHub Actions (`.github/workflows/isabelle.yml`, metric V5) with `quick_and_dirty=false`.
+
+### Approved statements
+
+[`statements.txt`](statements.txt) holds the approved text of every `stated` or `proved` theorem, its witness, and each project definition they rely on. `make test` fails if any of them changes. Proofs, comments and layout can change freely.
+
+If a change is intended, get it agreed, run `python3 -m proofs.statements --update`, and commit the result. The diff of `statements.txt` then shows a reviewer how the project’s claims have changed. The check cannot tell who approved an update, so the review matters.
+
+* It compares source text, so an equivalent rewording is also reported.
+* It matches names without type inference. A bound variable with the same name as a definition adds that definition to the record.
+* It rejects commands that can change the meaning of a statement from elsewhere, such as `notation` and `context assumes`, in any theory that a registered theorem uses. It does not follow constants that an `interpretation` renames.
 
 ### Checking one snippet
 

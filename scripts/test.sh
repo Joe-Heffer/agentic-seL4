@@ -274,6 +274,10 @@ expect "proof auditor unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/proofs/tests"
 expect "proof audit passes" 0 \
     python3 "$ROOT/proofs/audit.py"
+expect "registered theorems match their approved statements" 0 \
+    env PYTHONPATH="$ROOT" python3 -m proofs.statements
+expect "proof style check passes" 0 \
+    env PYTHONPATH="$ROOT" python3 -m proofs.lint
 expect "docs site builder unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/scripts" -p "test_*.py"
 expect "docs site staging and link check pass" 0 \

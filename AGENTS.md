@@ -24,7 +24,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `sandbox/system/` | Root task and CMake build of the sandbox image |
 | `sandbox/tests/` | Host tests of the C code against the reference model |
 | `evaluation/` | Agent-escape TOML scenarios (`scenarios/`), runner (`run_scenarios.py`), model backends (`backends.py`) and skeletons of the system backends (`implementations.py`) |
-| `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
+| `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), approved statements (`statements.py`, `statements.txt`), style check (`lint.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
 | `docs/project/roadmap.md` | Every part of the project, its state and what it still needs |
 | `benchmarks/sandbox/` | Plan and checker for P1/P2 performance results |
 | `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness, and the held-out facts (`holdout.toml`) |
@@ -41,6 +41,7 @@ Focused, step-by-step skills live in `.claude/skills/`:
 
 * [`change-monitor-operation`](.claude/skills/change-monitor-operation/SKILL.md) — propagate a monitor operation or invariant change across all layers in order.
 * [`prove-theorem`](.claude/skills/prove-theorem/SKILL.md) — state and prove Isabelle/HOL theorems registered in `project/plan.toml`.
+* [`refactor-proofs`](.claude/skills/refactor-proofs/SKILL.md) — restructure or shorten Isabelle proofs without changing what the registered theorems say.
 * [`sel4-monitor-dev`](.claude/skills/sel4-monitor-dev/SKILL.md) — implement kernel calls, tool servers and boot code in `sandbox/`.
 * [`write-escape-scenario`](.claude/skills/write-escape-scenario/SKILL.md) — turn a published attack or red-team finding into an `evaluation/scenarios/` TOML scenario.
 
@@ -52,7 +53,7 @@ Fast checks require **Python 3.11+ only** (no Docker, Isabelle, or seL4 sources)
 make test          # full fast suite: scripts, model, scenarios, proofs, monitor.h, progress check
 make scenarios     # run agent-escape scenarios against the reference model
 make check-skeleton  # check the proof skeleton, where sorry is allowed (needs Docker)
-make audit-proofs  # static audit of theories, plan.toml theorems, and AI provenance
+make audit-proofs  # static audit of theories, plan.toml theorems, approved statements, proof style, and AI provenance
 make progress      # regenerate docs/project/progress.md from project/plan.toml
 python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
 ```
@@ -119,6 +120,7 @@ Timings, disk use and background are in [`docs/running-sel4.md`](docs/running-se
 * **Operation names in 3-way sync:** `agentic_model.OPERATIONS` (`sandbox/model`), `AGENTIC_OP_*` (`sandbox/monitor/include/agentic/monitor.h`), and `[[operation]]` entries in `project/plan.toml` must match identically. `monitor.h` must compile cleanly under `cc -std=c11 -Wall -Wextra -Werror -fsyntax-only`.
 * **CLI, Makefile, and image sync:** `scripts/sel4.sh` commands must match `Makefile` `.PHONY` targets, and the `trustworthysystems/camkes` image reference must be identical across `scripts/sel4.sh`, `.devcontainer/devcontainer.json`, and `.github/workflows/sel4-smoke.yml`.
 * **Proof hygiene and provenance:** Never introduce axioms or leave `sorry`/`oops` in proved theorems. `sorry` is allowed only in `proofs/theories/skeleton/`, and nothing there may be marked `proved`. Any theorem with `proved_by = "ai-assisted"` or `"ai-auto"` in `project/plan.toml` requires a valid TOML record in `proofs/provenance/` (validated by `make audit-proofs`).
+* **Approved statements:** Every `stated` or `proved` theorem, its witness and the definitions behind them must match `proofs/statements.txt`. Run `python3 -m proofs.statements --update` only when a change of meaning is intended and agreed, and say so in the PR.
 * **Pinned manifest:** Every project in `sel4/tutorials-manifest.xml` must be pinned to a commit SHA and validate against `sel4/tutorials-manifest.rng` via `xmllint`.
 * **Acknowledge earlier work:** Ground new features in existing research where possible. Record the closest earlier work, and what differs, in `docs/related-work.md` in the same PR. Look up every citation; never cite from memory.
 * **Specs stay in step:** Update `docs/spec/` in the same PR when design or behaviour changes. Write specs in the present tense; explain *why* a design changed in the commit message and PR description.
