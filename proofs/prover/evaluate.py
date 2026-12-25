@@ -306,7 +306,7 @@ def summarize_experiment(
 def _pass_rates(results: list[ObligationResult]) -> dict:
     def mean(k: int) -> float:
         rates = [pass_at_k(len(r.attempts), sum(1 for a in r.attempts if a.ok), k) for r in results]
-        return round(sum(rates) / len(rates), 3)
+        return round(sum(rates) / len(rates), 3) if rates else 0.0
 
     solved = sum(1 for r in results if r.status == "proved")
     return {"solved": solved, "total": len(results), "pass_at_1": mean(1), "pass_at_4": mean(4)}
@@ -346,6 +346,7 @@ def run_ablation_suite(
     done, total = 0, len(configs) * len(obligations)
     if log is not None:
         log.emit("progress", done=done, total=total)
+    public = holdout.Suite(suite_path).public_dates() if meta.get("kind") == HELD_OUT else None
     try:
         for cfg in configs:
             run_id = f"{meta.get('id', 'suite')}-{cfg.name}-{invocation}"
@@ -365,8 +366,7 @@ def run_ablation_suite(
                 if log is not None:
                     log.emit("progress", done=done, total=total)
             experiment = summarize_experiment(cfg, results)
-            if meta.get("kind") == HELD_OUT:
-                public = holdout.Suite(suite_path).public_dates()
+            if public is not None:
                 experiment["held_out"] = holdout.summarise(results, public, model_cutoff, _pass_rates)
                 # Escalations quote the statement, and the summary of a held-out run is published.
                 experiment["escalations"] = [{"obligation_id": r.obligation_id} for r in results if r.escalation]

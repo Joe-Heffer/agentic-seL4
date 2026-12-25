@@ -391,7 +391,7 @@ class Suite:
         visible = [*extract_premises(entry["theory"], lemma.prefix, "", entry["session"]), *item.context]
         said, wanted = proposition(lemma.statement), shape(lemma.statement)
         for fact in visible:
-            if said in squash(fact.statement) or shape(fact.statement) == wanted:
+            if (said and said in squash(fact.statement)) or (wanted and shape(fact.statement) == wanted):
                 errors.append(f"{label}: {fact.qualified_theory}.{fact.name} states the same thing")
         old = {entry["name"], *entry.get("declared", ())}
         old |= {fact.name for fact in replaceable(lemma.prefix, entry.get("keep", ()))}
