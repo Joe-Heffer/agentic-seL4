@@ -1,158 +1,34 @@
 # AGENTS.md
 
-Instructions for AI coding agents working in `agentic-seL4`.
+Instructions for AI coding agents working in `agentic-seL4`, a project on safeguarded AI agents on the seL4 microkernel. [`README.md`](README.md) describes the project and its layout.
 
-## Overview
+## Where to look
 
-`agentic-seL4` explores safeguarded AI agents on the seL4 microkernel across two strands:
+Read the linked instructions before working in an area.
 
-* **Strand 1 (Secure sandbox):** Capability monitor specification (`docs/spec/sandbox.md`), Python reference model (`sandbox/model/`), C control interface (`sandbox/monitor/include/agentic/monitor.h`), and agent-escape evaluation suite (`evaluation/`).
-* **Strand 2 (Formal proving):** Isabelle/HOL specification and theories (`docs/spec/proofs.md`, `proofs/theories/`), static proof auditor (`proofs/audit.py`), provenance records (`proofs/provenance/`), planted errors (`proofs/planted_errors.toml`), and AI-assisted proof orchestrator (`proofs/prover/`).
-* **seL4 tutorials tooling:** Pinned manifest (`sel4/tutorials-manifest.xml`), Docker/QEMU wrapper (`scripts/sel4.sh`, `Makefile`), and tutorial solutions (`tutorials/`).
-
-## Repository layout
-
-| Path | Role |
+| Area | Instructions |
 | --- | --- |
-| `project/plan.toml` | Single machine-readable register of objectives, criteria, metrics, operations, and theorems |
-| `docs/project/progress.md` | Generated progress report (**do not edit by hand**; run `make progress`) |
-| `docs/spec/` | Living design specs (`sandbox.md`, `proofs.md`) updated alongside code |
-| `docs/proposals/` | Draft answers to open design questions, for a human to decide (not specifications) |
-| `experiments/` | Small QEMU experiments that proposals cite; not part of the sandbox |
-| `docs/related-work.md` | Research the design builds on or resembles, with references |
-| `docs/references.bib` | The references themselves; the list in `related-work.md` is generated from it |
-| `sandbox/model/` | Executable Python reference model (`agentic_model`), search for leaks (`leak_search.py`) and unit tests |
-| `sandbox/monitor/` | C monitor: control interface (`include/agentic/monitor.h`), policy core (`src/core.c`) and kernel calls (`src/platform_sel4.c`, mostly stubs) |
-| `sandbox/{supervisor,agent,tools,network}/` | Stubs of the other protection domains; `sandbox/tools/<name>/` matches `[[tool]]` in the register |
-| `sandbox/system/` | Root task and CMake build of the sandbox image |
-| `sandbox/tests/` | Host tests of the C code against the reference model |
-| `evaluation/` | Agent-escape TOML scenarios (`scenarios/`), runner (`run_scenarios.py`), model backends (`backends.py`), the seL4 backend (`sel4_qemu.py`, image in `sel4/`, recorded run in `results/`) and skeletons of the other system backends (`implementations.py`) |
-| `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), style check (`lint.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
-| `benchmarks/sandbox/` | Plan and checker for P1/P2 performance results |
-| `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness, and the held-out facts (`holdout.toml`) |
-| `proofs/refinement/` | Unchecked start of the refinement proof for `core.c` (`THM-11`) |
-| `benchmarks/retrieval/` | Known-item queries for premise search |
-| `agentlog/` | Activity log of the agents working on the project (`python3 -m agentlog`) |
-| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `fetch-proof-sources.sh`, `fetch-videos.sh`, `install-linters.sh`, `setup-env.sh`, and `test.sh` |
-| `videos/` | Primer videos (`episodes/`), rendered with Node.js and a local voice model; not part of `make test` |
-| `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
-| `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
+| Capability monitor, reference model and seL4 code (`sandbox/`) | [`sandbox/AGENTS.md`](sandbox/AGENTS.md) |
+| Isabelle/HOL proofs and prover (`proofs/`) | [`proofs/AGENTS.md`](proofs/AGENTS.md) |
+| Agent-escape scenarios (`evaluation/`) | [`evaluation/README.md`](evaluation/README.md) |
+| seL4 tutorials, Docker and QEMU, including cloud sessions | [`docs/running-sel4.md`](docs/running-sel4.md) |
+
+Step-by-step skills for common tasks are in [`.claude/skills/`](.claude/skills/).
 
 ## Planning
 
-Plans live in the [GitHub project](https://github.com/users/Joe-Heffer/projects/1) and its issues, not in this repository. Do not add roadmaps, task lists or milestones here.
+Plans live in the [GitHub project](https://github.com/users/Joe-Heffer/projects/1) and its issues. Do not add roadmaps, task lists or milestones to this repository.
 
 * Order of work is recorded with “blocked by” links between issues, and larger pieces of work with sub-issues.
 * `needs: decision` marks an issue that a person must settle. Do not guess the answer.
 * `project/plan.toml` holds what the checks measure: objectives, criteria, metrics, and the status of operations, tools and theorems.
 
-## Agent skills
+## Working here
 
-Focused, step-by-step skills live in `.claude/skills/`:
-
-* [`change-monitor-operation`](.claude/skills/change-monitor-operation/SKILL.md) — propagate a monitor operation or invariant change across all layers in order.
-* [`prove-theorem`](.claude/skills/prove-theorem/SKILL.md) — state and prove Isabelle/HOL theorems registered in `project/plan.toml`.
-* [`refactor-proofs`](.claude/skills/refactor-proofs/SKILL.md) — restructure or shorten Isabelle proofs without changing what the theorems say.
-* [`run-experiment`](.claude/skills/run-experiment/SKILL.md) — plan, run, and record prover evaluations and seL4 benchmarks.
-* [`sel4-monitor-dev`](.claude/skills/sel4-monitor-dev/SKILL.md) — implement kernel calls, tool servers and boot code in `sandbox/`.
-* [`write-escape-scenario`](.claude/skills/write-escape-scenario/SKILL.md) — turn a published attack or red-team finding into an `evaluation/scenarios/` TOML scenario.
-
-## Environment setup
-
-Every agent works with the same tools. Claude Code cloud sessions set them up automatically through the SessionStart hook in `.claude/`, and the devcontainer does the same when it is created. Anywhere else, run this once per checkout:
-
-```sh
-scripts/setup-env.sh
-```
-
-It installs `pre-commit` and its Git hook, plus the linters if they are missing and it runs as root with `apt-get` and `npm`. Do not skip the hooks with `git commit --no-verify`.
-
-## Commands
-
-Fast checks require **Python 3.11+ only** (no Docker, Isabelle, or seL4 sources):
-
-```sh
-make test          # full fast suite: scripts, model, scenarios, proofs, monitor.h, progress check
-make scenarios     # run agent-escape scenarios against the reference model
-make crosscheck-proofs  # run the scenarios on the Isabelle semantics and compare with the model (needs Docker)
-make check-skeleton  # check the proof skeleton, where sorry is allowed (needs Docker)
-make audit-proofs  # static audit of theories, plan.toml theorems, AI provenance, and proof style
-make references    # rebuild the reference list from docs/references.bib
-make check-citations  # compare docs/related-work.md with publishers’ records (needs the network)
-make progress      # regenerate docs/project/progress.md from project/plan.toml
-python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
-```
-
-To check one Isabelle snippet and see its remaining goals (needs Docker or a local Isabelle):
-
-```sh
-python3 -m proofs.prover check <file> --nitpick --sledgehammer
-```
-
-To work on a theory that imports others, keeping the imports in saved heaps (the same requirements):
-
-```sh
-python3 -m proofs.prover watch <theory> --once     # leave out --once to check after each change
-```
-
-To search the reference model for leaks before proving a statement about confidentiality, or after changing `monitor.py`:
-
-```sh
-python3 sandbox/model/leak_search.py
-```
-
-To find a fact in the project, l4v or the AFP, and whether a proof can use it (needs no Isabelle):
-
-```sh
-scripts/fetch-proof-sources.sh                       # once, to download the pinned sources
-python3 -m proofs.prover search "equiv_valid bind"
-```
-
-Record your work so that people can follow it alongside other agents ([`agentlog/README.md`](agentlog/README.md)):
-
-```sh
-python3 -m agentlog start --task "issue #24"        # at the start of a task; prints your id
-python3 -m agentlog note <id> "stated THM-01"       # at each milestone; --needs-human if blocked on a person
-python3 -m agentlog finish <id> "summary"           # at the end; --failed if it did not work
-make agents                                         # what every agent is doing
-```
-
-Do not put secrets in these messages.
-
-seL4 tutorial targets run inside the `trustworthysystems/camkes` Docker container (unless `SEL4_NATIVE=1`):
-
-```sh
-make fetch                    # download pinned seL4 sources into workspace/
-make init TUT=capabilities    # generate tutorial and copy src/main.c into tutorials/
-make check TUT=capabilities   # build, boot in QEMU, and verify expected output
-make sandbox-check            # the same for the project’s own image (sandbox/)
-make sandbox-scenarios        # run the escape scenarios on the seL4 monitor and compare with the recorded run
-```
-
-### Claude Code cloud sessions
-
-Docker is installed but its daemon is not running. Start it once per session before any seL4 target or `make check-proofs`:
-
-```sh
-nohup dockerd >/tmp/dockerd.log 2>&1 &
-timeout 30 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
-export SEL4_CA_BUNDLE=/root/.ccr/ca-bundle.crt   # lets the seL4 container trust the session's proxy
-make check-proofs
-make fetch && make check-solution TUT=capabilities
-```
-
-```
-
-Timings, disk use and background are in [`docs/running-sel4.md`](docs/running-sel4.md#claude-code-cloud-sessions).
-
-## seL4 monitor code
-
-Follow `docs/spec/sandbox.md` for the design, and:
-
-* Keep policy in `core.c` and kernel calls in `platform_sel4.c`. `make test` compares the core with the reference model.
-* Make anything unfinished fail. Never return success from a stub.
-* Check every seL4 API call against the reference manual or the pinned sources in `workspace/`, never from memory.
-* Add any new trusted directory to `TCB_PATHS` in `scripts/progress.py`, so that metric P3 counts it.
+* Outside Claude Code cloud sessions and the devcontainer, run `scripts/setup-env.sh` once per checkout.
+* Do not skip the Git hooks with `git commit --no-verify`.
+* Keep the specifications in `docs/spec/` up to date with the code.
+* Record your work with `python3 -m agentlog` ([`agentlog/README.md`](agentlog/README.md)): `start` a task, `note` each milestone (`--needs-human` if blocked on a person) and `finish` it. Do not put secrets in these messages.
 
 ## Commit and PR attribution
 
@@ -165,6 +41,6 @@ When commits or pull requests are assisted by Gemini Neon in Google Antigravity:
 
 ## Before finishing a task
 
-* Run `make test` and confirm every check passes.
+* Run `make test`.
+* If `project/plan.toml`, `sandbox/model/`, `evaluation/scenarios/` or `proofs/` changed, run `make progress` and commit `docs/project/progress.md`. Never edit that file by hand.
 * Tick the tasks you finished in the GitHub issue.
-* If `project/plan.toml`, `sandbox/model/`, `evaluation/scenarios/`, or `proofs/` changed, run `make progress` and include the updated `docs/project/progress.md`.
