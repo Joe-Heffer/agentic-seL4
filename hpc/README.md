@@ -86,7 +86,7 @@ exit
 Copy or edit [`workflow/config.yaml`](workflow/config.yaml) (or pass `--configfile my_sweep.yaml`). Each entry under `models` uses one of three backends:
 
 * `mock`: offline smoke test using `--mock` on CPU.
-* `api`: calls an OpenAI-compatible HTTP endpoint from a CPU node (`prover_eval_cpu.sbatch`).
+* `api`: calls an OpenAI-compatible HTTP endpoint from a CPU node (`prover_eval_cpu.sbatch`). Set `input_cost` and `output_cost` (USD per 1M tokens) so the per-obligation spending cap and `AI6` work, set `api_key_env` to the environment variable name (never the key itself), and export the key in the submitting shell only (see [`stanage/README.md`](stanage/README.md#storage-and-security)).
 * `vllm`: runs an offline local vLLM server co-located with Isabelle workers on a single GPU node (`prover_eval_gpu.sbatch`). Set `gpu_type` to `a100`, `h100` or `h100nvl` to apply Stanage's per-GPU CPU/RAM defaults automatically.
 
 ### 4. Submit the sweep via Slurm
