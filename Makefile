@@ -88,6 +88,7 @@ check-skeleton:
 # Plant deliberate errors in the model and theories, and check each is caught.
 check-planted:
 	@python3 proofs/planted.py model
+	@python3 proofs/planted.py audit
 	@scripts/isabelle.sh planted
 
 # Rewrite proofs/statements/ after a theorem or definition changes on purpose.

@@ -298,6 +298,8 @@ expect "proof audit passes" 0 \
     python3 "$ROOT/proofs/audit.py"
 expect "every planted model error is caught" 0 \
     python3 "$ROOT/proofs/planted.py" model
+expect "every planted error that Isabelle accepts is caught by the audit" 0 \
+    python3 "$ROOT/proofs/planted.py" audit
 expect "docs site builder unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/scripts" -p "test_*.py"
 expect "docs site staging and link check pass" 0 \

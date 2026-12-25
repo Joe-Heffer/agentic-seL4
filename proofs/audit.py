@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static auditor for Isabelle/HOL theories, theorem status and AI provenance.
 
-Checks five invariants without requiring Isabelle to be installed:
+Checks six invariants without requiring Isabelle to be installed:
 
 1. No trust-bypassing constructs (``axiomatization``, ``oracle``,
    ``quick_and_dirty``, ``Skip_Proof``) appear outside comments, strings or
@@ -17,6 +17,8 @@ Checks five invariants without requiring Isabelle to be installed:
 5. No theorem or witness in the proof skeleton (``proofs/theories/skeleton/``)
    counts as proved. Its own text may contain no ``sorry`` while the lemmas it
    rests on still do.
+6. No theory runs ML, apart from the reviewed blocks of ``Agentic_Checks.thy``
+   (see ``proofs/ml_guard.py``).
 
 Usage:
     audit.py [--strict] [--json]
@@ -468,7 +470,12 @@ def scan_theory_full(
         Finding(rel_path, _line_number(code, m.start()), m.group(1))
         for m in _FORBIDDEN_RE.finditer(code)
     ]
-    ml_errors: list[str] = []
+    # Imported here because the prover package, which it uses, imports this module.
+    if str(ROOT / "proofs") not in sys.path:
+        sys.path.insert(0, str(ROOT / "proofs"))
+    import ml_guard
+
+    ml_errors = [f"{rel_path}:{line}: {message}" for line, message in ml_guard.ml_errors(path.stem, raw)]
 
     for inner_start, inner_text in ml_spans:
         cleaned = _strip_sml_comments(inner_text)

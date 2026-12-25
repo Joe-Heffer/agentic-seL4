@@ -78,6 +78,18 @@ class PlantedTests(unittest.TestCase):
         problems = self.judge("Finished Planted_baseline (0:00:01)\nFinished Planted_two (0:00:01)\n")
         self.assertIn("NOT CAUGHT", problems[0])
 
+    def test_audit_errors_must_be_accepted_by_isabelle_and_caught_by_the_audit(self):
+        ok = "Finished Planted_baseline (0:00:01)\n"
+        data = {"audit": [{"id": "ml", "description": "", "file": "Agentic_Model.thy", "find": "\nend", "replace": ""}]}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(planted.judge(self.dir, ok + "Finished Planted_ml (0:00:01)\n", data), [])
+            self.assertIn("did not accept", planted.judge(self.dir, ok + "Planted_ml FAILED\n", data)[0])
+            entry = data["audit"][0] | {"caught_by": "'ML_val' is not on the list"}
+            entry["replace"] = "\nML_val \\<open>1\\<close>\nend"
+            self.assertEqual(planted.check_audit({"audit": [entry]}), [])
+            self.assertIn("expected an error", planted.check_audit({"audit": [entry | {"caught_by": "x"}]})[0])
+            self.assertIn("NOT CAUGHT", planted.check_audit({"audit": [entry | {"replace": "\n\nend"}]})[0])
+
     def test_broken_baseline_fails(self):
         self.assertIn("unchanged theories", self.judge(_error(4))[0])
 

@@ -6,6 +6,7 @@ constrain that definition. ``planted_errors.toml`` lists the errors.
 
 Usage:
     planted.py model               run the reference model's tests on each model error
+    planted.py audit               run the static audit on each audit error
     planted.py prepare DIR         write one Isabelle session per theory error to DIR
     planted.py judge DIR LOG       check the build log of those sessions
 
@@ -28,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "proofs"))
 
-from audit import _TOP_LEVEL_CMD_RE, CHECK_THEORY  # noqa: E402
+from audit import _TOP_LEVEL_CMD_RE, CHECK_THEORY, audit  # noqa: E402
 from prover.extraction import _LEMMA_KINDS, extract_premises, mask_source  # noqa: E402
 
 REGISTER = ROOT / "proofs" / "planted_errors.toml"
@@ -47,7 +48,7 @@ class PlantError(ValueError):
 
 def load(register: Path = REGISTER) -> dict:
     data = tomllib.loads(register.read_text(encoding="utf-8"))
-    ids = [e["id"] for kind in ("theory", "model") for e in data.get(kind, [])]
+    ids = [e["id"] for kind in ("theory", "audit", "model") for e in data.get(kind, [])]
     if repeated := {i for i in ids if ids.count(i) > 1}:
         raise PlantError(f"repeated id: {', '.join(sorted(repeated))}")
     for entry_id in ids:
@@ -79,7 +80,7 @@ def plant(source: str, entry: dict, edits: list[dict] | None = None) -> str:
 
 def prepare(directory: Path, data: dict, theories: Path = THEORIES) -> None:
     root = (theories / "ROOT").read_text(encoding="utf-8")
-    entries = data.get("theory", [])
+    entries = [*data.get("theory", []), *data.get("audit", [])]
     for entry in [None, *entries]:
         name = entry["id"] if entry else BASELINE
         target = directory / name
@@ -152,6 +153,43 @@ def judge(directory: Path, log: str, data: dict) -> list[str]:
             problems.append(f"{name}: expected {want} to fail, but the failures were {sorted(lemmas) or 'none'}")
         else:
             print(f"ok   {name}: caught by {want}")
+    for entry in data.get("audit", []):
+        name = entry["id"]
+        if name in finished:
+            print(f"ok   {name}: accepted by Isabelle, so only the audit catches it")
+        else:
+            problems.append(f"{name}: Isabelle did not accept this, so it does not show that the audit is needed")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# The static audit
+# ---------------------------------------------------------------------------
+
+
+def check_audit(data: dict, source: Path = ROOT) -> list[str]:
+    """The errors that Isabelle accepts and the static audit does not catch."""
+    plan = tomllib.loads((source / "project" / "plan.toml").read_text(encoding="utf-8"))
+    problems = []
+    for entry in [None, *data.get("audit", [])]:
+        with tempfile.TemporaryDirectory(prefix="planted_") as tmp:
+            root = Path(tmp)
+            shutil.copytree(source / "proofs", root / "proofs", ignore=shutil.ignore_patterns("__pycache__"))
+            for file, edits in edits_by_file(entry).items() if entry else ():
+                path = root / "proofs" / "theories" / file
+                path.write_text(plant(path.read_text(encoding="utf-8"), entry, edits), encoding="utf-8")
+            result = audit(plan, root)
+        if entry is None:
+            if not result.ok:
+                return ["the unchanged theories fail the audit, so the other results mean nothing"]
+            continue
+        name, want = entry["id"], entry["caught_by"]
+        if result.ok:
+            problems.append(f"{name}: NOT CAUGHT: {entry['description']}")
+        elif not any(want in error for error in result.errors):
+            problems.append(f"{name}: expected an error with {want!r}, but the errors were {result.errors}")
+        else:
+            print(f"ok   {name}: caught by the audit")
     return problems
 
 
@@ -211,6 +249,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("model")
+    sub.add_parser("audit")
     sub.add_parser("prepare").add_argument("directory", type=Path)
     p_judge = sub.add_parser("judge")
     p_judge.add_argument("directory", type=Path)
@@ -223,6 +262,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "judge":
             problems = judge(args.directory, args.log.read_text(encoding="utf-8", errors="replace"), data)
+        elif args.command == "audit":
+            problems = check_audit(data)
         else:
             problems = check_model(data)
     except (PlantError, SyntaxError) as e:

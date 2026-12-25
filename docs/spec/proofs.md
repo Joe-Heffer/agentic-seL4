@@ -126,11 +126,32 @@ Isabelle’s kernel rejects unsound proof steps, but it cannot detect a misleadi
 The repository enforces these safeguards:
 
 * **Zero new axioms (V3)**: `proofs/audit.py` scans every `.thy` file (outside nested `(* ... *)` comments, strings and documentation cartouches) for `axiomatization`, `oracle`, `quick_and_dirty` and `Skip_Proof`. It also scans embedded ML blocks (`ML`, `ML_prf`, `ML_val`, `ML_command`, `setup`, `local_setup`, `declaration`, `tactic`, `raw_tactic`, `method_setup`, `attribute_setup`, `simproc_setup`, translations, `oracle`) and referenced `ML_file` / `SML_file` targets (stripping nested SML comments while keeping string literals visible) for `Skip_Proof`, `quick_and_dirty`, `add_oracle`, `add_axiom`, `cheat_tac` and `oracle`, and fails on missing or escaping `ML_file` paths.
+* **No ML**: a theory may not run ML, apart from the reviewed blocks of `Agentic_Checks.thy`. See [below](#keeping-ml-out-of-theories).
 * **Non-vacuity witnesses (V4)**: every `[[theorem]]` marked `dynamic_policy = true` in `project/plan.toml` must declare a `witness` lemma. When the theorem is marked `proved`, `audit.py` requires the witness lemma to exist in the same theory and contain no `sorry` or `oops`.
-* **Proofs are built**: a theorem marked `proved` must be in a theory that `proofs/theories/ROOT` builds, directly or through an import. `ROOT` may not set options that let a build pass without checking every proof (`quick_and_dirty`, `skip_proofs`, `condition`).
+* **Proofs are built**: a theorem marked `proved` must be in a theory that `proofs/theories/ROOT` builds, directly or through an import. `ROOT` may set only the option `timeout`, because others let a build pass without checking every proof (`quick_and_dirty`, `skip_proofs`, `condition`).
 * **Statements are fixed**: see [below](#keeping-statements-and-definitions-fixed).
 * **Hypotheses are needed**: each `assumes` of a proved theorem is listed under `[theorem.hypotheses]` in `project/plan.toml` with a lemma in `Agentic_Checks.thy` that says the theorem is false without it. See [below](#showing-that-each-hypothesis-is-needed).
 * **Planted errors are caught**: see [below](#planted-errors).
+
+### Keeping ML out of theories
+
+ML is the language that Isabelle is written in, and a theory can contain it. ML can turn on `skip_proofs` around one theorem and replace `Thm_Deps.all_oracles`, which the checks below rely on. A false theorem then builds, and none of the checks inside Isabelle can be trusted. The audit therefore rejects ML before Isabelle runs ([`proofs/ml_guard.py`](../../proofs/ml_guard.py)). It lists what is allowed, because a list of forbidden names misses whatever nobody thought of:
+
+* **Commands**: only listed commands may be used. All others in `Main` are rejected, including `ML`, `setup`, `attribute_setup`, the translation commands, and `code_printing`, which puts ML into generated code that Isabelle then runs.
+* **Proof methods**: `tactic` and `raw_tactic` are rejected. They are the only methods in `Main` that take ML.
+* **Document text**: Isabelle runs the ML in `text \<open>@{ML ...}\<close>` and the proof in `@{lemma ...}`. Only formatting and antiquotations that print a term, type or fact are allowed.
+* **Imports**: only project files, `Main` and `Complex_Main`. Another library theory can add its own way to run ML, as `HOL-ex.Cartouche_Examples` does with the method `ml_tactic`.
+* **Text that could be read in two ways**: characters outside ASCII and numeric character codes are rejected. Isabelle treats the character `‹` as ordinary text and not as `\<open>`, so it could make the audit take a command for part of a comment.
+
+`Agentic_Checks.thy` needs ML for its own checks. The audit accepts a block there only if it matches a stored hash of the reviewed text, in which the names of the checked facts may vary, or if it consists of `check_statement` calls on named facts. Any other change to that ML fails the audit until its hash in `ml_guard.py` is changed too.
+
+These limits remain:
+
+* An agent that can edit the theories can also edit `ml_guard.py`, its hashes, the other checks or the workflow. Only review by a person prevents that.
+* The audit reads Isabelle’s syntax with its own scanner. A difference between the two that nobody has found could still hide a command.
+* The lists hold the commands and methods of `Isabelle2025-2`. A unit test fails when the project moves to another version, and a person must then review the new commands.
+* Isabelle, its HOL library and Poly/ML are trusted, and no second program checks the proofs. Tools that a proof calls, such as `metis`, run Isabelle’s own ML.
+* The proof skeleton and `proofs/refinement/` are separate sessions. The skeleton’s theories are audited in the same way, but its `ROOT` allows `sorry`. `proofs/refinement/` is not audited. Nothing in either counts as proved.
 
 ### Keeping statements and definitions fixed
 
@@ -141,7 +162,7 @@ An AI prover that cannot prove a statement may weaken it, or a definition it use
 
 `proofs/statements.py` finds the definitions by reading the sources, so that the audit runs without Isabelle. It follows names, notation, and names derived from a type or field, and where a name is declared twice it uses the later declaration, as Isabelle does. Two checks guard against leaving a definition out:
 
-* **The audit rejects what it does not understand.** This covers commands it does not know or cannot follow (such as `lift_definition` and `quotient_type`), notation without a symbol to search for, symbols written as Unicode characters, an import that is neither a project file nor from the HOL library, and a session built from another directory.
+* **The audit rejects what it does not understand.** This covers commands it does not know or cannot follow (such as `lift_definition` and `quotient_type`), notation without a symbol to search for, symbols written as Unicode characters, an import other than a project file, `Main` or `Complex_Main`, and a session built from another directory.
 * **Isabelle confirms the result.** `Agentic_Checks.thy` exports where every constant and type is declared that the parsed theorem and witness depend on. `make check-proofs` fails if the snapshot leaves one out.
 
 A type synonym or abbreviation leaves no trace in a parsed statement, so Isabelle cannot confirm those, and finding them rests on the source text alone.
@@ -162,6 +183,7 @@ A hypothesis can still be hidden in a definition, or in a conclusion such as `P 
 `proofs/planted_errors.toml` lists deliberate errors, such as a taint that does not cut off outbound rights, an object that admits every label, or an extra assumption in `THM-12`. `make check-planted` applies each to a copy and requires a named lemma, statement check, scenario or unit test to fail. It also requires the unchanged sources to pass. If an error is not caught, nothing in the proofs or tests depends on that part of the definition.
 
 * Errors in the Python reference model are run by `make test`. Errors in the theories need Isabelle and run in `.github/workflows/isabelle.yml`.
+* A third kind, `[[audit]]`, holds errors that Isabelle accepts, such as ML that turns off proof checking. `make test` requires the audit to reject each. The Isabelle run requires Isabelle to accept each, which shows that the audit is what catches it.
 * A caught error shows that a proof depends on the definition. It does not show that the theorem became false, since a proof can fail for a statement that is still true.
 * The list is chosen by hand and covers only the errors on it. Add one for each new transition, and for each definition that a new theorem’s meaning rests on.
 

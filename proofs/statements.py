@@ -80,6 +80,9 @@ _DERIVED_SUFFIXES = ("_update", "_rel", "_graph", "_dom", "_sumC", "_ext", "_sch
 _NOT_RECURSIVE = frozenset({"type_synonym", "record", "typedef", *_LOCALE_KINDS})
 # ROOT options under which a build can pass without checking every proof.
 _UNSAFE_OPTION_RE = re.compile(r"\b(quick_and_dirty|skip_proofs|condition)\b")
+_TIMEOUT_RE = re.compile(r"\[\s*timeout\s*=\s*\d+\s*\]")
+# Other library theories can add commands and proof methods that run ML. For example,
+# HOL-ex.Cartouche_Examples has the method ml_tactic.
 _LIBRARY_THEORIES = frozenset({"Main", "Complex_Main", "Pure"})
 _LIBRARY_SESSION_RE = re.compile(r"HOL(?:-[A-Za-z_]+)*|Pure")
 _IMPLICATION_RE = re.compile(r"\\<(?:Long|long)rightarrow>|\\<Rrightarrow>|==>|-->|⟹|⟶")
@@ -133,6 +136,9 @@ class Theories:
         clean, _ = mask_source(root.read_text(encoding="utf-8"))
         for option in sorted(set(_UNSAFE_OPTION_RE.findall(clean))):
             self.errors.append(f"proofs/theories/ROOT must not set {option!r}")
+        # An option name may be quoted, with characters written as codes, so allow only what is used.
+        if not clean.isascii() or not all(_TIMEOUT_RE.fullmatch(o) for o in re.findall(r"\[[^\]]*\]?", clean)):
+            self.errors.append("proofs/theories/ROOT may set only the option 'timeout'")
         session = next((s for s in parse_root(root, "") if s.name == SESSION), None)
         if session is None:
             self.errors.append(f"proofs/theories/ROOT does not define session {SESSION}")
@@ -178,8 +184,10 @@ class Theories:
         """The file of an imported theory, or None if Isabelle's library has it."""
         qualifier, _, base = name.rpartition(".") if "/" not in name else ("", "", name)
         if qualifier and qualifier != SESSION:
-            if not _LIBRARY_SESSION_RE.fullmatch(qualifier):
-                self.errors.append(f"{where}: imports {name!r}, which is not from this project or the HOL library")
+            self.errors.append(
+                f"{where}: imports {name!r}. Only project theories, Main and Complex_Main are allowed, because "
+                "another library theory could add a command that runs ML"
+            )
             return None
         places = [importer.parent] if "/" in name else [importer.parent, *directories]
         found = {p for d in places if (p := (d / f"{base}.thy").resolve()).is_file()}

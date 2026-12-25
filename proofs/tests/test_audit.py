@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,18 @@ def _root_file(theories: list[str]) -> str:
     return "session Agentic_seL4 = HOL +\n  options [timeout = 300]\n  theories\n    " + "\n    ".join(theories) + "\n"
 
 
+# The audit accepts only the reviewed ML, so the test theories use the project's own blocks.
+_ORACLE_CHECK = re.search(
+    r"^ML \\<open>\n  val checked =.*?\\<close>\n",
+    (audit.ROOT / "proofs" / "theories" / "Agentic_Checks.thy").read_text(encoding="utf-8"),
+    re.MULTILINE | re.DOTALL,
+).group()
+
+
+def _oracle_check(names: str) -> str:
+    return re.sub(r"@\{thms [^}]*\}", lambda _: f"@{{thms {names}}}", _ORACLE_CHECK)
+
+
 def _checks(tid: str, *names: str, theory: str = "T") -> str:
     """An Agentic_Checks theory for a theorem and its witness, if any, which all state True."""
     lemmas = "".join(f'lemma check_{n}: "True"\n  by (fact {n})\n' for n in names)
@@ -25,7 +38,7 @@ def _checks(tid: str, *names: str, theory: str = "T") -> str:
     witness = f"@{{thms {names[1]}}}" if len(names) > 1 else "[]"
     return (
         f"theory Agentic_Checks imports {theory} begin\n{lemmas}"
-        f"ML \\<open> val checked = @{{thms {listed}}}; val _ = Thm_Deps.all_oracles checked \\<close>\n"
+        f"{_oracle_check(listed)}"
         f'ML \\<open> check_statement "{tid}" @{{thms {names[0]}}} {witness} [] \\<close>\nend\n'
     )
 
@@ -165,8 +178,9 @@ class StripAndScanTests(unittest.TestCase):
                 "(* Skip_Proof in comment is ok *)\nval x = 1\n", encoding="utf-8"
             )
             res = audit.audit(None, root)
-            self.assertTrue(res.ok)
             self.assertEqual(res.axioms, [])
+            self.assertEqual(len(res.errors), 1)
+            self.assertIn("'ML_file' is not on the list", res.errors[0])
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -372,7 +386,8 @@ class MeaningTests(unittest.TestCase):
         "theory Agentic_Checks imports T begin\n"
         'lemma check_main:\n  assumes "small n"\n  shows "n < 9"\n  by (fact main[OF assms])\n'
         'lemma small_needed: "\\<not> (\\<forall>n. n < 9)" by (metis less_irrefl)\n'
-        "ML \\<open> val checked = @{thms check_main small_needed}; val _ = Thm_Deps.all_oracles checked \\<close>\n"
+        + _oracle_check("check_main small_needed")
+        +
         'ML \\<open> check_statement "THM-01" @{thms main} [] @{thms small_needed} \\<close>\n'
         "end\n"
     )
@@ -422,6 +437,14 @@ class MeaningTests(unittest.TestCase):
                 self.assertError("must not set")
                 self.edit("ROOT", f"[timeout = 300, {option}]", "[timeout = 300]")
 
+    def test_root_options_other_than_timeout(self):
+        # Isabelle reads \\095 in a quoted name as an underscore.
+        for option in ('"skip\\095proofs" = true', "ML_process_policy = x", "document = pdf"):
+            with self.subTest(option):
+                self.edit("ROOT", "[timeout = 300]", f"[timeout = 300, {option}]")
+                self.assertError("may set only the option 'timeout'")
+                self.edit("ROOT", f"[timeout = 300, {option}]", "[timeout = 300]")
+
     def test_root_must_define_the_session(self):
         self.edit("ROOT", "session Agentic_seL4", "session Other")
         self.assertError("does not define session")
@@ -466,7 +489,7 @@ class MeaningTests(unittest.TestCase):
         self.edit("Agentic_Checks.thy", "@{thms small_needed} (* check_main *)", "@{thms check_main}")
         self.assertError("small_needed is missing from the oracle check")
         self.edit("Agentic_Checks.thy", "@{thms check_main}", "@{thms check_main small_needed}")
-        self.edit("Agentic_Checks.thy", "val _ = Thm_Deps.all_oracles checked", "val _ = checked")
+        self.edit("Agentic_Checks.thy", "Thm_Deps.all_oracles checked", "checked")
         self.assertError("check_main is missing from the oracle check")
 
     def test_denied_handles_typed_binders_and_rejects_extra_conjuncts(self):
@@ -570,10 +593,10 @@ class SessionTests(unittest.TestCase):
 
     def test_imports_that_are_not_found(self):
         root = _root_file(["T"])
-        for name in ("Missing", '"Other.Thing"', '"../Outside"', "HOLX.Y"):
+        for name in ("Missing", '"Other.Thing"', '"../Outside"', "HOLX.Y", '"HOL-Library.Multiset"'):
             with self.subTest(name):
                 self.assertTrue(self.errors({"ROOT": root, "T.thy": f"theory T imports {name} begin end\n"}))
-        for name in ("Main", '"HOL-Library.Multiset"', "Complex_Main"):
+        for name in ("Main", "Complex_Main"):
             with self.subTest(name):
                 self.assertEqual(self.errors({"ROOT": root, "T.thy": f"theory T imports {name} begin end\n"}), [])
         self.assertIn("cannot find", self.errors({"ROOT": root})[0])
