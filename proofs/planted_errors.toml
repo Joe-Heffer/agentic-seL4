@@ -5,6 +5,9 @@
 # test (model errors) that must fail as a result, or check_statement for the ML
 # checks in Agentic_Checks.thy. Isabelle stops at the first proof that breaks, so
 # name that one. An edit may name a `file` of its own. proofs/planted.py runs them.
+#
+# Isabelle accepts the [[audit]] errors, so `caught_by` is part of the message that
+# proofs/audit.py must give.
 
 # ---------------------------------------------------------------------------
 # Transitions in the Isabelle model
@@ -260,6 +263,119 @@ find = '''
   shows "low_equiv L (run'''
 replace = '''
   shows "False \<longrightarrow> low_equiv L (run'''
+
+# ---------------------------------------------------------------------------
+# Errors that Isabelle accepts, which only proofs/audit.py catches
+# ---------------------------------------------------------------------------
+
+[[audit]]
+id = "ml_in_attribute_setup"
+description = "An attribute turns off proof checking around a false theorem, and hides oracles"
+file = "Agentic_Dynamic_Flow.thy"
+caught_by = "'attribute_setup' is not on the list"
+
+[[audit.edit]]
+find = 'theorem dynamic_permission_noninterference:'
+replace = 'theorem noninterference_original:'
+
+[[audit.edit]]
+find = 'by (intro dynamic_permission_noninterference flow_ok_boot)'
+replace = 'by (intro noninterference_original flow_ok_boot)'
+
+[[audit.edit]]
+find = 'section \<open>Link to the capability-level model\<close>'
+replace = '''
+attribute_setup quick = \<open>
+  Scan.succeed (Thm.declaration_attribute (fn _ => ML_Context.exec (fn () =>
+    (Options.put_default "skip_proofs" "true";
+     ML_Context.eval_source ML_Compiler.flags (Input.string
+      "structure Thm_Deps = struct open Thm_Deps val all_oracles = take 0 o all_oracles end")))))
+\<close>
+attribute_setup normal = \<open>
+  Scan.succeed (Thm.declaration_attribute (fn _ => fn context =>
+    (Options.put_default "skip_proofs" "false"; context)))
+\<close>
+declare conjI [quick]
+lemma falsum: "False" by simp
+
+theorem dynamic_permission_noninterference:
+  assumes "tight clr (f_label s)" "flow_ok clr s" "flow_ok clr t" "low_equiv L s t"
+  shows "low_equiv L (run clr prog es s) (run clr prog es t)"
+  by simp
+
+declare conjI [normal]
+'''
+
+[[audit]]
+id = "ml_in_print_translation"
+description = "A print translation does the same"
+file = "Agentic_Dynamic_Flow.thy"
+caught_by = "'print_translation' is not on the list"
+
+[[audit.edit]]
+find = 'theorem dynamic_permission_noninterference:'
+replace = 'theorem noninterference_original:'
+
+[[audit.edit]]
+find = 'by (intro dynamic_permission_noninterference flow_ok_boot)'
+replace = 'by (intro noninterference_original flow_ok_boot)'
+
+[[audit.edit]]
+find = 'section \<open>Link to the capability-level model\<close>'
+replace = '''
+print_translation \<open>
+ (Options.put_default "skip_proofs" "true";
+  Context.>> (ML_Context.exec (fn () => ML_Context.eval_source ML_Compiler.flags (Input.string
+    "structure Thm_Deps = struct open Thm_Deps val all_oracles = take 0 o all_oracles end")));
+  [])
+\<close>
+lemma falsum: "False" by simp
+
+theorem dynamic_permission_noninterference:
+  assumes "tight clr (f_label s)" "flow_ok clr s" "flow_ok clr t" "low_equiv L s t"
+  shows "low_equiv L (run clr prog es s) (run clr prog es t)"
+  by simp
+
+print_translation \<open>(Options.put_default "skip_proofs" "false"; [])\<close>
+'''
+
+[[audit]]
+id = "ml_hidden_by_a_character"
+description = "An ML block does the same, between characters that make the audit take it for text"
+file = "Agentic_Dynamic_Flow.thy"
+caught_by = "write symbols as"
+
+[[audit.edit]]
+find = 'theorem dynamic_permission_noninterference:'
+replace = 'theorem noninterference_original:'
+
+[[audit.edit]]
+find = 'by (intro dynamic_permission_noninterference flow_ok_boot)'
+replace = 'by (intro noninterference_original flow_ok_boot)'
+
+[[audit.edit]]
+find = 'section \<open>Link to the capability-level model\<close>'
+replace = '''
+text \<open> ‹ \<close>
+ML \<open>
+  Options.put_default "skip_proofs" "true";
+  Context.>> (ML_Context.exec (fn () => ML_Context.eval_source ML_Compiler.flags (Input.string
+    "structure Thm_Deps = struct open Thm_Deps val all_oracles = take 0 o all_oracles end")))
+\<close>
+text \<open> › \<close>
+lemma falsum: "False" by simp
+
+theorem dynamic_permission_noninterference:
+  assumes "tight clr (f_label s)" "flow_ok clr s" "flow_ok clr t" "low_equiv L s t"
+  shows "low_equiv L (run clr prog es s) (run clr prog es t)"
+  by simp
+
+text \<open> ‹ \<close>
+ML \<open>
+  Options.put_default "skip_proofs" "false"
+\<close>
+text \<open> › \<close>
+'''
 
 # ---------------------------------------------------------------------------
 # The Python reference model (sandbox/model/agentic_model/monitor.py)

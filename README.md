@@ -102,6 +102,10 @@ Other targets:
 | `.github/workflows/` | seL4 smoke test, linting and framework tests, documentation site deployment, Dependabot auto-merge |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
 
+## AI usage
+
+This repository uses AI coding assistants: Anthropic's Claude models (Opus 5.5/5.6 and Sonnet 5.5/5.6 via Claude Code) and Gemini Neon for code, documentation, and formal proving work. See [`proofs/provenance/`](proofs/provenance/) for proof provenance records and [`agentlog/`](agentlog/) for the activity log.
+
 ## Notes
 
 * The container runs as root, but `scripts/sel4.sh` returns ownership of `workspace/` and `tutorials/` to your user when each command ends. If a run is killed, some files may stay root-owned; `make clean` removes the generated ones.

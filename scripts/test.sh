@@ -307,6 +307,8 @@ expect "proof style check passes" 0 \
     python3 "$ROOT/proofs/lint.py"
 expect "every planted model error is caught" 0 \
     python3 "$ROOT/proofs/planted.py" model
+expect "every planted error that Isabelle accepts is caught by the audit" 0 \
+    python3 "$ROOT/proofs/planted.py" audit
 expect "reference list is well formed" 0 \
     python3 "$ROOT/scripts/citations.py"
 expect "docs site builder unit tests pass" 0 \

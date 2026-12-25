@@ -9,6 +9,7 @@ on:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
+      - "proofs/ml_guard.py"
       - "proofs/planted.py"
       - "proofs/planted_errors.toml"
       - "proofs/prover/**"
@@ -27,6 +28,7 @@ on:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
+      - "proofs/ml_guard.py"
       - "proofs/planted.py"
       - "proofs/planted_errors.toml"
       - "proofs/prover/**"

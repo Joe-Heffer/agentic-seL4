@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static auditor for Isabelle/HOL theories, theorem status and AI provenance.
 
-Checks five invariants without requiring Isabelle to be installed:
+Checks six invariants without requiring Isabelle to be installed:
 
 1. No trust-bypassing constructs (``axiomatization``, ``oracle``,
    ``quick_and_dirty``, ``Skip_Proof``) appear outside comments, strings or
@@ -17,6 +17,8 @@ Checks five invariants without requiring Isabelle to be installed:
 5. No theorem or witness in the proof skeleton (``proofs/theories/skeleton/``)
    counts as proved. Its own text may contain no ``sorry`` while the lemmas it
    rests on still do.
+6. No theory runs ML, apart from the reviewed blocks of ``Agentic_Checks.thy``
+   (see ``proofs/ml_guard.py``).
 
 Usage:
     audit.py [--strict] [--json]
@@ -86,6 +88,9 @@ _ML_FILE_CMDS = frozenset({
 })
 
 _FORBIDDEN_RE = re.compile(r"\b(" + "|".join(FORBIDDEN_TOKENS) + r")\b")
+_QUOTED_CONFIG_RE = re.compile(
+    r'(?:["`]|\\<open>)\s*(?:[\w\']+\.)*(quick_and_dirty|skip_proofs)\s*(?:["`]|\\<close>)'
+)
 _ML_FORBIDDEN_RE = re.compile(r"\b(" + "|".join(ML_FORBIDDEN_TOKENS) + r")\b")
 _SORRY_RE = re.compile(r"\b(" + "|".join(SORRY_TOKENS) + r")\b")
 _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_']*")
@@ -468,14 +473,27 @@ def scan_theory_full(
         Finding(rel_path, _line_number(code, m.start()), m.group(1))
         for m in _FORBIDDEN_RE.finditer(code)
     ]
-    ml_errors: list[str] = []
+    base_dir = (theories_root or path.parent).resolve()
+    # Imported here because the prover package, which it uses, imports this module.
+    if str(ROOT / "proofs") not in sys.path:
+        sys.path.insert(0, str(ROOT / "proofs"))
+    import ml_guard
+    from prover.extraction import mask_source
+
+    clean_text, _ = mask_source(raw)
+    for bracket in re.finditer(r"\[\[[^\]]*\]\]", code):
+        span_clean = clean_text[bracket.start() : bracket.end()]
+        for m in _QUOTED_CONFIG_RE.finditer(span_clean):
+            axioms.append(Finding(rel_path, _line_number(raw, bracket.start() + m.start(1)), m.group(1)))
+
+    theory_name = path.stem if path.parent.resolve() == base_dir else ""
+    ml_errors = [f"{rel_path}:{line}: {message}" for line, message in ml_guard.ml_errors(theory_name, raw)]
 
     for inner_start, inner_text in ml_spans:
         cleaned = _strip_sml_comments(inner_text)
         for m in _ML_FORBIDDEN_RE.finditer(cleaned):
             axioms.append(Finding(rel_path, _line_number(raw, inner_start + m.start()), m.group(1)))
 
-    base_dir = (theories_root or path.parent).resolve()
     root_resolved = root.resolve() if root is not None else None
     seen_ml_files: set[Path] = set()
     for line_no, target in ml_files:

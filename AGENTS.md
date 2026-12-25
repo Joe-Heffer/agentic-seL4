@@ -144,8 +144,9 @@ Timings, disk use and background are in [`docs/running-sel4.md`](docs/running-se
 * **Operation names in 3-way sync:** `agentic_model.OPERATIONS` (`sandbox/model`), `AGENTIC_OP_*` (`sandbox/monitor/include/agentic/monitor.h`), and `[[operation]]` entries in `project/plan.toml` must match identically. `monitor.h` must compile cleanly under `cc -std=c11 -Wall -Wextra -Werror -fsyntax-only`.
 * **CLI, Makefile, and image sync:** `scripts/sel4.sh` commands must match `Makefile` `.PHONY` targets, and the `trustworthysystems/camkes` image reference must be identical across `scripts/sel4.sh`, `.devcontainer/devcontainer.json`, and `.github/workflows/sel4-smoke.yml`.
 * **Proof hygiene and provenance:** Never introduce axioms or leave `sorry`/`oops` in proved theorems. `sorry` is allowed only in `proofs/theories/skeleton/`, and nothing there may be marked `proved`. Any theorem with `proved_by = "ai-assisted"` or `"ai-auto"` in `project/plan.toml` requires a valid TOML record in `proofs/provenance/` (validated by `make audit-proofs`).
+* **No ML in theories:** `proofs/ml_guard.py` allows only listed commands and imports, and the reviewed ML in `Agentic_Checks.thy`. Never extend its lists or hashes to get past the audit; ask for human review.
 * **Statements do not change unnoticed:** A proved theorem must be built by `proofs/theories/ROOT`, restated in `Agentic_Checks.thy`, and be denied there without each of its hypotheses. If `proofs/statements/` goes stale, run `make statements` and point out the difference for human review; never regenerate it silently.
-* **Planted errors are caught:** `proofs/planted_errors.toml` replaces exact text in the theories and `monitor.py`. Update it when that text changes, and run `make check-planted` (needs Isabelle).
+* **Planted errors are caught:** `proofs/planted_errors.toml` replaces exact text in the theories and `monitor.py`. Its `[[audit]]` errors are ones that only `audit.py` catches. Update it when that text changes, and run `make check-planted` (needs Isabelle).
 * **Pinned manifest:** Every project in `sel4/tutorials-manifest.xml` must be pinned to a commit SHA and validate against `sel4/tutorials-manifest.rng` via `xmllint`.
 * **Acknowledge earlier work:** Ground new features in existing research where possible. Record the closest earlier work, and what differs, in `docs/related-work.md` in the same PR, adding its reference to `docs/references.bib` and running `make references`. Look up every citation; never cite from memory, and run `make check-citations`.
 * **Specs stay in step:** Update `docs/spec/` in the same PR when design or behaviour changes. Write specs in the present tense; explain *why* a design changed in the commit message and PR description.
@@ -168,6 +169,13 @@ CI (`.github/workflows/lint.yml`) runs `shellcheck`, `actionlint`, `scripts/test
 * **Formatting (`.editorconfig`):** UTF-8, LF, final newline, 2-space indent by default, 4 spaces for `*.{c,h,sh}`, tabs for `Makefile`.
 * **Shell:** Must pass `shellcheck --severity=warning scripts/*.sh`.
 * **Prose:** Match the repository's British English spelling (`behaviour`, `clean-up`, `sanitised`, `summarise`).
+
+## Commit and PR attribution
+
+When commits or pull requests are assisted by Gemini Neon in Google Antigravity:
+
+* Add a `Co-Authored-By` trailer at the end of the commit message: `Co-Authored-By: Gemini Neon <noreply@google.com>` (optionally noting the thinking level, e.g. `Gemini Neon (High)`).
+* Include a footer line in the PR description: `*Assisted by Google Antigravity (Gemini Neon).*`
 
 ## Before finishing a task
 

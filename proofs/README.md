@@ -24,8 +24,9 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | One record (`THM-12`) |
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses, session membership, statements, hypotheses and provenance | Working |
+| `ml_guard.py` | The part of the audit that rejects ML in theories, apart from the reviewed blocks of `Agentic_Checks.thy` | Working |
 | `lint.py` | Style check: the source-level rules of the AFP, and warnings about unused lemmas | Working |
-| `tests/` | Unit tests for `audit.py`, `lint.py`, `crosscheck_scenarios.py`, `planted.py` and `prover/` | Working |
+| `tests/` | Unit tests for `audit.py`, `ml_guard.py`, `lint.py`, `crosscheck_scenarios.py`, `planted.py` and `prover/` | Working |
 
 ## Checking proofs
 
@@ -41,6 +42,8 @@ make statements                     # rewrite statements/ after an intended chan
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
 ```
+
+Theories may not contain ML, and may import only project files, `Main` and `Complex_Main`. The [specification](../docs/spec/proofs.md#keeping-ml-out-of-theories) says why, and what is allowed. To allow another command, or to change the ML in `Agentic_Checks.thy`, edit `ml_guard.py` and have a person review it.
 
 `make test` runs `proofs/tests/` and `proofs/audit.py` with Python 3.11+ (standard library only) and does not require Isabelle to be installed. Machine-checked builds run via `scripts/isabelle.sh build` (`makarius/isabelle:Isabelle2025-2`) and in GitHub Actions (`.github/workflows/isabelle.yml`, metric V5) with `quick_and_dirty=false`.
 
@@ -72,7 +75,7 @@ python3 -m proofs.prover stop-server                                  # stop the
 * **Input:** a file without a `theory` header is treated as a fragment that imports `Agentic_Invariants` (change this with `--imports`). Imports are read from the snippet’s own directory, then from `proofs/theories/`, so a check always uses the current sources. The file itself is not changed.
 * **Tools:** Nitpick and Sledgehammer run on the first three open proofs, just before the command that failed, or before `sorry` or `oops`. A counterexample refutes the goal at that point, which can be stronger than the lemma after an unsafe step. Suggestions that name a lemma whose own proof failed are left out.
 * **Time limits:** `--timeout` (60 s) covers the check, `--tool-timeout` (30 s) covers each tool on each goal, and `--start-timeout` (300 s) covers starting the server and session.
-* **Audit:** the snippet and its local imports go through the token checks in `audit.py`. Isabelle accepts `sorry` in a server session, so the audit is what rejects it.
+* **Audit:** the snippet and its local imports go through the token and ML checks in `audit.py`. Isabelle accepts `sorry` in a server session, so the audit is what rejects it.
 * **Server:** Docker by default, or a local `isabelle` with `ISABELLE_NATIVE=1` or when Docker is not installed. To use a server that is already running, pass `--isabelle-port` and `--isabelle-password`. The server’s address and password are kept in `workspace/isabelle-check/`, which git ignores.
 
 | Status | Exit code | Meaning |
