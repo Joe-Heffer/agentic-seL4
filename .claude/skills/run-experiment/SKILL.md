@@ -24,8 +24,9 @@ Workflow for running live prover evaluations (`AI1`–`AI6`) and seL4 performanc
 ### 2. Check the benchmark before paying for a run
 
 * `benchmarks/proving/dev_suite.toml` is not held out. Its results are never evidence for `AI2`.
-* Do not record an `AI2` figure yet. The held-out benchmark and its contamination-check protocol do not exist (issue #32), so do not invent a protocol: stop and ask.
-* Once #32 supplies both, run and document its check before the run starts, and confirm that `benchmarks/proving/holdout.toml` lists the held-out facts ([rules](../../../docs/spec/proofs.md#premise-search-and-held-out-facts)).
+* `benchmarks/proving/holdout_suite.toml` is the held-out suite for `AI2`. Follow its [protocol](../../../docs/proposals/holdout-protocol.md#rules-for-a-run): run `python3 -m proofs.prover holdout` with both baselines first and keep its output, then pass `--model-cutoff` and `--no-feedback`.
+* Record an `AI2` figure only if at least 12 lemmas were published after the model’s cut-off, and say that the kernel proofs are not covered.
+* Never commit `*.attempts.jsonl`, `runs.sqlite` or logs of a held-out run, whatever step 6 says for other runs. They contain the statements.
 
 ### 3. Agree cost and compute budget before starting
 
@@ -66,6 +67,7 @@ Keep it with the files that the run writes:
   grep -oh '"model": "[^"]*"' <results-dir>/*.attempts.jsonl | sort | uniq -c
   ```
 
+* For a held-out run, commit only `notes.md`, `summary.json` and the output of the checks.
 * Copy the results into the repository and commit them, because `workspace/` is git-ignored and Stanage fastdata is not backed up. Prover runs go in `benchmarks/results/proving/<run>/` (`notes.md`, `summary.json`, `*.attempts.jsonl`, `runs.sqlite`, and `run_manifest.json` if present; include logs only when documenting a failed or partial run). `P1` and `P2` results go in `benchmarks/results/YYYY-MM-DD-<what>.json` and must pass `python3 benchmarks/sandbox/results.py`.
 * Add headline figures as `[[measurement]]` entries in `project/plan.toml` (`metric`, `value`, unquoted `date`, `backend`, and `source` giving the committed file’s path) for manual metrics: `AI4` and `AI6`, plus `AI2`, `AI3`, `P1`, and `P2` once available ([`docs/project/metrics.md`](../../../docs/project/metrics.md)). `AI1` and `AI5` are computed automatically from `[[theorem]]` and `proofs/provenance/`. Name the suite in `value`.
 * Regenerate the progress report and run the fast suite:

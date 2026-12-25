@@ -57,7 +57,10 @@ The research that this project’s design builds on or resembles, and what the p
 | Restating proved theorems and checking their axioms | The quantum topology library [34] has a check file per result that compares the proof with its statement and prints its axioms | Isabelle’s `Thm_Deps.all_oracles` fails the build. A text snapshot also covers the definitions |
 | Rejecting code that can bypass the proof checker | `lean4checker` [49], now part of Lean, replays a compiled module and ensures that the kernel accepts every declaration | Isabelle has no such replay step here, so the audit rejects ML in the source before the build. This is weaker, as it trusts Isabelle and a source scanner |
 | A counterexample for each hypothesis | No specific source identified yet for the rule. Detecting vacuous passes is studied in model checking [35] | Required for every proved theorem. Isabelle checks that each counterexample denies the theorem without that hypothesis |
-| Benchmarks from seL4 proofs (planned, AI2) | Selene [28] | To be decided with the benchmark |
+| Benchmarks from seL4 proofs (AI2) | Selene [28] | Lemmas from l4v’s libraries and the AFP, all published after a fixed date. seL4’s kernel proofs are not covered |
+| Held-out lemmas given with the theory before them (AI2) | miniCTX [52] tests Lean theorems whose context was not seen in training | Isabelle theories. Later facts are cut away, and the repository names the lemmas without quoting them |
+| Counting only problems newer than the model (AI2) | LiveCodeBench [53] collects new programming problems over time | A fixed set with a date for each lemma, split by the cut-off date given for the model |
+| Changing surface details to detect recall (AI2) | GSM-Symbolic [54] varies the questions of a mathematics benchmark from templates | Renames identifiers in formal statements, and Isabelle checks the authors’ proof in both forms |
 
 ## References
 
@@ -116,6 +119,9 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 49. leanprover. lean4checker. 2023. [Repository](https://github.com/leanprover/lean4checker)
 50. C. Hritcu et al. Testing noninterference, quickly. *ICFP*, 2013. [doi:10.1145/2500365.2500574](https://doi.org/10.1145/2500365.2500574)
 51. L. Derczynski et al. garak: A Framework for Security Probing Large Language Models. 2024. [arXiv:2406.11036](https://arxiv.org/abs/2406.11036)
+52. J. Hu, T. Zhu and S. Welleck. miniCTX: neural theorem proving with (long-)contexts. 2024. [arXiv:2408.03350](https://arxiv.org/abs/2408.03350)
+53. N. Jain et al. LiveCodeBench: holistic and contamination free evaluation of large language models for code. 2024. [arXiv:2403.07974](https://arxiv.org/abs/2403.07974)
+54. I. Mirzadeh et al. GSM-Symbolic: understanding the limitations of mathematical reasoning in large language models. 2024. [arXiv:2410.05229](https://arxiv.org/abs/2410.05229)
 
 <!-- references:end -->
 

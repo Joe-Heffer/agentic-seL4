@@ -22,6 +22,7 @@ flowchart TD
 * **`retrieval.py`**: BM25 premise index so workers receive relevant definitions and lemmas instead of hallucinating fact names. `eval` indexes `proofs/theories/*.thy` only.
 * **`extraction.py`**: finds the declarations in a theory’s source, including l4v’s `crunch` and locale syntax.
 * **`library.py` & `library.toml`**: the `search` command’s saved index over l4v and the AFP, which facts a session can use, and the exclusion of held-out facts.
+* **`holdout.py`**: rebuilds the held-out benchmark (metric `AI2`) from its pinned sources, in an original and a renamed form, and checks it for contamination.
 * **`isabelle_backend.py`**: `IsabelleServerBackend` (TCP JSON-line client for headless `isabelle server`, with `show_states=true` by default and an optional same-session second pass for Nitpick and Sledgehammer), `IsabelleServerPool`, and `MockIsabelleBackend` mirroring the two-pass tool loop for offline tests and dry-run evaluations.
 * **`isabelle_tools.py`**: parses Isabelle messages into goals, counterexamples and Sledgehammer suggestions, finds open proof sites (including `sorry`/`oops` placeholders), filters suggestions that depend on unproved lemmas, and inserts the tool commands into a theory. Any code that runs these tools should use it.
 * **`check.py` & `server.py`**: the `check` command for one snippet, and the server and session it reuses between runs.
@@ -56,6 +57,16 @@ Run the default 3-way ablation offline against the frozen dev suite:
 python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
 ```
 
+Check the held-out benchmark, and write its lemmas with their authors’ proofs so that Isabelle can confirm them ([protocol](../../docs/proposals/holdout-protocol.md)):
+
+```sh
+scripts/fetch-proof-sources.sh holdout
+python3 -m proofs.prover holdout --write workspace/holdout-check
+isabelle build -d workspace/proof-sources/l4v-<commit> -D workspace/holdout-check
+```
+
+The build takes the l4v `Lib` heap as its parent. l4v’s `ROOT` files ask for PDF documents, which need LaTeX: without it, build from a copy with `document = pdf` changed to `document = false`.
+
 Write `summary.json`, per-attempt JSONL traces and the SQLite run store to a directory:
 
 ```sh
@@ -79,4 +90,4 @@ Re-render a saved summary as Markdown:
 python3 -m proofs.prover report benchmarks/results/proving/dev-dry-run/summary.json
 ```
 
-`make test` runs [`test_prover.py`](../tests/test_prover.py), [`test_check.py`](../tests/test_check.py) and [`test_library.py`](../tests/test_library.py) automatically alongside the proof auditor tests.
+`make test` runs [`test_prover.py`](../tests/test_prover.py), [`test_check.py`](../tests/test_check.py), [`test_library.py`](../tests/test_library.py) and [`test_holdout.py`](../tests/test_holdout.py) automatically alongside the proof auditor tests.

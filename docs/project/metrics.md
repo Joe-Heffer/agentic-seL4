@@ -148,7 +148,7 @@ The model backends are specifications and comparative reference points: they sho
 ### AI2: pass@k on held-out benchmark
 
 * **Definition**: `pass@k` on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs, accompanied by documented checks for training-data contamination.
-* **Method**: manual `[[measurement]]` entries linking to the benchmark report.
+* **Method**: manual `[[measurement]]` entries linking to the benchmark report. The benchmark is [`holdout_suite.toml`](../../benchmarks/proving/holdout_suite.toml). The [protocol](../proposals/holdout-protocol.md) sets the rules for a run, and requires at least 12 lemmas published after the model’s training cut-off.
 * **Target**: to be agreed.
 
 ### AI3: human proof-engineer hours per lemma

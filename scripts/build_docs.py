@@ -47,6 +47,7 @@ DOC_SOURCES: dict[str, str] = {
     "docs/spec/README.md": "docs/spec/index.md",
     "docs/spec/sandbox.md": "docs/spec/sandbox.md",
     "docs/spec/proofs.md": "docs/spec/proofs.md",
+    "docs/proposals/holdout-protocol.md": "docs/proposals/holdout-protocol.md",
     "docs/proposals/kernel-design.md": "docs/proposals/kernel-design.md",
     "docs/proposals/red-teaming.md": "docs/proposals/red-teaming.md",
     "experiments/kernel-questions/README.md": "experiments/kernel-questions/index.md",
