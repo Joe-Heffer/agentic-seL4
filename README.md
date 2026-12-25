@@ -92,6 +92,7 @@ Other targets:
 | `docs/project/` | Objectives, metrics and the generated progress report |
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |
 | `docs/related-work.md` | Research the design builds on, with references |
+| `docs/references.bib` | Those references in BibTeX |
 | `docs/` | [Documentation hub](docs/README.md): getting started, concepts, running seL4, capabilities and external resources |
 | `docs-site/`, `mkdocs.yml` | GitHub Pages documentation site configuration, landing page, assets and MkDocs hook |
 | `scripts/build_docs.py` | Stages Markdown, rewrites relative links, validates anchors/nav and runs MkDocs |

@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean check-citations
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean check-citations references
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean references check-citations"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -68,6 +68,10 @@ evaluate:
 # Compare docs/related-work.md with publishers’ records (needs the network).
 check-citations:
 	@python3 scripts/citations.py --online
+
+# Rebuild the reference list in docs/related-work.md from docs/references.bib.
+references:
+	@python3 scripts/citations.py --write
 
 # Regenerate docs/project/progress.md from project/plan.toml.
 progress:

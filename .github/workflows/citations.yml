@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - docs/related-work.md
+      - docs/references.bib
       - scripts/citations.py
       - .github/workflows/citations.yml
   workflow_dispatch:

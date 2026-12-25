@@ -49,6 +49,10 @@ The research that this project’s design builds on or resembles, and what the p
 
 ## References
 
+This list is generated from [`references.bib`](references.bib). Do not edit it by hand.
+
+<!-- references:start -->
+
 1. J. B. Dennis and E. C. Van Horn. Programming semantics for multiprogrammed computations. *Communications of the ACM*, 1966. [doi:10.1145/365230.365252](https://doi.org/10.1145/365230.365252)
 2. G. Klein et al. seL4: formal verification of an OS kernel. *SOSP*, 2009. [doi:10.1145/1629575.1629596](https://doi.org/10.1145/1629575.1629596)
 3. J. H. Saltzer and M. D. Schroeder. The protection of information in computer systems. *Proceedings of the IEEE*, 1975. [doi:10.1109/PROC.1975.9939](https://doi.org/10.1109/PROC.1975.9939)
@@ -82,7 +86,7 @@ The research that this project’s design builds on or resembles, and what the p
 31. F. Haftmann and T. Nipkow. Code generation via higher-order rewrite systems. *Functional and Logic Programming*, 2010. [doi:10.1007/978-3-642-12251-4_9](https://doi.org/10.1007/978-3-642-12251-4_9)
 32. T. Ridge et al. SibylFS: formal specification and oracle-based testing for POSIX and real-world file systems. *SOSP*, 2015. [doi:10.1145/2815400.2815411](https://doi.org/10.1145/2815400.2815411)
 33. A. Celik et al. Mutation analysis for Coq. *Automated Software Engineering*, 2019. [doi:10.1109/ASE.2019.00057](https://doi.org/10.1109/ASE.2019.00057)
-34. D. Jordan, S. Longpre et al. Quantum topology in Lean 4, 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
+34. D. Jordan, S. Longpre et al. Quantum topology in Lean 4. 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
 35. O. Kupferman and M. Y. Vardi. Vacuity detection in temporal model checking. *International Journal on Software Tools for Technology Transfer*, 2003. [doi:10.1007/s100090100062](https://doi.org/10.1007/s100090100062)
 36. I. Whiteside et al. Towards formal proof script refactoring. *Intelligent Computer Mathematics*, 2011. [doi:10.1007/978-3-642-22673-1_18](https://doi.org/10.1007/978-3-642-22673-1_18)
 37. W. M. McKeeman. Differential testing for software. *Digital Technical Journal*, 1998. [dblp entry](https://dblp.org/rec/journals/dtj/McKeeman98.html)
@@ -93,9 +97,12 @@ The research that this project’s design builds on or resembles, and what the p
 42. L. Sha. Using simplicity to control complexity. *IEEE Software*, 2001. [doi:10.1109/ms.2001.936213](https://doi.org/10.1109/ms.2001.936213)
 43. S. Mohan et al. S3A: secure system Simplex architecture for enhanced security of cyber-physical systems. 2012. [arXiv:1202.5722](https://arxiv.org/abs/1202.5722)
 
+<!-- references:end -->
+
 ## Adding an entry
 
 * Look for earlier work before designing a feature, and reuse its terms and results where they fit.
+* Add the entry to the end of [`references.bib`](references.bib), with a DOI, arXiv identifier (`eprint`) or `url`. Run `make references`, then cite it by its number in the table. Entries are numbered in file order.
 * Cite only sources you have looked up. Check the title, authors and identifier against the publisher, Crossref, arXiv or the AFP, never from memory.
 * Run `make check-citations`. It compares the title, first author and year of each entry with the record at Crossref or arXiv, and the title with the AFP. It names the entries it cannot compare; check those by hand. It does not show that a source says what the table says it does, so read the source before describing it.
 * Say what differs here. If you find no earlier work, write “No specific source identified yet”; do not claim that the idea is new.

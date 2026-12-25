@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Check the reference list in docs/related-work.md.
+"""Generate and check the reference list in docs/related-work.md.
 
+The list is generated from docs/references.bib; --write regenerates it.
 Without options, checks the list itself and needs no network. With --online,
 also compares each entry with the record at Crossref, arXiv or the AFP.
 Neither check shows that a source supports what the text says about it.
@@ -22,6 +23,10 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 DOCUMENT = Path(__file__).resolve().parents[1] / "docs" / "related-work.md"
+BIBLIOGRAPHY = DOCUMENT.with_name("references.bib")
+START, END = "<!-- references:start -->", "<!-- references:end -->"
+BIB_ENTRY = re.compile(r"^@(\w+)\{([^,\s]+),\n(.*?)^\}$", re.M | re.S)
+BIB_FIELD = re.compile(r"^\s*(\w+)\s*=\s*\{(.*)\},?$")
 ENTRY = re.compile(r"^(\d+)\. (.+)$")
 CITATION = re.compile(r"\[(\d+)\](?!\()")
 LINK = re.compile(r"\]\((https?://[^)\s]+)\)")
@@ -56,6 +61,76 @@ def check_list(text: str) -> list[str]:
     problems += [f"[{n}] is cited but not listed" for n in sorted(set(cited) - set(numbers))]
     problems += [f"[{n}] is listed but never cited" for n in sorted(set(numbers) - set(cited))]
     return problems
+
+
+def read_bib(text: str) -> list[dict[str, str]]:
+    """Entries of the .bib file, in order. Each field is one line, in braces.
+
+    This is a small subset of BibTeX. Anything outside it raises ValueError,
+    so that no entry or field is dropped without notice.
+    """
+    left = [line for line in BIB_ENTRY.sub("", text).splitlines() if line.strip()]
+    if any(not line.startswith("%") for line in left):
+        raise ValueError(f"cannot read: {next(x for x in left if not x.startswith('%'))!r}")
+    entries, keys = [], set()
+    for _, key, body in BIB_ENTRY.findall(text):
+        if key in keys:
+            raise ValueError(f"{key}: key used twice")
+        keys.add(key)
+        fields = {}
+        for line in body.splitlines():
+            field = BIB_FIELD.match(line)
+            if not field or field[1].lower() in fields:
+                raise ValueError(f"{key}: cannot read {line.strip()!r}")
+            value = field[2]
+            if value.startswith("{") and value.endswith("}"):
+                value = value[1:-1]  # braces that keep the capitals of a title
+            fields[field[1].lower()] = value
+        missing = [name for name in ("author", "title", "year") if name not in fields]
+        if missing:
+            raise ValueError(f"{key}: no {', '.join(missing)}")
+        entries.append(fields)
+    return entries
+
+
+def format_authors(field: str) -> str:
+    """'Family, G. and others' as 'G. Family et al.', without the last stop."""
+    names = field.split(" and ")
+    others = names[-1] == "others"
+    if others:
+        names.pop()
+    names = [" ".join(reversed(n.split(", ", 1))) for n in names]
+    if others:
+        return ", ".join(names) + " et al"
+    if len(names) == 1:
+        return names[0]
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def format_entry(fields: dict[str, str]) -> str:
+    parts = [format_authors(fields["author"]), fields["title"]]
+    venue = fields.get("journal") or fields.get("booktitle")
+    venue = f"*{venue}*" if venue else fields.get("institution")
+    date = fields["year"] + (f"; {fields['note']}" if "note" in fields else "")
+    parts.append(f"{venue}, {date}" if venue else date)
+    if "doi" in fields:
+        label, link = f"doi:{fields['doi']}", f"https://doi.org/{fields['doi']}"
+    elif "eprint" in fields:
+        label, link = f"arXiv:{fields['eprint']}", f"https://arxiv.org/abs/{fields['eprint']}"
+    else:
+        label, link = fields.get("urltext", "link"), fields.get("url")
+    stopped = " ".join(p if p.endswith(("?", "!", ".")) else f"{p}." for p in parts)
+    return f"{stopped} [{label}]({link})" if link else stopped
+
+
+def generate(document: str, bibliography: str) -> str:
+    """The document with the list between the markers rebuilt."""
+    before, start, rest = document.partition(START)
+    _, end, after = rest.partition(END)
+    if not start or not end:
+        raise ValueError(f"the document needs {START} and {END}")
+    listed = "\n".join(f"{n}. {format_entry(e)}" for n, e in enumerate(read_bib(bibliography), 1))
+    return f"{before}{START}\n\n{listed}\n\n{END}{after}"
 
 
 def normalise(text: str) -> str:
@@ -153,9 +228,20 @@ def check_online(text: str) -> tuple[list[str], list[int]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--online", action="store_true", help="compare with publishers' records")
+    parser.add_argument("--write", action="store_true", help="regenerate the list")
     args = parser.parse_args(argv)
     text = DOCUMENT.read_text(encoding="utf-8")
+    try:
+        generated = generate(text, BIBLIOGRAPHY.read_text(encoding="utf-8"))
+    except ValueError as error:
+        print(error)
+        return 1
+    if args.write:
+        DOCUMENT.write_text(generated, encoding="utf-8")
+        text = generated
     problems = check_list(text)
+    if text != generated:
+        problems.append("the list differs from references.bib: run `make references`")
     if args.online:
         found, unchecked = check_online(text)
         problems += found

@@ -30,6 +30,39 @@ class ListTests(unittest.TestCase):
         self.assertEqual(problems, ["[2] has the same link as [1]"])
 
 
+BIB = """@article{author2001study,
+  author = {Author, A. and Writer, B.},
+  title = {{A study of things}},
+  journal = {Venue},
+  year = {2001},
+  doi = {10.1/x},
+}
+"""
+
+
+class GenerateTests(unittest.TestCase):
+    def test_list_is_built_between_the_markers(self):
+        text = f"a\n{citations.START}\nold\n{citations.END}\nb\n"
+        line = "1. A. Author and B. Writer. A study of things. *Venue*, 2001. [doi:10.1/x](https://doi.org/10.1/x)"
+        self.assertEqual(
+            citations.generate(text, BIB),
+            f"a\n{citations.START}\n\n{line}\n\n{citations.END}\nb\n",
+        )
+
+    def test_others_become_et_al(self):
+        self.assertEqual(citations.format_authors("Author, A. and others"), "A. Author et al")
+
+    def test_unreadable_input_is_rejected(self):
+        for bad in (
+            BIB + "stray text\n",
+            BIB + BIB,
+            BIB.replace("{Venue}", '"Venue"'),
+            BIB.replace("  year = {2001},\n", ""),
+        ):
+            with self.assertRaises(ValueError):
+                citations.read_bib(bad)
+
+
 class CompareTests(unittest.TestCase):
     def test_matching_record(self):
         self.assertEqual(citations.compare(ENTRY, "A Study of Things", "Author", {2001}), [])
