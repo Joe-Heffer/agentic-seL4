@@ -85,7 +85,7 @@ void agentic_plat_set_frame(agentic_object_id_t object, agentic_pd_id_t pd, seL4
 void agentic_plat_set_cspace(agentic_pd_id_t pd, seL4_CPtr cnode, seL4_Uint8 bits,
                              seL4_Word first)
 {
-    if (pd < AGENTIC_MAX_PDS && first + AGENTIC_MAX_SLOTS < BIT(bits)) {
+    if (pd < AGENTIC_MAX_PDS && first + 2u * AGENTIC_MAX_SLOTS < BIT(bits)) {
         cspaces[pd] = (struct cspace){cnode, bits, first};
     }
 }
@@ -115,11 +115,25 @@ bool agentic_plat_resume(agentic_pd_id_t pd)
     return tcbs[pd] != seL4_CapNull && seL4_TCB_Resume(tcbs[pd]) == seL4_NoError;
 }
 
-static seL4_CapRights_t endpoint_rights(uint32_t rights)
+static bool copy_endpoint_slots(const struct cspace *c, seL4_CPtr middle, uint32_t slot,
+                                uint32_t rights)
 {
-    /* Grant-reply lets the server answer a call. It cannot pass a capability. */
-    return seL4_CapRights_new((rights & AGENTIC_RIGHT_CALL) != 0, 0, 0,
-                              (rights & (AGENTIC_RIGHT_WRITE | AGENTIC_RIGHT_CALL)) != 0);
+    /* Grant-reply lets the server answer a call. It cannot pass a capability.
+     * Separate slots stop seL4_Call on a narrowed write-only capability from
+     * delivering the request and leaving the caller inactive. */
+    if ((rights & AGENTIC_RIGHT_CALL) != 0
+        && seL4_CNode_Copy(c->cnode, c->first + slot, c->bits, seL4_CapInitThreadCNode, middle,
+                           seL4_WordBits, seL4_CapRights_new(1, 0, 0, 1))
+               != seL4_NoError) {
+        return false;
+    }
+    if ((rights & AGENTIC_RIGHT_WRITE) != 0
+        && seL4_CNode_Copy(c->cnode, c->first + AGENTIC_MAX_SLOTS + slot, c->bits,
+                           seL4_CapInitThreadCNode, middle, seL4_WordBits, seL4_CanWrite)
+               != seL4_NoError) {
+        return false;
+    }
+    return true;
 }
 
 static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr endpoint,
@@ -139,10 +153,9 @@ static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr en
                         endpoint, seL4_WordBits, seL4_AllRights, badge) != seL4_NoError) {
         return false;
     }
-    if (seL4_CNode_Copy(c->cnode, c->first + slot, c->bits, seL4_CapInitThreadCNode, middle,
-                        seL4_WordBits, endpoint_rights(rights))
-        != seL4_NoError) {
-        if (seL4_CNode_Delete(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError) {
+    if (!copy_endpoint_slots(c, middle, slot, rights)) {
+        if (seL4_CNode_Revoke(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError
+            || seL4_CNode_Delete(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError) {
             free_count--; /* still in use, so do not hand it out again */
         }
         return false;
@@ -226,16 +239,16 @@ static bool replace_endpoint(agentic_pd_id_t holder, uint32_t slot, uint32_t rig
             return false;
         }
     } else {
-        if (seL4_CNode_Delete(c->cnode, c->first + slot, c->bits) != seL4_NoError) {
+        if (seL4_CNode_Delete(c->cnode, c->first + slot, c->bits) != seL4_NoError
+            || seL4_CNode_Delete(c->cnode, c->first + AGENTIC_MAX_SLOTS + slot, c->bits)
+                   != seL4_NoError) {
             return false;
         }
     }
     if (rights == 0) {
         return true;
     }
-    return seL4_CNode_Copy(c->cnode, c->first + slot, c->bits, seL4_CapInitThreadCNode, middle,
-                           seL4_WordBits, endpoint_rights(rights))
-           == seL4_NoError;
+    return copy_endpoint_slots(c, middle, slot, rights);
 }
 
 bool agentic_plat_narrow(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)

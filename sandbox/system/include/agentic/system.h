@@ -41,7 +41,8 @@ enum { OBJECT_SHM, OBJECT_FILES, OBJECT_IDLE_TOOL, OBJECT_SANITISER, OBJECT_COUN
 #define SLOT_COMMANDS 10  /* agent: receives its commands */
 #define SLOT_SERVE 11     /* FS: receives requests for the idle tool */
 #define SLOT_COMMANDS_TO(pd) (16 + (pd)) /* supervisor: one endpoint for each agent */
-#define SLOT_GRANT(n) (64 + (n)) /* agent: what the monitor grants, from 1 up */
+#define SLOT_GRANT(n) (64 + (n)) /* agent: monitor grants for call, from 1 up */
+#define SLOT_SEND(n) (128 + (n)) /* agent: monitor grants for one-way send, from 1 up */
 
 /* A tool server's addresses have more bits, which select a slot in its reply
  * CNode. Slot 0 of the root answers to every address below 2^8, which includes

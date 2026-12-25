@@ -73,11 +73,10 @@ fs: queued requests on write-only revoke: 0x0
 supervisor: mint for call narrowed to write: status 0, value 7
 next client: write-narrow call waiting: tool status 0, value 0x1
 supervisor: narrow to write, call in flight: status 0, value 0
-agent with a call narrowed to write: stopped
-next client: waiting after write narrow: tool status 0, value 0x0
-supervisor: narrow the rest away: status 0, value 0
 agent: its call narrowed to write: no such capability, kernel error 2
-supervisor: revoke the stopped call's cap: status 0, value 0
+next client: waiting after write narrow: tool status 0, value 0x0
+agent: still runs after write narrow: 0x0
+supervisor: revoke the narrowed call's cap: status 0, value 0
 supervisor: declassify non-sanitiser: status 1, value 0
 supervisor: mint on sanitiser: status 1, value 0
 supervisor: mint for taint cut-off: status 0, value 8

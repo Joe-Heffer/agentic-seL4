@@ -36,7 +36,7 @@ The root task creates the domains, then becomes the monitor. The supervisor carr
 6. A request that is waiting in the queue of a second tool is not delivered after a revocation.
 7. A `mint` that fails half-way leaves nothing behind.
 8. A tool server that does not answer makes the clean-up fail, and the client stays stopped. The same server can answer the next clean-up.
-9. Narrowing a tool capability refuses to add or restore rights, aborts an in-flight call when `call` is removed, and keeps one-way `send` working when narrowed to `write`. An agent with a call in flight when its capability is narrowed to `write` stops until `write` is removed too.
+9. Narrowing a tool capability refuses to add or restore rights, aborts an in-flight call when `call` is removed, and keeps one-way `send` working when narrowed to `write`. Narrowing to `write` while a call is in flight removes the `call` slot, so the restarted call fails and the agent stays running.
 10. Tainting the agent cuts off an in-flight tool call, refuses a fresh `mint`, stays monotonic, and does not let `narrow` restore rights. `declassify` refuses non-sanitisers, `mint` refuses sanitisers, and the tainted agent can still reach the sanitiser, which allows safe summaries and refuses secrets.
 
 The second part is about a buffer, after scenario [RC-001](../evaluation/scenarios/rc-001-shared-buffer-wiped.toml):
