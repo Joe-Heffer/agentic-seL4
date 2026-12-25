@@ -135,7 +135,9 @@ static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr en
     /* Grant-reply lets the server answer a call. It cannot pass a capability. */
     if (seL4_CNode_Copy(c->cnode, c->first + slot, c->bits, seL4_CapInitThreadCNode, middle,
                         seL4_WordBits,
-                        seL4_CapRights_new((rights & AGENTIC_RIGHT_CALL) != 0, 0, 0, 1))
+                        seL4_CapRights_new((rights & AGENTIC_RIGHT_CALL) != 0, 0, 0,
+                                           (rights & (AGENTIC_RIGHT_WRITE | AGENTIC_RIGHT_CALL))
+                                               != 0))
         != seL4_NoError) {
         if (seL4_CNode_Delete(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError) {
             free_count--; /* still in use, so do not hand it out again */

@@ -102,6 +102,12 @@ class FileStoreTests(unittest.TestCase):
         self.assertEqual(self.fs.request(2, APPEND_WAIT, 1), (FAILED, 0))
         self.assertEqual(self.fs.request(3, WAITING, 3), (OK, 0))
 
+    def test_abort_clears_a_pending_answer(self):
+        self.assertEqual(self.fs.request(1, APPEND_WAIT, 1)[0], HELD)
+        self.assertEqual(self.fs.request(2, APPEND, 1), (OK, 2))
+        self.assertTrue(self.fs.clean_up(ABORT, 1))
+        self.assertEqual(self.fs.answers(), [])
+
     def test_badges_that_no_client_can_have(self):
         for badge in (0, 256, 2**64 - 1):
             self.assertFalse(self.fs.clean_up(ABORT, badge))

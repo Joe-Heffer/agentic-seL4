@@ -72,10 +72,12 @@ bool agentic_tool_clean_up(const struct agentic_tool *tool, uint64_t steps, uint
     if ((steps & AGENTIC_TOOL_ABORT) != 0) {
         if (tool->abort == NULL || !tool->abort(badge)) {
             ok = false;
-        } else if (sessions[badge].state != ANSWERED) {
-            /* The number stays used, so the call cannot start again. */
-            sessions[badge].state = ANSWERED;
-            sessions[badge].last = only_status(AGENTIC_TOOL_FAILED);
+        } else {
+            if (sessions[badge].state == HELD) {
+                /* The number stays used, so the call cannot start again. */
+                sessions[badge].last = only_status(AGENTIC_TOOL_FAILED);
+            }
+            sessions[badge].state = ANSWERED; /* an answer that is due is not sent */
         }
     }
     return ok;
