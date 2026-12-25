@@ -12,7 +12,7 @@ Checks five invariants without requiring Isabelle to be installed:
    witness, and AI-generated proofs have a valid provenance TOML record in
    ``proofs/provenance/`` (metric AI5).
 4. Every proved theorem is in a theory that the ``Agentic_seL4`` session builds,
-   is restated in ``Agentic_Checks.thy``, has a counterexample for each of its
+   is restated in ``Agentic_Checks.thy``, is denied there without each of its
    hypotheses, and matches its snapshot in ``proofs/statements/``.
 5. No theorem or witness in the proof skeleton (``proofs/theories/skeleton/``)
    counts as proved. Its own text may contain no ``sorry`` while the lemmas it
@@ -561,7 +561,7 @@ def audit_meaning(plan: dict, root: Path) -> list[str]:
     if str(ROOT / "proofs") not in sys.path:
         sys.path.insert(0, str(ROOT / "proofs"))
     from prover.extraction import mask_source
-    from statements import Theories, hypotheses, stale
+    from statements import StatementError, Theories, denied, parse_statement, stale, without
 
     theories_dir = root / "proofs" / "theories"
     theories = Theories(theories_dir)
@@ -604,21 +604,43 @@ def audit_meaning(plan: dict, root: Path) -> list[str]:
             elif not oracle_checked(check):
                 errors.append(f"{label}: {check} is missing from the oracle check in {CHECK_THEORY}.thy")
 
-        assumed = hypotheses(decl.text)
-        if assumed is None:
-            errors.append(f"{label}: write every hypothesis under 'assumes', not with an implication")
+        try:
+            assumed, conclusions = parse_statement(decl.text)
+        except StatementError as e:
+            errors.append(f"{label}: {e}")
             continue
         needed = {" ".join(h.split()): lemma for h, lemma in thm.get("hypotheses", {}).items()}
-        for hypothesis in assumed:
-            if hypothesis not in needed:
-                errors.append(f"{label}: no counterexample registered for hypothesis {hypothesis!r}")
-        for hypothesis, lemma in needed.items():
+        for hypothesis in needed:
             if hypothesis not in assumed:
                 errors.append(f"{label}: registered hypothesis {hypothesis!r} is not in the statement")
-            elif theories.lemma(theory, lemma) is None:
-                errors.append(f"{label}: counterexample {lemma!r} not found in {theory}.thy")
+        for i, hypothesis in enumerate(assumed):
+            lemma = needed.get(hypothesis)
+            if lemma is None:
+                errors.append(f"{label}: no counterexample registered for hypothesis {hypothesis!r}")
+                continue
+            found = theories.lemma(CHECK_THEORY, lemma)
+            expected = without(assumed, conclusions, i)
+            if found is None:
+                errors.append(f"{label}: counterexample {lemma!r} not found in {CHECK_THEORY}.thy")
+            elif denied(found) != expected:
+                errors.append(
+                    f"{label}: counterexample {lemma!r} must say "
+                    f'"\\<not> (\\<forall>variables. {expected})", which is the theorem without {hypothesis!r}'
+                )
             elif not oracle_checked(lemma):
                 errors.append(f"{label}: {lemma} is missing from the oracle check in {CHECK_THEORY}.thy")
+
+        def facts(*names: str) -> str:
+            return f"@{{thms {' '.join(names)}}}" if names else "[]"
+
+        # Isabelle compares the parsed statements, which decides what the text above only suggests.
+        witness = [thm["witness"]] if thm.get("witness") else []
+        call = (
+            f'check_statement "{tid}" {facts(name)} {facts(*witness)} '
+            f"{facts(*(needed.get(h, '<counterexample>') for h in assumed))}"
+        )
+        if call not in " ".join(check_ml.split()):
+            errors.append(f"{label}: {CHECK_THEORY}.thy must run {call}")
 
     for name in stale(plan, theories, root):
         errors.append(

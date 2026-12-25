@@ -38,8 +38,8 @@ Theorems not yet proved are stated in `proofs/theories/skeleton/`, with `sorry` 
 
 ### 5. Show that the statement says enough
 
-* Write every hypothesis under `assumes`. For each, prove a lemma in the same theory that drops it, keeps the others and shows the conclusion fail. List them under `[theorem.hypotheses]` in `project/plan.toml`, keyed by the hypothesis exactly as written. If you cannot find a counterexample, try to prove the theorem without that hypothesis.
-* Restate the theorem and its witness in `proofs/theories/Agentic_Checks.thy` as `check_<name>`, proved with `by (fact <name>...)`. Add them and the counterexamples to the `@{thms ...}` list there.
+* Write every hypothesis under `assumes`, and use only `fixes`, `assumes` and `shows`. For each hypothesis, find a counterexample that drops it and keeps the others, and use it to prove a `needed_<hypothesis>` lemma in `Agentic_Checks.thy`: `"\<not> (\<forall>variables. other hypotheses \<longrightarrow> conclusion)"`. The audit prints the text it expects. List the lemmas under `[theorem.hypotheses]` in `project/plan.toml`, keyed by the hypothesis exactly as written. If you cannot find a counterexample, try to prove the theorem without that hypothesis.
+* Restate the theorem and its witness in `proofs/theories/Agentic_Checks.thy` as `check_<name>`, proved with `by (fact <name>...)`. Add them and the `needed_` lemmas to the `@{thms ...}` list there, and add a `check_statement` call.
 * Add errors to `proofs/planted_errors.toml` for each transition and definition the theorem relies on, and run `make check-planted`. If one is not caught, the theorem does not constrain that definition: report it.
 * Run `make statements` once the theorem is marked `proved`. If an existing file in `proofs/statements/` changes, say so and why in the pull request, because a person must review it.
 

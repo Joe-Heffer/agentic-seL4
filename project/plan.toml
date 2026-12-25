@@ -570,12 +570,13 @@ status = "proved"
 proved_by = "ai-assisted"
 provenance = "proofs/provenance/thm-12.toml"
 
-# Each hypothesis, as written, and a proved counterexample without it.
+# Each hypothesis, as written, and the lemma in Agentic_Checks.thy that says the
+# theorem is false without it.
 [theorem.hypotheses]
-"tight clr (f_label s)" = "label_upgrade_leaks"
-"flow_ok clr s" = "flow_ok_needed"
-"flow_ok clr t" = "flow_ok_needed"
-"low_equiv L s t" = "low_equiv_needed"
+"tight clr (f_label s)" = "needed_tight"
+"flow_ok clr s" = "needed_flow_ok_s"
+"flow_ok clr t" = "needed_flow_ok_t"
+"low_equiv L s t" = "needed_low_equiv"
 
 # ---------------------------------------------------------------------------
 # Manual measurements (P1, P2, R1, R2, V5, V6, AI2, AI3, AI4, AI6, and A2/A3

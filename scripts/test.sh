@@ -133,6 +133,27 @@ fi
 expect "isabelle.sh help exits 0" 0 "$ROOT/scripts/isabelle.sh" help
 expect "isabelle.sh unknown command is rejected" 1 "$ROOT/scripts/isabelle.sh" frobnicate
 
+# With a stub isabelle: a build fails if Isabelle reports a dependency that the
+# snapshot leaves out, or reports nothing.
+mkdir "$FAKE/isabelle"
+cat >"$FAKE/isabelle/isabelle" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = export ] || exit 0
+while [ "$1" != -O ]; do shift; done
+mkdir -p "$2/Agentic_seL4.Agentic_Checks/statements"
+[ -z "$DEPENDENCY" ] || echo "$DEPENDENCY" >"$2/Agentic_seL4.Agentic_Checks/statements/THM-12"
+EOF
+chmod +x "$FAKE/isabelle/isabelle"
+run_line=$(grep -n '^definition run ::' "$ROOT/proofs/theories/Agentic_Dynamic_Flow.thy" | cut -d: -f1)
+isabelle_build() {
+    PATH="$FAKE/isabelle:$PATH" ISABELLE_NATIVE=1 DEPENDENCY="$1" "$ROOT/scripts/isabelle.sh" build
+}
+expect "isabelle.sh accepts a dependency that the snapshot shows" 0 \
+    isabelle_build "Agentic_Dynamic_Flow $run_line const run"
+expect "isabelle.sh rejects a dependency that the snapshot leaves out" 1 \
+    isabelle_build "Agentic_Dynamic_Flow 1 const run"
+expect "isabelle.sh rejects a build that reports no dependencies" 1 isabelle_build ""
+
 # With a stub curl that serves a small archive: sources are fetched once, at the
 # pinned versions, and a failed download leaves nothing behind.
 FETCH="$ROOT/scripts/fetch-proof-sources.sh"

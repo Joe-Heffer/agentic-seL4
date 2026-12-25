@@ -11,8 +11,8 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Semantics.thy` | Executable monitor operations and domain actions mirroring `monitor.py` | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Dynamic_Flow.thy` | Non-interference while permissions change after boot (`THM-12`), with its witness and a proved counterexample | Checked by `Isabelle2025-2` |
-| `theories/Agentic_Checks.thy` | Restates each proved theorem, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
-| `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py` |
+| `theories/Agentic_Checks.thy` | Restates each proved theorem, shows that each hypothesis is needed, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
+| `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py` and `make check-proofs` |
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |
 | [`theories/skeleton/`](theories/skeleton/README.md) | The remaining theorems, with `sorry` where a proof is missing | Checked by `Isabelle2025-2`; not proved |
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |

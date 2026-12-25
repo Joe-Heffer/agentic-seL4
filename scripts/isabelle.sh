@@ -34,6 +34,19 @@ Environment:
 EOF
 }
 
+# Prints the dependencies that Agentic_Checks.thy exports for each theorem, for
+# proofs/statements.py to compare. Runs wherever the session was built.
+# Arguments: isabelle binary, theories directory, session.
+# shellcheck disable=SC2016 # expanded by the inner shell
+LIST_DEPENDENCIES='
+set -euo pipefail
+out="$(mktemp -d)"
+trap "rm -rf \"$out\"" EXIT
+"$1" export -n -d "$2" -o quick_and_dirty=false -O "$out" -x "*:statements/*" "$3" >/dev/null
+find "$out" -type f -path "*/statements/*" | sort | while read -r file; do
+    sed "s|^|statement-check: $(basename "$file") |" "$file"
+done'
+
 # Usage: run_build SESSION [isabelle build option ...]
 # Options may refer to the repository as @ROOT@.
 run_build() {
@@ -48,6 +61,9 @@ run_build() {
             die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"
         fi
         isabelle build -v "${@//@ROOT@/$ROOT}" "$session"
+        if [ -n "${AFTER_BUILD:-}" ]; then
+            bash -c "$AFTER_BUILD" _ isabelle "$ROOT/proofs/theories" "$session"
+        fi
     else
         if ! command -v docker >/dev/null 2>&1; then
             die "docker not found on PATH (install Docker or set ISABELLE_NATIVE=1)"
@@ -57,8 +73,15 @@ run_build() {
             mkdir -p "$ISABELLE_CACHE_DIR"
             docker_args+=(-v "$ISABELLE_CACHE_DIR:/home/isabelle/.isabelle")
         fi
-        docker run "${docker_args[@]}" "$ISABELLE_IMAGE" \
-            -c '/home/isabelle/Isabelle/bin/isabelle build -v "$@"' \
+        # The build is not kept without a cache, so AFTER_BUILD runs in the same container.
+        # shellcheck disable=SC2016 # expanded by the shell in the container
+        docker run -e AFTER_BUILD="${AFTER_BUILD:-}" -e SESSION="$session" \
+            "${docker_args[@]}" "$ISABELLE_IMAGE" \
+            -c 'isabelle=/home/isabelle/Isabelle/bin/isabelle
+                "$isabelle" build -v "$@" || exit
+                if [ -n "$AFTER_BUILD" ]; then
+                    exec /bin/bash -c "$AFTER_BUILD" _ "$isabelle" /work/proofs/theories "$SESSION"
+                fi' \
             _ "${@//@ROOT@//work}" "$session"
     fi
 
@@ -71,7 +94,14 @@ cmd_build() {
     if [ "$#" -ne 0 ]; then
         die "unexpected argument(s) for build: $*"
     fi
-    run_build "$ISABELLE_SESSION" -D "@ROOT@/proofs/theories" -o quick_and_dirty=false
+    local log
+    log="$(mktemp)"
+    # shellcheck disable=SC2064 # expand now: log is local
+    trap "rm -f '$log'" EXIT
+    AFTER_BUILD="$LIST_DEPENDENCIES" \
+        run_build "$ISABELLE_SESSION" -D "@ROOT@/proofs/theories" -o quick_and_dirty=false |
+        tee "$log" | grep -v '^statement-check: '
+    python3 "$ROOT/proofs/statements.py" --confirm "$log"
 }
 
 cmd_skeleton() {
