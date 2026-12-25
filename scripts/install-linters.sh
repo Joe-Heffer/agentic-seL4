@@ -17,7 +17,11 @@ MARKDOWNLINT_CLI2_VERSION=0.24.2
 apt-get update || echo "warning: apt-get update reported errors; trying the install anyway" >&2
 apt-get install -y --no-install-recommends shellcheck
 
-curl -fsSL "https://raw.githubusercontent.com/rhysd/actionlint/v$ACTIONLINT_VERSION/scripts/download-actionlint.bash" |
-    bash -s -- "$ACTIONLINT_VERSION" /usr/local/bin
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+curl -fsSL --retry 5 -o "$tmp/actionlint.tar.gz" \
+    "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_$(dpkg --print-architecture).tar.gz"
+tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
+install -m 755 "$tmp/actionlint" /usr/local/bin/actionlint
 
 npm install -g "markdownlint-cli2@$MARKDOWNLINT_CLI2_VERSION"

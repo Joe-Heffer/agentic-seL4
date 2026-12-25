@@ -198,7 +198,7 @@ fi
 # actionlint is pinned in the lint workflow and in the local installer.
 actionlint_version=$(sed -n 's/^ACTIONLINT_VERSION=//p' "$ROOT/scripts/install-linters.sh")
 expect "actionlint version matches the lint workflow" 0 \
-    grep -qF "download-actionlint.bash) $actionlint_version" "$ROOT/.github/workflows/lint.yml"
+    grep -qF "ACTIONLINT_VERSION: $actionlint_version" "$ROOT/.github/workflows/lint.yml"
 
 # Stanage HPC workflow checks: syntax, offline dry-run, flag rejection, and
 # pinned-version consistency against proofs/docker/Dockerfile.
