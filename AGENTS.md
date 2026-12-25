@@ -33,7 +33,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `proofs/refinement/` | Unchecked start of the refinement proof for `core.c` (`THM-11`) |
 | `benchmarks/retrieval/` | Known-item queries for premise search |
 | `agentlog/` | Activity log of the agents working on the project (`python3 -m agentlog`) |
-| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `fetch-proof-sources.sh`, `install-linters.sh`, and `test.sh` |
+| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `fetch-proof-sources.sh`, `install-linters.sh`, `setup-env.sh`, and `test.sh` |
 | `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
 | `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
 
@@ -55,6 +55,16 @@ Focused, step-by-step skills live in `.claude/skills/`:
 * [`run-experiment`](.claude/skills/run-experiment/SKILL.md) — plan, run, and record prover evaluations and seL4 benchmarks.
 * [`sel4-monitor-dev`](.claude/skills/sel4-monitor-dev/SKILL.md) — implement kernel calls, tool servers and boot code in `sandbox/`.
 * [`write-escape-scenario`](.claude/skills/write-escape-scenario/SKILL.md) — turn a published attack or red-team finding into an `evaluation/scenarios/` TOML scenario.
+
+## Environment setup
+
+Every agent works with the same tools. Claude Code cloud sessions set them up automatically through the SessionStart hook in `.claude/`, and the devcontainer does the same when it is created. Anywhere else, run this once per checkout:
+
+```sh
+scripts/setup-env.sh
+```
+
+It installs `pre-commit` and its Git hook, plus the linters if they are missing and it runs as root with `apt-get` and `npm`. Do not skip the hooks with `git commit --no-verify`.
 
 ## Commands
 
@@ -117,10 +127,10 @@ make check-proofs
 make fetch && make check-solution TUT=capabilities
 ```
 
-If the linters are missing, run `scripts/install-linters.sh`, then:
+To run the linters over the whole tree:
 
 ```sh
-shellcheck --severity=warning scripts/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch experiments/kernel-questions/run.sh
+shellcheck --severity=warning scripts/*.sh .claude/hooks/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch experiments/kernel-questions/run.sh
 actionlint
 markdownlint-cli2 '**/*.md' '!workspace/**'
 ```
