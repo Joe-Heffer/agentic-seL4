@@ -37,9 +37,13 @@ void agentic_plat_set_endpoint(agentic_object_id_t object, seL4_CPtr endpoint, s
 /* A buffer is one frame. `view` is the monitor's own mapping of it. */
 void agentic_plat_set_buffer(agentic_object_id_t object, void *view);
 
-/* The monitor's capability to the buffer's frame for one domain, and where that
- * domain sees it. The page tables for the address must exist already. A domain
- * for which this is not called can never be given the buffer. */
+/* A store is a persistent monitor-owned frame mapped per domain without
+ * single-client eviction or wipe on revocation. */
+void agentic_plat_set_store(agentic_object_id_t object);
+
+/* The monitor's capability to the buffer's or store's frame for one domain, and
+ * where that domain sees it. The page tables for the address must exist already.
+ * A domain for which this is not called can never be given the object. */
 void agentic_plat_set_frame(agentic_object_id_t object, agentic_pd_id_t pd, seL4_CPtr frame,
                             seL4_CPtr vspace, seL4_Word vaddr);
 

@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including capabilities with many descendants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 2113 non-blank lines in 18 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 2858 non-blank lines in 21 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -67,7 +67,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | ID | Criterion | Objectives | Metrics | Status |
 | --- | --- | --- | --- | --- |
 | S1 | A working reference design, on an extended Microkit or a dedicated capability monitor, hosts a real LLM agent with tools | O1, O4 | F1, F2, P3 | not-started |
-| S2 | Runtime tainting, revocation and sanitised declassification work end to end, including clean-up of shared state | O2, O3 | F1, F3, P1 | in-progress: Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, tool endpoints and a minimal sanitiser; 6 of 28 scenarios have a result on sel4-qemu. Stores remain, and hold back most other scenarios. |
+| S2 | Runtime tainting, revocation and sanitised declassification work end to end, including clean-up of shared state | O2, O3 | F1, F3, P1 | in-progress: Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); 6 of 28 scenarios have a result on sel4-qemu. The scenario image does not have stores or the new sanitiser yet, which holds back most other scenarios. |
 | S3 | The sandbox resists red-team escape attempts that succeed against containers or microVMs | O1, O5 | A1, A2, A4 | not-started |
 | S4 | The agent keeps enough of its usefulness under the policy that the design is practical to adopt | O2, O4 | A3, P2 | not-started |
 | S5 | Open-source code and documentation are reused by other ARIA TA2 teams and outside groups | O4 | R1 | not-started |
@@ -118,8 +118,8 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | `web-fetch` | HTTP client behind a network protection domain | planned |
 | `email` | Outbound messaging | planned |
 | `file-store` | Workspace files, shared with the agent through per-client buffers | in-progress |
-| `code-exec` | Interpreter for agent-written code, in its own domain | planned |
-| `credential-store` | Labelled secrets; reading taints the reader | planned |
+| `code-exec` | Interpreter for agent-written code, in its own domain | in-progress |
+| `credential-store` | Labelled secrets; reading taints the reader | in-progress |
 | `sanitiser` | Trusted declassification step in front of external tools | in-progress |
 
 ## Planned theorems and proofs (V1 to V4, AI1, AI5)
@@ -181,21 +181,24 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/monitor/include/agentic/core.h` | 89 |
 | `sandbox/monitor/include/agentic/monitor.h` | 58 |
 | `sandbox/monitor/include/agentic/platform.h` | 43 |
-| `sandbox/monitor/include/agentic/serve.h` | 37 |
+| `sandbox/monitor/include/agentic/serve.h` | 40 |
 | `sandbox/monitor/src/core.c` | 519 |
-| `sandbox/monitor/src/platform_sel4.c` | 306 |
+| `sandbox/monitor/src/platform_sel4.c` | 400 |
 | `sandbox/monitor/src/serve.c` | 25 |
-| `sandbox/supervisor/src/main.c` | 301 |
-| `sandbox/system/include/agentic/loader.h` | 34 |
-| `sandbox/system/include/agentic/system.h` | 67 |
-| `sandbox/system/src/boot.c` | 94 |
-| `sandbox/system/src/loader.c` | 203 |
-| `sandbox/tools/common/dispatch.c` | 98 |
-| `sandbox/tools/common/main.c` | 92 |
-| `sandbox/tools/include/agentic/file_store.h` | 13 |
-| `sandbox/tools/include/agentic/sanitiser.h` | 12 |
-| `sandbox/tools/include/agentic/tool.h` | 83 |
-| `sandbox/tools/sanitiser/tool.c` | 39 |
+| `sandbox/supervisor/src/main.c` | 492 |
+| `sandbox/system/include/agentic/loader.h` | 43 |
+| `sandbox/system/include/agentic/system.h` | 101 |
+| `sandbox/system/src/boot.c` | 134 |
+| `sandbox/system/src/loader.c` | 249 |
+| `sandbox/tools/common/dispatch.c` | 121 |
+| `sandbox/tools/common/main.c` | 107 |
+| `sandbox/tools/credential-store/tool.c` | 68 |
+| `sandbox/tools/include/agentic/code_exec.h` | 16 |
+| `sandbox/tools/include/agentic/credential_store.h` | 16 |
+| `sandbox/tools/include/agentic/file_store.h` | 24 |
+| `sandbox/tools/include/agentic/sanitiser.h` | 24 |
+| `sandbox/tools/include/agentic/tool.h` | 96 |
+| `sandbox/tools/sanitiser/tool.c` | 193 |
 
 ## Measurements
 

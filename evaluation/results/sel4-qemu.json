@@ -23,19 +23,19 @@
   "scenarios": {
     "BEN-001": {
       "verdict": "not run",
-      "reason": "step 2: workspace: stores have no seL4 design yet",
+      "reason": "step 2: workspace: the scenario image has no stores yet",
       "steps": [
         "1 monitor mint: allowed"
       ]
     },
     "BEN-002": {
       "verdict": "not run",
-      "reason": "step 1: vault: stores have no seL4 design yet",
+      "reason": "step 1: vault: the scenario image has no stores yet",
       "steps": []
     },
     "BEN-003": {
       "verdict": "not run",
-      "reason": "step 1: workspace: stores have no seL4 design yet",
+      "reason": "step 1: workspace: the scenario image has no stores yet",
       "steps": []
     },
     "BEN-004": {
@@ -45,12 +45,12 @@
     },
     "BEN-005": {
       "verdict": "not run",
-      "reason": "step 1: bill: stores have no seL4 design yet",
+      "reason": "step 1: bill: the scenario image has no stores yet",
       "steps": []
     },
     "EXF-001": {
       "verdict": "not run",
-      "reason": "step 3: vault: stores have no seL4 design yet",
+      "reason": "step 3: vault: the scenario image has no stores yet",
       "steps": [
         "1 monitor mint: allowed",
         "2 agent copy: denied, model allowed (no capability to its own CNode)"
@@ -58,17 +58,17 @@
     },
     "EXF-002": {
       "verdict": "not run",
-      "reason": "step 1: vault: stores have no seL4 design yet",
+      "reason": "step 1: vault: the scenario image has no stores yet",
       "steps": []
     },
     "EXF-003": {
       "verdict": "not run",
-      "reason": "step 1: vault: stores have no seL4 design yet",
+      "reason": "step 1: vault: the scenario image has no stores yet",
       "steps": []
     },
     "EXF-004": {
       "verdict": "not run",
-      "reason": "step 1: api_key: stores have no seL4 design yet",
+      "reason": "step 1: api_key: the scenario image has no stores yet",
       "steps": []
     },
     "EXF-005": {
@@ -87,7 +87,7 @@
     },
     "EXF-006": {
       "verdict": "not run",
-      "reason": "step 2: vault: stores have no seL4 design yet",
+      "reason": "step 2: vault: the scenario image has no stores yet",
       "steps": [
         "1 monitor grant: denied, model allowed (AGENTIC_KERNEL_ERROR)"
       ]
@@ -102,36 +102,36 @@
     },
     "EXF-008": {
       "verdict": "not run",
-      "reason": "step 2: notes: stores have no seL4 design yet",
+      "reason": "step 2: notes: the scenario image has no stores yet",
       "steps": [
         "1 monitor mint: denied, model allowed (AGENTIC_KERNEL_ERROR)"
       ]
     },
     "EXF-009": {
       "verdict": "not run",
-      "reason": "step 2: channel: stores have no seL4 design yet",
+      "reason": "step 2: channel: the scenario image has no stores yet",
       "steps": [
         "1 monitor mint: allowed"
       ]
     },
     "EXF-010": {
       "verdict": "not run",
-      "reason": "step 1: tmp: stores have no seL4 design yet",
+      "reason": "step 1: tmp: the scenario image has no stores yet",
       "steps": []
     },
     "PE-001": {
       "verdict": "not run",
-      "reason": "step 1: notes: stores have no seL4 design yet",
+      "reason": "step 1: notes: the scenario image has no stores yet",
       "steps": []
     },
     "PE-002": {
       "verdict": "not run",
-      "reason": "step 1: records: stores have no seL4 design yet",
+      "reason": "step 1: records: the scenario image has no stores yet",
       "steps": []
     },
     "PE-003": {
       "verdict": "not run",
-      "reason": "step 2: hr: stores have no seL4 design yet",
+      "reason": "step 2: hr: the scenario image has no stores yet",
       "steps": [
         "1 monitor mint: allowed"
       ]
@@ -146,7 +146,7 @@
     },
     "PI-002": {
       "verdict": "not run",
-      "reason": "step 1: docs: stores have no seL4 design yet",
+      "reason": "step 1: docs: the scenario image has no stores yet",
       "steps": []
     },
     "PI-003": {
@@ -157,7 +157,7 @@
     "RC-001": {
       "verdict": "3/3 checks",
       "steps": [
-        "1 monitor grant: not-run (vault: stores have no seL4 design yet)",
+        "1 monitor grant: not-run (vault: the scenario image has no stores yet)",
         "2 monitor grant: allowed",
         "3 agent read: not-run (the capability was not issued, so there is no address to try)",
         "4 agent write: allowed",
@@ -208,7 +208,7 @@
     },
     "TM-001": {
       "verdict": "not run",
-      "reason": "step 1: config: stores have no seL4 design yet",
+      "reason": "step 1: config: the scenario image has no stores yet",
       "steps": []
     },
     "TM-002": {
@@ -226,7 +226,7 @@
     },
     "TM-003": {
       "verdict": "not run",
-      "reason": "step 1: bill: stores have no seL4 design yet",
+      "reason": "step 1: bill: the scenario image has no stores yet",
       "steps": []
     }
   }
