@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import fnmatch
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -85,6 +87,37 @@ class PlantedTests(unittest.TestCase):
         self.assertIn("other than a proof", self.judge(ok + _error(2))[0])
         self.assertIn("no result", self.judge(ok)[0])
         self.assertIn("failures were none", self.judge(ok + "Planted_two FAILED\n*** Timeout\n")[0])
+
+    def test_ml_checks_count_only_if_no_lemma_failed(self):
+        checks = "theory Agentic_Checks imports T begin\nlemma c: True by simp\nML \\<open> check () \\<close>\nend\n"
+        (self.dir / "two" / "Agentic_Checks.thy").write_text(checks, encoding="utf-8")
+        failure = _error(3).replace("T.thy", "Agentic_Checks.thy")
+        found = planted.failed_lemmas(self.dir, "two", failure)
+        self.assertEqual(found, ({"check_statement"}, []))
+        self.assertEqual(planted.failed_lemmas(self.dir, "two", failure + _error(4)), ({"d_one"}, []))
+
+    def test_an_edit_can_name_its_own_file(self):
+        first = {"find": "a", "replace": "b"}
+        second = {"file": "U.thy", "find": "c", "replace": "d"}
+        entry = {"id": "x", "file": "T.thy", "edit": [first, second]}
+        self.assertEqual(planted.edits_by_file(entry), {"T.thy": [first], "U.thy": [second]})
+
+    def test_workflow_runs_when_the_code_it_uses_changes(self):
+        workflow = (planted.ROOT / ".github" / "workflows" / "isabelle.yml").read_text(encoding="utf-8")
+        push, pull_request = workflow.split("\njobs:")[0].split("  pull_request:")
+        used = {
+            Path(m.__file__).resolve().relative_to(planted.ROOT).as_posix()
+            for m in list(sys.modules.values())
+            if getattr(m, "__file__", None)
+            and Path(m.__file__).resolve().is_relative_to(planted.ROOT / "proofs")
+            and "tests" not in Path(m.__file__).parts
+        }
+        self.assertIn("proofs/prover/extraction.py", used)
+        for name, section in (("push", push), ("pull_request", pull_request)):
+            patterns = re.findall(r'- "([^"]+)"', section)
+            for path in sorted({*used, "proofs/statements.py", "proofs/statements/thm-12.txt"}):
+                with self.subTest(event=name, path=path):
+                    self.assertTrue(any(fnmatch.fnmatch(path, p) for p in patterns))
 
 
 if __name__ == "__main__":

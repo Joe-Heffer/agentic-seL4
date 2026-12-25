@@ -2,8 +2,9 @@
 #
 # Each entry replaces `find`, which must occur exactly once in `file`, with
 # `replace`. `caught_by` names a lemma (theory errors) or a scenario or unit
-# test (model errors) that must fail as a result. Isabelle stops at the first proof
-# that breaks, so name that one. proofs/planted.py runs them.
+# test (model errors) that must fail as a result, or check_statement for the ML
+# checks in Agentic_Checks.thy. Isabelle stops at the first proof that breaks, so
+# name that one. An edit may name a `file` of its own. proofs/planted.py runs them.
 
 # ---------------------------------------------------------------------------
 # Transitions in the Isabelle model
@@ -49,6 +50,49 @@ find = '(if f_taint s p \<subseteq> f_taint s q then add_rights clr q x R s else
 replace = '(add_rights clr q x R s)'
 caught_by = "high_action"
 
+[[theory]]
+id = "narrow_adds_rights"
+description = "Narrowing gives the rights asked for, whether or not the domain held them"
+file = "Agentic_Dynamic_Flow.thy"
+find = '(x := f_auth s p x \<inter> R))\<rparr>"'
+replace = '(x := R))\<rparr>"'
+caught_by = "flow_ok_request"
+
+[[theory]]
+id = "revoke_does_nothing"
+description = "Revoking a capability leaves the rights in place"
+file = "Agentic_Dynamic_Flow.thy"
+find = '(x := {}))\<rparr>"'
+replace = '(x := f_auth s p x))\<rparr>"'
+caught_by = "request_consistent"
+
+[[theory]]
+id = "wipe_does_nothing"
+description = "Wiping an object leaves its contents in place"
+file = "Agentic_Dynamic_Flow.thy"
+find = '(Wipe_Obj x) s = s\<lparr>f_data := (f_data s)(x := [])\<rparr>"'
+replace = '(Wipe_Obj x) s = s"'
+caught_by = "request_consistent"
+
+[[theory]]
+id = "write_keeps_label"
+description = "A write does not raise the label of the object"
+file = "Agentic_Dynamic_Flow.thy"
+find = '''see p Done (s\<lparr>f_data := (f_data s)(x := [d]),
+                        f_label := (f_label s)(x := f_label s x \<union> f_taint s p)\<rparr>)'''
+replace = 'see p Done (s\<lparr>f_data := (f_data s)(x := [d])\<rparr>)'
+caught_by = "low_action"
+
+[[theory]]
+id = "call_does_not_taint"
+description = "Calling a tool does not taint the caller"
+file = "Agentic_Dynamic_Flow.thy"
+find = '''then raise_taint clr p (f_label s x)
+        (see p'''
+replace = '''then
+        (see p'''
+caught_by = "low_action"
+
 # ---------------------------------------------------------------------------
 # Definitions that decide what the theorem says
 # ---------------------------------------------------------------------------
@@ -78,6 +122,14 @@ replace = 'None"'
 caught_by = "low_data"
 
 [[theory]]
+id = "observer_sees_no_domains"
+description = "The observer cannot see any domain, so nothing can leak to it"
+file = "Agentic_Dynamic_Flow.thy"
+find = 'if f_taint s p \<subseteq> L then Some (f_taint s p, f_auth s p, f_seen s p) else None"'
+replace = 'None"'
+caught_by = "low_same"
+
+[[theory]]
 id = "nothing_is_tight"
 description = "No configuration is tight, so the theorem holds vacuously"
 file = "Agentic_Dynamic_Flow.thy"
@@ -86,7 +138,7 @@ replace = '"tight clr lab \<equiv> \<forall>x. \<exists>C. clr x = Some C \<and>
 caught_by = "dynamic_permission_noninterference_nonvacuous"
 
 # ---------------------------------------------------------------------------
-# Weakened statements, which only the restatements in Agentic_Checks.thy catch
+# Weakened statements, which only Agentic_Checks.thy catches
 # ---------------------------------------------------------------------------
 
 [[theory]]
@@ -126,6 +178,88 @@ replace = 'lemma witness_original:'
 [[theory.edit]]
 find = 'section \<open>The configuration condition is needed\<close>'
 replace = 'lemma dynamic_permission_noninterference_nonvacuous: "True" by simp'
+
+[[theory]]
+id = "empty_counterexample"
+description = "The counterexample for one hypothesis is replaced by a trivial lemma"
+file = "Agentic_Dynamic_Flow.thy"
+caught_by = "needed_low_equiv"
+
+[[theory.edit]]
+find = 'lemma low_equiv_needed:'
+replace = '''
+lemma low_equiv_needed: "True" by simp
+
+lemma counterexample_original:'''
+
+[[theory]]
+id = "empty_needed_lemma"
+description = "The lemma that says a hypothesis is needed is replaced by a trivial one"
+file = "Agentic_Checks.thy"
+find = 'lemma needed_low_equiv:'
+replace = '''
+lemma needed_low_equiv: "True" by simp
+
+lemma needed_original:'''
+caught_by = "check_statement"
+
+[[theory]]
+id = "unquoted_hypothesis"
+description = "The theorem and its restatement also assume False, written without quotes"
+file = "Agentic_Dynamic_Flow.thy"
+caught_by = "check_statement"
+
+[[theory.edit]]
+find = 'theorem dynamic_permission_noninterference:'
+replace = 'theorem noninterference_original:'
+
+[[theory.edit]]
+find = 'by (intro dynamic_permission_noninterference flow_ok_boot)'
+replace = 'by (intro noninterference_original flow_ok_boot)'
+
+[[theory.edit]]
+find = 'section \<open>Link to the capability-level model\<close>'
+replace = '''
+theorem dynamic_permission_noninterference:
+  assumes "tight clr (f_label s)" "flow_ok clr s" "flow_ok clr t" "low_equiv L s t" False
+  shows "low_equiv L (run clr prog es s) (run clr prog es t)"
+  using assms(5) by simp
+'''
+
+[[theory.edit]]
+file = "Agentic_Checks.thy"
+find = 'and "flow_ok clr t" and "low_equiv L s t"'
+replace = 'and "flow_ok clr t" and "low_equiv L s t" and False'
+
+[[theory]]
+id = "hypothesis_in_conclusion"
+description = "The theorem and its restatement also assume False, inside the conclusion"
+file = "Agentic_Dynamic_Flow.thy"
+caught_by = "check_statement"
+
+[[theory.edit]]
+find = 'theorem dynamic_permission_noninterference:'
+replace = 'theorem noninterference_original:'
+
+[[theory.edit]]
+find = 'by (intro dynamic_permission_noninterference flow_ok_boot)'
+replace = 'by (intro noninterference_original flow_ok_boot)'
+
+[[theory.edit]]
+find = 'section \<open>Link to the capability-level model\<close>'
+replace = '''
+theorem dynamic_permission_noninterference:
+  assumes "tight clr (f_label s)" "flow_ok clr s" "flow_ok clr t" "low_equiv L s t"
+  shows "False \<longrightarrow> low_equiv L (run clr prog es s) (run clr prog es t)"
+  by simp
+'''
+
+[[theory.edit]]
+file = "Agentic_Checks.thy"
+find = '''
+  shows "low_equiv L (run'''
+replace = '''
+  shows "False \<longrightarrow> low_equiv L (run'''
 
 # ---------------------------------------------------------------------------
 # The Python reference model (sandbox/model/agentic_model/monitor.py)

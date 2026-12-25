@@ -29,7 +29,7 @@ make audit-proofs                   # audit theories, ML blocks, plan.toml theor
 python3 proofs/audit.py --strict    # also fail if any sorry/oops exists
 python3 proofs/audit.py --json      # machine-readable output
 make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
-make check-planted                  # plant deliberate errors and check that each is caught (about a minute, needs Isabelle)
+make check-planted                  # plant deliberate errors and check that each is caught (about three minutes, needs Isabelle)
 make statements                     # rewrite statements/ after an intended change of meaning
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals

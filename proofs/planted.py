@@ -36,6 +36,7 @@ THEORIES = ROOT / "proofs" / "theories"
 MONITOR = Path("sandbox/model/agentic_model/monitor.py")
 SESSION = "Agentic_seL4"
 BASELINE = "baseline"
+CHECK_STATEMENT = "check_statement"
 # A broken proof can loop, so give up on a session well before the build job does.
 SESSION_TIMEOUT_S = 240
 
@@ -55,8 +56,16 @@ def load(register: Path = REGISTER) -> dict:
     return data
 
 
-def plant(source: str, entry: dict) -> str:
+def edits_by_file(entry: dict) -> dict[str, list[dict]]:
+    """The edits of a theory error. An edit may name a file other than the entry's."""
+    found: dict[str, list[dict]] = {}
     for edit in entry.get("edit") or [entry]:
+        found.setdefault(edit.get("file", entry["file"]), []).append(edit)
+    return found
+
+
+def plant(source: str, entry: dict, edits: list[dict] | None = None) -> str:
+    for edit in edits or [entry]:
         if (count := source.count(edit["find"])) != 1:
             raise PlantError(f"{entry['id']}: text to replace occurs {count} times, wanted 1: {edit['find']!r}")
         source = source.replace(edit["find"], edit["replace"])
@@ -77,9 +86,9 @@ def prepare(directory: Path, data: dict, theories: Path = THEORIES) -> None:
         target.mkdir(parents=True)
         for path in theories.glob("*.thy"):
             shutil.copy(path, target)
-        if entry:
-            path = target / entry["file"]
-            path.write_text(plant(path.read_text(encoding="utf-8"), entry), encoding="utf-8")
+        for file, edits in edits_by_file(entry).items() if entry else ():
+            path = target / file
+            path.write_text(plant(path.read_text(encoding="utf-8"), entry, edits), encoding="utf-8")
         text, renamed = re.subn(rf"\bsession {SESSION}\b", f"session Planted_{name}", root)
         text, timed = re.subn(r"\btimeout = \d+", f"timeout = {SESSION_TIMEOUT_S}", text)
         if (renamed, timed) != (1, 1):
@@ -90,20 +99,28 @@ def prepare(directory: Path, data: dict, theories: Path = THEORIES) -> None:
 
 
 def failed_lemmas(directory: Path, name: str, log: str) -> tuple[set[str], list[str]]:
-    """Lemmas with an error in a session, and any errors that are not in a lemma."""
+    """Lemmas with an error in a session, and any errors that are not in a lemma.
+
+    The ML checks in Agentic_Checks.thy fail whenever a lemma they cover does, so
+    they count, as CHECK_STATEMENT, only if no lemma failed.
+    """
     lemmas: set[str] = set()
+    checks_failed = False
     elsewhere: list[str] = []
     errors = set(re.findall(rf"\(line (\d+) of \"[^\"]*/{name}/(\w+)\.thy\"\)", log))
     for line, theory in sorted((int(n), t) for n, t in errors):
         source = (directory / name / f"{theory}.thy").read_text(encoding="utf-8")
         command = [m for m in _TOP_LEVEL_CMD_RE.finditer(source) if source.count("\n", 0, m.start()) < line][-1]
         if command.group().strip() == "ML" and theory == CHECK_THEORY:
-            continue  # the oracle check fails whenever a lemma it covers does
+            checks_failed = True
+            continue
         before = [p for p in extract_premises(theory, source, theory) if p.line <= line]
         if before and before[-1].kind in _LEMMA_KINDS:
             lemmas |= {p.name for p in before if p.line == before[-1].line}
         else:
             elsewhere.append(f"{theory}.thy:{line}")
+    if checks_failed and not lemmas and not elsewhere:
+        lemmas.add(CHECK_STATEMENT)
     return lemmas, sorted(elsewhere)
 
 
