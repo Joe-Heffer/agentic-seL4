@@ -13,6 +13,7 @@ on:
       - "sandbox/**"
       - "proofs/**"
       - "hpc/**"
+      - "experiments/**"
       - "agentlog/**"
       - "evaluation/**"
       - "**/*.md"
@@ -30,6 +31,7 @@ on:
       - "sandbox/**"
       - "proofs/**"
       - "hpc/**"
+      - "experiments/**"
       - "agentlog/**"
       - "evaluation/**"
       - "**/*.md"
@@ -55,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Run ShellCheck
-        run: shellcheck --severity=warning scripts/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch
+        run: shellcheck --severity=warning scripts/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch experiments/*/*.sh
 
   workflows:
     name: actionlint

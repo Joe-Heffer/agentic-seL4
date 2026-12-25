@@ -13,6 +13,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 IMAGE="$(sed -n 's/^: "${SEL4_IMAGE:=\(.*\)}"$/\1/p' "$ROOT/scripts/sel4.sh")"
+[ -n "${SEL4_IMAGE:-$IMAGE}" ] || { echo "no image name found in scripts/sel4.sh" >&2; exit 1; }
 
 run_one() {
     local name="$1" dir="$ROOT/workspace/kernel-questions-$1_build" mcs=OFF cross=()
@@ -23,12 +24,11 @@ run_one() {
     esac
     mkdir -p "$dir"
     cd "$dir"
-    if [ ! -f build.ninja ]; then
-        cmake -G Ninja -DSEL4_WORKSPACE="$ROOT/workspace" -DEXPERIMENT_MCS="$mcs" \
-            -DEXPERIMENT_PLATFORM="${name%-mcs}" "${cross[@]}" \
-            -DCMAKE_TOOLCHAIN_FILE="$ROOT/workspace/kernel/gcc.cmake" \
-            -C "$HERE/settings.cmake" "$HERE"
-    fi
+    # Every time, so that a build directory never keeps old settings.
+    cmake -G Ninja -DSEL4_WORKSPACE="$ROOT/workspace" -DEXPERIMENT_MCS="$mcs" \
+        -DEXPERIMENT_PLATFORM="${name%-mcs}" "${cross[@]}" \
+        -DCMAKE_TOOLCHAIN_FILE="$ROOT/workspace/kernel/gcc.cmake" \
+        -C "$HERE/settings.cmake" "$HERE"
     ninja
     # A kernel with hypervisor support starts in EL2, which QEMU's board leaves
     # out by default, and the generated script does not ask for.
@@ -37,11 +37,12 @@ run_one() {
 }
 
 if [ "${1:-}" = --one ]; then
-    run_one "$2"
+    run_one "${2:?--one needs a configuration}"
     exit
 fi
 [ "$#" -gt 0 ] || set -- pc99 pc99-mcs zynqmp zynqmp-mcs
 
+mkdir -p "$ROOT/workspace"
 declare -A pids
 for name in "$@"; do
     case "$name" in pc99 | pc99-mcs | zynqmp | zynqmp-mcs | spike | spike-mcs) ;; *) echo "unknown: $name" >&2; exit 1 ;; esac

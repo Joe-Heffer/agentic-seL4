@@ -46,7 +46,7 @@ The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buff
 1. Allocate the agent’s CNode and pass it with `process_config_cnode`.
 2. Put capabilities into it with `seL4_CNode_Mint`. The helper `sel4utils_mint_cap_to_process` relies on fields that are set only when `sel4utils` creates the CSpace.
 3. Give the agent a fault endpoint with write and grant-reply rights only, separate from the control endpoint. `serve.c` ignores badges today, so a fault sent to the control endpoint would be read as a request.
-4. Create the page tables for the buffer window at boot, and reserve that window. On x86-64 and AArch64, `Page_Map` replaces a page that is already mapped there without reporting an error. The first version of the experiment overwrote the agent’s stack this way. RISC-V returns `seL4_DeleteFirst` instead.
+4. Create the page tables for the buffer window at boot, and reserve that window. On x86-64 and AArch64, `Page_Map` replaces a page that is already mapped there without reporting an error. The first version of the experiment overwrote the agent’s stack this way. RISC-V returns `seL4_DeleteFirst` for a different page. On all three, mapping the same frame capability again at the same address works and replaces its rights (`B3`, `B4`).
 5. Remove the calls that use `SEL4UTILS_TCB_SLOT` from the agent.
 
 Move to capDL for the reference design. The capability distribution is then a file that can be reviewed, and the monitor holds only what the file lists. A root task that becomes the monitor keeps all untyped memory and every initial capability, unless it deletes them. The proposal for question 3 works under both, so the change does not affect the monitor.
@@ -136,7 +136,7 @@ The experiment ran this sequence. After the revocation, the agent’s read fault
 
 * **A fault handler.** A domain that touches a revoked buffer stops with a fault until something answers. RC-001 checks that the agent is running, so the slice should check that first and then have the agent touch the buffer.
 * **A second buffer for the vault.** RC-001 begins by reading a `store`. How a store is reached on seL4 is not designed. The slice can use a second labelled buffer.
-* **The rights of all live grants together.** `core.c` passes `map` the rights of the newest grant only. If a domain holds both a read and a read-write grant to one buffer, the last call decides its access. The core should compute the union for the pair of domain and buffer.
+* **The rights of all live grants together.** A domain can hold both a read and a read-write grant to one buffer, but it has one mapping. `core.c` therefore computes the union for the pair of domain and buffer, both when it grants access and when it cleans up. Otherwise, revoking the read-write grant would leave the page writable.
 * **Cacheable mappings in every domain.** The experiment mapped the buffer as cacheable memory everywhere. The capDL loader’s source describes how an uncached mapping can miss zeroes that are still in the cache.
 
 **Alternatives.**
@@ -176,7 +176,7 @@ The intermediate needs **all** rights, because `CancelBadgedSends` refuses a cap
 **Evidence.**
 
 * Copies that a domain makes of an endpoint capability are siblings of the one it was given. All are children of the intermediate. Deleting the domain’s own capability therefore leaves the copies, and a later revocation of the intermediate still removes them (`C2`, `C3`).
-* `seL4_CNode_Mutate` cannot do this. Its call takes no rights (`object-api.xml`), although `cspace.tex` says that it can reduce them. `Mutate` and `Rotate` also refuse every endpoint capability (`updateCapData` with `preserve` set; `C0`). The kernel has no atomic exchange for an endpoint capability.
+* `seL4_CNode_Mutate` cannot do this. Its call takes no rights (`object-api.xml`), although `cspace.tex` says that it can reduce them. `Mutate` and `Rotate` also refuse every endpoint capability, with or without a badge: `updateCapData` returns a null capability for any endpoint when `preserve` is set. `C0` shows this for a badged one. The kernel has no atomic exchange for an endpoint capability.
 * `Page_Map` on a page that is already mapped at the same address replaces its rights in one call (`vspace.tex`, “Mapping Attributes”; `B3`, `B4`). The holder needs no capability for this and never loses the mapping.
 
 **Recommendation.** The holder is stopped throughout.
@@ -216,7 +216,7 @@ The intermediate needs **all** rights, because `CancelBadgedSends` refuses a cap
 
 **Confidence.** High that this prevents copies. Medium that no planned tool needs them.
 
-**Effect on the model and theorems.** The model’s `copy` and `transfer` allow more than the system would. That is safe for `THM-01` to `THM-10`. `THM-11` is affected: `step_sys` in `Agentic_Refinement.thy` requires the implementation to do exactly what the model does, and `DCopy` in `Agentic_Flow_System.thy` is always available. Either the model gets a setting that turns copying off, or the obligation is weakened to allow a refusal. PE-002, TM-002, EXF-001, EXF-007 and EXF-008 use `copy` or `transfer`, so the `sel4-qemu` backend (#64) needs an expected result of “refused” for those steps.
+**Effect on the model and theorems.** The model’s `copy` and `transfer` allow more than the system would. That is safe for `THM-01` to `THM-10`. `THM-11` is affected: `step_sys` in `proofs/theories/skeleton/Agentic_Refinement.thy` requires the implementation to do exactly what the model does, and `DCopy` in `proofs/theories/skeleton/Agentic_Flow_System.thy` is always available. Either the model gets a setting that turns copying off, or the obligation is weakened to allow a refusal. PE-002, TM-002, EXF-001, EXF-007 and EXF-008 use `copy` or `transfer`, so the `sel4-qemu` backend (#64) needs an expected result of “refused” for those steps.
 
 ## 7. Stopping a domain and calls in flight
 

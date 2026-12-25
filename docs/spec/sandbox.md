@@ -79,9 +79,9 @@ If the language model runs on a remote service, every prompt sent to it carries 
 | --- | --- | --- |
 | `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For buffers, the monitor maps its frame capability for that domain into the holder’s VSpace with the granted rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. How a store is reached is not designed yet |
 | `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. | `seL4_CNode_Mint` |
-| `narrow(slot, rights)` | Removes rights from a capability while the holder runs. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, mint a reduced copy from the monitor’s intermediate, revoke and delete the old slot, move the new copy into place |
+| `narrow(slot, rights)` | Removes rights from a capability while the holder runs. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, mint a reduced copy from the monitor’s intermediate, revoke and delete the old slot, move the new copy into place. For buffers, map the frame again with the rights that the holder’s live grants still give together, or unmap it if none are left |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
-| `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state, plus replacing the holder’s own capability with a reduced copy (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) |
+| `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For endpoints, also replace the holder’s own capability with a reduced copy (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`). For buffers, also map the frame again or unmap it, as for `narrow` |
 | `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint |
 
 ### Passing a capability on
@@ -113,7 +113,7 @@ Agents and the monitor send tool servers the messages in [`tool.h`](../../sandbo
 
 ## Revocation clean-up protocol (C2)
 
-`seL4_CNode_Revoke` empties slots and nothing else. The monitor runs the following sequence for every revocation, narrowing and taint-triggered cut-off. For a cut-off, step 2 deletes the holder’s own capability and leaves its descendants:
+`seL4_CNode_Revoke` empties slots and nothing else. The monitor runs the following sequence for every revocation, narrowing and taint-triggered cut-off. For a cut-off of an endpoint, step 2 deletes the holder’s own capability and leaves its descendants. For a cut-off of a buffer, step 2 changes only the holder’s mapping:
 
 ```mermaid
 sequenceDiagram
@@ -124,7 +124,7 @@ sequenceDiagram
 
     Sup->>Mon: revoke(slot) / narrow / taint cut-off
     Mon->>Agent: 1. Suspend affected threads (seL4_TCB_Suspend)
-    Mon->>Mon: 2. Revoke &amp; delete intermediate cap, or unmap the buffer
+    Mon->>Mon: 2. Revoke &amp; delete intermediate cap, or unmap or remap the buffer
     Mon->>Mon: 3. Wipe per-client shared buffers (label stays fixed)
     Mon->>Tool: 4. Drain queued messages for revoked badge
     Tool-->>Mon: Queue cleared (ack)
@@ -139,7 +139,7 @@ sequenceDiagram
 ```
 
 1. **Suspend** every thread of every domain that holds an affected capability (`seL4_TCB_Suspend`), so that nothing races the clean-up.
-2. **Remove access.** For an endpoint, revoke and delete the capability in the monitor’s intermediate slot. For a buffer, unmap the monitor’s frame capability for that domain (`seL4_X86_Page_Unmap` or `seL4_ARM_Page_Unmap`). The monitor keeps the frame capability for later grants.
+2. **Remove access.** For an endpoint, revoke and delete the capability in the monitor’s intermediate slot. For a buffer, unmap the monitor’s frame capability for that domain (`seL4_X86_Page_Unmap` or `seL4_ARM_Page_Unmap`). If the holder’s live grants still give it some access, map the frame again with those rights instead. The monitor keeps the frame capability for later grants.
 3. **Wipe buffers.** Shared buffers are allocated per client, so once the client has gone the monitor zeroes the buffer through its own mapping (RC-001). If the client’s taint is above the buffer’s label, the server would learn of it from the wipe, so the buffer is zeroed at the next grant instead. Its label stays the same.
 4. **Drain queues.** The monitor tells each affected tool server to drop queued messages carrying the revoked badge, and waits for acknowledgement (RC-002).
 5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003, RC-004).

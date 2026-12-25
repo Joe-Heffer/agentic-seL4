@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including capabilities with many descendants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 1247 non-blank lines in 14 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 1253 non-blank lines in 14 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -174,7 +174,7 @@ Results on the `model` backend. Run `make scenarios` for step-by-step output.
 | --- | --- |
 | `sandbox/monitor/include/agentic/core.h` | 89 |
 | `sandbox/monitor/include/agentic/monitor.h` | 58 |
-| `sandbox/monitor/include/agentic/platform.h` | 37 |
+| `sandbox/monitor/include/agentic/platform.h` | 43 |
 | `sandbox/monitor/include/agentic/serve.h` | 17 |
 | `sandbox/monitor/src/core.c` | 491 |
 | `sandbox/monitor/src/platform_sel4.c` | 131 |

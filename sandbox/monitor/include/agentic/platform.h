@@ -24,17 +24,23 @@ bool agentic_plat_resume(agentic_pd_id_t pd);
 bool agentic_plat_install(agentic_pd_id_t holder, uint32_t slot, agentic_object_id_t object,
                           uint32_t rights, uint32_t badge);
 
-/* Remove the capability and everything derived from it. */
+/* Remove the capability and everything derived from it. For a buffer this only
+ * forgets the grant: the core calls `unmap` or `map` next to take the access
+ * away. */
 bool agentic_plat_revoke(agentic_pd_id_t holder, uint32_t slot);
 
-/* Remove everything derived from the capability, and reduce its rights. */
+/* Remove everything derived from the capability, and reduce its rights. For a
+ * buffer the core calls `unmap` or `map` next, as for `revoke`. */
 bool agentic_plat_narrow(agentic_pd_id_t holder, uint32_t slot, uint32_t rights);
 
-/* Reduce the holder's own rights and keep what was derived from them. */
+/* Reduce the holder's own rights and keep what was derived from them. For a
+ * buffer the core calls `unmap` or `map` next, as for `revoke`. */
 bool agentic_plat_cut_off(agentic_pd_id_t holder, uint32_t slot, uint32_t rights);
 
-/* Buffers. `map` runs after `install`, and replaces the domain's mapping with one
- * that has exactly these rights. It fails for write without read, which the
+/* Buffers, through the frame capability that the monitor keeps for the domain.
+ * `map` runs after `install`, and when a domain loses some of its rights. It
+ * replaces the domain's mapping with one that has exactly these rights: those of
+ * all its live grants together. It fails for write without read, which the
  * hardware does not offer. */
 bool agentic_plat_map(agentic_pd_id_t pd, agentic_object_id_t object, uint32_t rights);
 bool agentic_plat_unmap(agentic_pd_id_t pd, agentic_object_id_t object);

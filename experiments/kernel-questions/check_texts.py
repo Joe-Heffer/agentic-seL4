@@ -1,6 +1,8 @@
 # What each experiment must print, in order. Each line is a regular expression.
-# scripts/check_run.py reads the names below without running this.
-finish_completion_text = """result L1 capabilities besides the harness and fault endpoints: 0
+# scripts/check_run.py reads the names below without running this. It skips output
+# that no line matches, so the last result line lists all of S1 to S3 for
+# MCS. The debug kernel prints messages of its own between them.
+finish_completion_text = r"""result L1 capabilities besides the harness and fault endpoints: 0
 result L2 copy without a CNode capability fails as an invalid capability: 1
 result L3 capabilities received without a CNode capability: 0
 result L4 copy with a CNode capability works: 1
@@ -32,6 +34,6 @@ result M6 the same after suspending the sender: 0
 result M7 the server gets the same call twice: 1
 result M8 the caller sees only the second reply: 1
 result M9 without suspension a revoked caller still gets its reply: 1
-result S(3 the server gets the same call twice: 0| not MCS)
+result S( not MCS|1 stopped caller runs after the reply: 0[\s\S]*?result S2 once restored it gets the first reply: 1[\s\S]*?result S3 the server gets the same call twice: 0)
 experiment: done"""
 start_completion_text = "experiment: "

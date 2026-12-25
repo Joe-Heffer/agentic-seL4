@@ -336,7 +336,8 @@ static void buffer(void)
 
     /* Write without read is not a mapping that the hardware offers. */
     OK(seL4_ARCH_Page_Map(client, pd, BUFFER_VADDR, seL4_CapRights_new(0, 0, 0, 1), attributes));
-    result("B5", "mapped write-only: write faults", run(CMD_WRITE, BUFFER_VADDR, 1).fault);
+    e = run(CMD_WRITE, BUFFER_VADDR, 1);
+    result("B5", "mapped write-only: write faults", e.fault && e.label == seL4_Fault_VMFault);
     OK(seL4_ARCH_Page_Map(client, pd, BUFFER_VADDR, seL4_ReadWrite, attributes));
 
     /* Revoke: suspend, unmap, wipe, resume. The probe was waiting for a reply,
@@ -356,8 +357,9 @@ static void buffer(void)
 
     /* Deleting the mapped capability unmaps too. */
     OK(seL4_CNode_Delete(ROOT, client, DEPTH));
+    e = run(CMD_READ, BUFFER_VADDR, 0);
     result("B8", "after deleting the monitor's capability: read faults",
-           run(CMD_READ, BUFFER_VADDR, 0).fault);
+           e.fault && e.label == seL4_Fault_VMFault);
 }
 
 /* C: replacing one endpoint capability. */

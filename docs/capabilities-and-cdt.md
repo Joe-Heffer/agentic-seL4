@@ -16,13 +16,15 @@ All take a CNode capability to operate on, a slot index and a depth (the number 
 
 ## Why the CDT matters for agent safeguards
 
-A supervisor that holds the original capability can hand an agent component a derived, rights-reduced and badged capability (via a per-grant intermediate slot the monitor keeps), and later call `Revoke` on the intermediate copy to remove the agent’s access—including any copies the agent made of it—while keeping its own original intact. This works for badged endpoint capabilities. Copies of a frame capability are siblings, so for shared buffers the monitor keeps every frame capability and gives the agent only a mapping ([sandbox specification](spec/sandbox.md#state-the-monitor-keeps)). The badge tells a server which client sent a message. Both properties are enforced by the kernel rather than by the agent’s cooperation.
+A supervisor that holds the original capability can hand an agent component a derived, rights-reduced and badged capability (via a per-grant intermediate slot the monitor keeps), and later call `Revoke` on the intermediate copy to remove the agent’s access—including any copies the agent made of it—while keeping its own original intact. This works for badged endpoint capabilities. Copies of a frame capability are siblings, so for shared buffers the monitor keeps every frame capability and gives the agent only a mapping ([sandbox specification](spec/sandbox.md#state-the-monitor-keeps)). The diagram shows the endpoint case. The badge tells a server which client sent a message. Both properties are enforced by the kernel rather than by the agent’s cooperation.
 
 ```mermaid
 flowchart TD
-    Orig["Monitor original capability<br/>(full rights, unbadged)"] -->|"seL4_CNode_Copy<br/>(per-grant slot)"| Inter["Monitor intermediate copy<br/>(revoke target)"]
-    Inter -. "seL4_CNode_Revoke deletes subtree" .-> AgentCap["Agent capability<br/>(badged, reduced rights)"]
-    AgentCap -->|"seL4_CNode_Copy<br/>(by agent)"| Derived["Agent’s derived copy<br/>(also deleted on revoke)"]
+    Orig["Monitor original endpoint capability<br/>(full rights, unbadged)"] -->|"seL4_CNode_Mint<br/>(per-grant slot)"| Inter["Monitor intermediate capability<br/>(badged, revoke target)"]
+    Inter -->|"seL4_CNode_Copy<br/>(reduced rights)"| AgentCap["Agent capability<br/>(same badge, reduced rights)"]
+    AgentCap -->|"seL4_CNode_Copy<br/>(by agent)"| Derived["Agent’s derived copy<br/>(same badge)"]
+    Inter -. "seL4_CNode_Revoke deletes" .-> AgentCap
+    Inter -. "seL4_CNode_Revoke deletes" .-> Derived
 ```
 
 ## Experiments to try
