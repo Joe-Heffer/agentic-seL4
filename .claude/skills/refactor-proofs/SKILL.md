@@ -5,11 +5,11 @@ description: Restructure, shorten or generalise Isabelle/HOL proofs in proofs/th
 
 # Refactor Isabelle proofs
 
-A refactoring changes how something is proved, never what is proved. Isabelle confirms that the new proof is valid. `python3 -m proofs.statements` confirms that the theorem, its witness and the definitions behind them still have their approved text.
+A refactoring changes how something is proved, never what is proved. Isabelle confirms that the new proof is valid. `Agentic_Checks.thy`, the snapshots in `proofs/statements/` and the planted errors guard what the proved theorems say. Theorems that are only `stated` have no such guard, so compare their statements in the diff yourself.
 
 ## Rules
 
-* **Never run `python3 -m proofs.statements --update` during a refactoring** to make a failure go away. If a statement or definition has to change, stop and ask a human.
+* **Never run `make statements` or edit a statement in `Agentic_Checks.thy` during a refactoring** to make a failure go away. If a statement or definition has to change, stop and ask a human.
 * **One kind of change per commit.** Keep a move or rename apart from a rewrite, so that each diff can be read.
 * **Do not merge the models** in `Agentic_Semantics.thy`, `Agentic_Dynamic_Flow.thy` and `Agentic_Flow_System.thy`. Their differences are open design questions in `docs/spec/proofs.md`.
 * **Leave the frozen benchmarks alone.** `benchmarks/proving/` names constants from the theories.
@@ -19,7 +19,7 @@ A refactoring changes how something is proved, never what is proved. Isabelle co
 ### 1. Record a baseline
 
 ```sh
-make audit-proofs     # statements, style and axioms
+make audit-proofs     # statements, axioms and style
 make check-proofs     # note the session's elapsed time
 make check-skeleton   # note the number of sorry placeholders
 ```
@@ -44,7 +44,7 @@ Lines saved are a guide, not the goal. Stop if the shorter proof is slower, or h
 * Add `--sledgehammer` to look for a shorter proof of a goal whose proof you replaced with `sorry`. Prefer a suggestion that uses `simp`, `auto` or `blast` with few facts. Avoid `smt`, and `metis` with a long list of facts.
 * Use `auto` only to finish a goal. Name every variable that the proof mentions.
 * Prove the general result, then derive each old lemma from it under its old name. Remove the old name in a later commit, once nothing uses it.
-* Run `python3 -m proofs.lint` for lemmas that nothing uses. A warning is a question: some results are meant for readers, and some skeleton lemmas are waiting for the proofs that will use them.
+* Run `python3 proofs/lint.py` for lemmas that nothing uses. A warning is a question: some results are meant for readers, and some skeleton lemmas are waiting for the proofs that will use them.
 
 ### 4. Verify
 
@@ -52,10 +52,12 @@ Lines saved are a guide, not the goal. Stop if the shorter proof is slower, or h
 make audit-proofs
 make check-proofs
 make check-skeleton
+make check-planted    # about three minutes
 make progress && make test
 ```
 
-* `python3 -m proofs.statements` must report 0 differences.
+* `git diff proofs/statements/` must be empty.
+* If a planted error is now caught by a different lemma, update its `caught_by`. If it is no longer caught at all, the refactoring is wrong.
 * The number of `sorry` placeholders must not rise.
 * If the session is clearly slower than the baseline, find the cause before going on.
 
@@ -69,4 +71,4 @@ make progress && make test
 
 * A registered statement, witness or definition would have to change.
 * A lemma turns out to be false in its general form, and the fix is a new assumption.
-* `proofs.statements` rejects a command such as `notation` or `context assumes`, and you cannot avoid using it.
+* A planted error is no longer caught.

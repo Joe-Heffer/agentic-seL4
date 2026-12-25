@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs check-skeleton agents docs docs-serve clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs check-skeleton agents docs docs-serve clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -69,20 +69,31 @@ evaluate:
 progress:
 	@python3 scripts/progress.py
 
-# Static audit of Isabelle/HOL theories, theorem status, AI provenance, approved
-# statements and proof style.
+# Static audit of Isabelle/HOL theories, theorem status, AI provenance and proof style.
 audit-proofs:
 	@python3 proofs/audit.py
-	@python3 -m proofs.statements
-	@python3 -m proofs.lint
+	@python3 proofs/lint.py
 
 # Machine-check the Agentic_seL4 Isabelle/HOL session (Docker or ISABELLE_NATIVE=1).
 check-proofs:
 	@scripts/isabelle.sh build
 
+# Cross-check exported Isabelle monitor semantics against evaluation/scenarios/.
+crosscheck-proofs:
+	@scripts/isabelle.sh crosscheck
+
 # Check the proof skeleton, where sorry is allowed (proofs/theories/skeleton/README.md).
 check-skeleton:
 	@scripts/isabelle.sh skeleton
+
+# Plant deliberate errors in the model and theories, and check each is caught.
+check-planted:
+	@python3 proofs/planted.py model
+	@scripts/isabelle.sh planted
+
+# Rewrite proofs/statements/ after a theorem or definition changes on purpose.
+statements:
+	@python3 proofs/statements.py
 
 # What the agents working on this project are doing (agentlog/README.md).
 agents:

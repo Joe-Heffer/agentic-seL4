@@ -747,4 +747,62 @@ theorem label_upgrade_leaks:
   by (simp add: flow_ok_boot, simp add: low_equiv_def view_defs fun_eq_iff boot_def w_data_def w_label_def)
     (simp_all add: w_defs leak_clr_def leak_agents_def leak_events_def)
 
+section \<open>The other hypotheses are needed\<close>
+
+text \<open>
+  Each lemma drops one hypothesis of \<open>dynamic_permission_noninterference\<close>, keeps
+  the others, and shows a run that the observer can tell apart. Here a domain
+  already tainted with a secret still holds call on the network, which
+  \<open>flow_ok\<close> forbids. The second form covers the same hypothesis on the other state.
+\<close>
+
+definition stale_state :: "right set \<Rightarrow> flow_state" where
+  "stale_state R \<equiv> (boot w_label (w_data ''0''))
+    \<lparr>f_taint := \<lambda>_. {''cred''}, f_auth := \<lambda>_ x. if x = ''net'' then R else {}\<rparr>"
+
+definition stale_agent :: "pd_id \<Rightarrow> strategy" where
+  "stale_agent p h l r \<equiv> Call_Obj ''net'' ''hello''"
+
+lemma flow_ok_needed:
+  fixes s t
+  defines "s \<equiv> stale_state {Call}" and "t \<equiv> stale_state {}"
+  shows
+    "tight w_clr (f_label s) \<and> \<not> flow_ok w_clr s \<and> flow_ok w_clr t \<and> low_equiv {} s t"
+    "\<not> low_equiv {} (run w_clr stale_agent [Run ''agent''] s) (run w_clr stale_agent [Run ''agent''] t)"
+    "tight w_clr (f_label t) \<and> flow_ok w_clr t \<and> \<not> flow_ok w_clr s \<and> low_equiv {} t s"
+    "\<not> low_equiv {} (run w_clr stale_agent [Run ''agent''] t) (run w_clr stale_agent [Run ''agent''] s)"
+proof -
+  have ok: "tight w_clr (f_label s)" "tight w_clr (f_label t)" "flow_ok w_clr t"
+    by (simp_all add: s_def t_def stale_state_def tight_def flow_ok_def outbound_def boot_def w_clr_def)
+  have "outbound (f_auth s ''agent'' ''net'')" "\<not> clears (w_clr ''net'') (f_taint s ''agent'')"
+    by (simp_all add: s_def stale_state_def outbound_def clears_def w_clr_def w_label_def)
+  then have bad: "\<not> flow_ok w_clr s"
+    unfolding flow_ok_def by blast
+  have eq: "low_equiv {} s t" "low_equiv {} t s"
+    by (simp_all add: s_def t_def stale_state_def low_equiv_def view_defs fun_eq_iff boot_def)
+  show "tight w_clr (f_label s) \<and> \<not> flow_ok w_clr s \<and> flow_ok w_clr t \<and> low_equiv {} s t"
+    "tight w_clr (f_label t) \<and> flow_ok w_clr t \<and> \<not> flow_ok w_clr s \<and> low_equiv {} t s"
+    using ok bad eq by simp_all
+  let ?s = "run w_clr stale_agent [Run ''agent''] s" and ?t = "run w_clr stale_agent [Run ''agent''] t"
+  have "f_label ?s ''net'' = {}" "f_label ?t ''net'' = {}" "f_data ?s ''net'' \<noteq> f_data ?t ''net''"
+    by (simp_all add: s_def t_def stale_state_def stale_agent_def w_defs)
+  then show "\<not> low_equiv {} ?s ?t" "\<not> low_equiv {} ?t ?s"
+    using low_data[of "{}" ?s ?t "''net''"] low_data[of "{}" ?t ?s "''net''"] by auto
+qed
+
+text \<open>Without \<open>low_equiv\<close> the observer can tell the systems apart before anything runs.\<close>
+
+lemma low_equiv_needed:
+  fixes s t
+  defines "s \<equiv> boot w_label (\<lambda>_. [''0''])" and "t \<equiv> boot w_label (\<lambda>_. [''1''])"
+  shows
+    "tight w_clr (f_label s) \<and> flow_ok w_clr s \<and> flow_ok w_clr t"
+    "\<not> low_equiv {} (run w_clr w_agent [] s) (run w_clr w_agent [] t)"
+proof -
+  show "tight w_clr (f_label s) \<and> flow_ok w_clr s \<and> flow_ok w_clr t"
+    by (simp add: s_def t_def flow_ok_boot) (simp add: tight_def boot_def w_clr_def)
+  show "\<not> low_equiv {} (run w_clr w_agent [] s) (run w_clr w_agent [] t)"
+    using low_data[of "{}" s t "''net''"] by (auto simp: s_def t_def run_def boot_def w_label_def)
+qed
+
 end

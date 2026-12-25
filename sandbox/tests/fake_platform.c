@@ -11,6 +11,7 @@
 
 static struct agentic_monitor monitor;
 static bool dirty[AGENTIC_MAX_OBJECTS];
+static uint32_t access[AGENTIC_MAX_OBJECTS][AGENTIC_MAX_PDS]; /* what the page tables allow */
 static bool running[AGENTIC_MAX_PDS];
 static uint32_t queued[AGENTIC_MAX_OBJECTS][AGENTIC_MAX_BADGE + 1u];
 static uint32_t inflight[AGENTIC_MAX_OBJECTS][AGENTIC_MAX_BADGE + 1u];
@@ -66,14 +67,20 @@ bool agentic_plat_cut_off(agentic_pd_id_t holder, uint32_t slot, uint32_t rights
 
 bool agentic_plat_map(agentic_pd_id_t pd, agentic_object_id_t object, uint32_t rights)
 {
-    (void)pd, (void)object, (void)rights;
-    return step();
+    if (!step()) {
+        return false;
+    }
+    access[object][pd] = rights;
+    return true;
 }
 
 bool agentic_plat_unmap(agentic_pd_id_t pd, agentic_object_id_t object)
 {
-    (void)pd, (void)object;
-    return step();
+    if (!step()) {
+        return false;
+    }
+    access[object][pd] = 0;
+    return true;
 }
 
 bool agentic_plat_wipe(agentic_object_id_t object)
@@ -109,6 +116,7 @@ void fake_reset(void)
 {
     memset(&monitor, 0, sizeof monitor);
     memset(dirty, 0, sizeof dirty);
+    memset(access, 0, sizeof access);
     memset(queued, 0, sizeof queued);
     memset(inflight, 0, sizeof inflight);
     memset(running, 1, sizeof running);
@@ -142,6 +150,7 @@ uint32_t fake_slots(uint32_t pd) { return monitor.pds[pd].slots; }
 bool fake_live(uint32_t pd, uint32_t slot) { return monitor.pds[pd].caps[slot].live; }
 uint32_t fake_rights(uint32_t pd, uint32_t slot) { return monitor.pds[pd].caps[slot].rights; }
 bool fake_mapped(uint32_t object, uint32_t pd) { return monitor.objects[object].mapped[pd]; }
+uint32_t fake_access(uint32_t object, uint32_t pd) { return access[object][pd]; }
 bool fake_dirty(uint32_t object) { return dirty[object]; }
 uint32_t fake_queued(uint32_t object, uint32_t badge) { return queued[object][badge]; }
 uint32_t fake_inflight(uint32_t object, uint32_t badge) { return inflight[object][badge]; }

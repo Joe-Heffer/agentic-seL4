@@ -29,14 +29,19 @@ The research that this project’s design builds on or resembles, and what the p
 | Feature | Earlier work | What differs here |
 | --- | --- | --- |
 | Non-interference | Goguen and Meseguer [16]; Rushby [17] | Applied to an abstract model of the monitor |
+| Extending a one-step argument to whole runs (`Agentic_Unwinding.thy`) | Unwinding theorems, Rushby [17] | A locale over any invariant, equivalence and release function, so one proof serves two models |
 | Information-flow proofs for seL4 | Integrity [18]; non-interference for kernels [19]; information-flow enforcement [20] | Permissions and labels change after boot (`THM-12`) |
 | Policies that change at run time | Eggert and van der Meyden [21] | A machine-checked proof about this monitor’s requests. Their definitions of security are not used |
 | The leak through a raised label (`label_upgrade_leaks`) | Austin and Flanagan [22] study the related problem of leaks through dynamically updated labels | The `tight` condition rules out label raises by configuration |
 | Bounds on what a sanitiser releases (planned, `THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | The skeleton bounds what may be learnt by the list of released messages. Not yet connected to the AFP framework |
 | Confidentiality up to what was released (stated, `THM-09`) | Gradual release [29] | Releases are compared event by event, in a system whose permissions change |
+| Running the formal semantics on the scenarios and comparing with the reference model | Isabelle’s code generator [31]; SibylFS [32], which uses a formal specification to judge recorded traces of file systems | Two models of the same monitor are compared on hand-written scenarios. No implementation is tested yet |
 | Counterexample checks before proving | Nitpick [25] | Used as a guard on AI-generated statements |
-| Refactoring proofs with a check that the statements are unchanged | Refactoring of formal proof scripts, Whiteside et al. [31] | Refactorings are made by hand or by an agent, not by a tool. A text comparison with an approved record detects a changed statement |
+| Refactoring proofs without changing the theorems | Refactoring of formal proof scripts, Whiteside et al. [36] | Refactorings are made by hand or by an agent, not by a tool. The checks on what theorems say detect a change of meaning |
 | AI-assisted proof generation | Whole-proof generation and repair in Baldur [26]; proof sketches in Draft, Sketch, and Prove [27] | Every accepted proof also passes the project’s auditor and has a provenance record |
+| Planted errors that a proof must catch | Mutation analysis for Coq [33]; the draft standard of a Lean quantum topology library [34] requires tests that reject deliberately wrong definitions | A short, hand-picked list, applied to the theories and the Python model, with the lemma or test that must fail named for each |
+| Restating proved theorems and checking their axioms | The quantum topology library [34] has a check file per result that compares the proof with its statement and prints its axioms | Isabelle’s `Thm_Deps.all_oracles` fails the build. A text snapshot also covers the definitions |
+| A counterexample for each hypothesis | No specific source identified yet for the rule. Detecting vacuous passes is studied in model checking [35] | Required for every proved theorem. Isabelle checks that each counterexample denies the theorem without that hypothesis |
 | Benchmarks from seL4 proofs (planned, AI2) | Selene [28] | To be decided with the benchmark |
 
 ## References
@@ -71,7 +76,12 @@ The research that this project’s design builds on or resembles, and what the p
 28. L. Zhang, S. Lu and N. Duan. Selene: pioneering automated proof in software verification. 2024. [arXiv:2401.07663](https://arxiv.org/abs/2401.07663)
 29. A. Askarov and A. Sabelfeld. Gradual release: unifying declassification, encryption and key release policies. *IEEE Symposium on Security and Privacy*, 2007. [doi:10.1109/SP.2007.22](https://doi.org/10.1109/SP.2007.22)
 30. P. Derrin et al. Running the manual. *ACM SIGPLAN Workshop on Haskell*, 2006. [doi:10.1145/1159842.1159850](https://doi.org/10.1145/1159842.1159850)
-31. I. Whiteside et al. Towards formal proof script refactoring. *Intelligent Computer Mathematics*, 2011. [doi:10.1007/978-3-642-22673-1_18](https://doi.org/10.1007/978-3-642-22673-1_18)
+31. F. Haftmann and T. Nipkow. Code generation via higher-order rewrite systems. *Functional and Logic Programming*, 2010. [doi:10.1007/978-3-642-12251-4_9](https://doi.org/10.1007/978-3-642-12251-4_9)
+32. T. Ridge et al. SibylFS: formal specification and oracle-based testing for POSIX and real-world file systems. *SOSP*, 2015. [doi:10.1145/2815400.2815411](https://doi.org/10.1145/2815400.2815411)
+33. A. Celik et al. Mutation analysis for Coq. *Automated Software Engineering*, 2019. [doi:10.1109/ASE.2019.00057](https://doi.org/10.1109/ASE.2019.00057)
+34. D. Jordan, S. Longpre et al. Quantum topology in Lean 4, 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
+35. O. Kupferman and M. Y. Vardi. Vacuity detection in temporal model checking. *International Journal on Software Tools for Technology Transfer*, 2003. [doi:10.1007/s100090100062](https://doi.org/10.1007/s100090100062)
+36. I. Whiteside et al. Towards formal proof script refactoring. *Intelligent Computer Mathematics*, 2011. [doi:10.1007/978-3-642-22673-1_18](https://doi.org/10.1007/978-3-642-22673-1_18)
 
 ## Adding an entry
 

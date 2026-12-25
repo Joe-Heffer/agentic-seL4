@@ -13,7 +13,7 @@ Warnings are lemmas that no other text in the theories mentions. A warning does
 not fail the check, because a result may be meant for readers.
 
 Usage:
-    python3 -m proofs.lint
+    python3 proofs/lint.py
 """
 
 from __future__ import annotations
@@ -24,9 +24,10 @@ import tomllib
 from collections import Counter
 from pathlib import Path
 
-from .prover.extraction import extract_premises, mask_source
-
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "proofs"))
+
+from prover.extraction import extract_premises, mask_source  # noqa: E402
 
 _BANNED_RE = re.compile(r"(?<![\w'.])(?:back|sledgehammer|smt_oracle)(?![\w'.])")
 _FINDER_RE = re.compile(r"(?<![\w'.])(nitpick|quickcheck|nunchaku)(?![\w'.])\s*(\[[^\]]*\])?")

@@ -9,6 +9,7 @@ stated in a locale. Facts made by other commands (``interpretation``,
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 _LEMMA_KINDS = ("lemma", "theorem", "corollary", "proposition", "schematic_goal")
@@ -24,16 +25,18 @@ _OTHER_BLOCKS = ("context", "theory", "instantiation", "overloading", "bundle", 
 _OTHER_COMMANDS = (
     "ML", "ML_file", "ML_val", "SML_file", "add_try_method", "arch_requalify_consts",
     "arch_requalify_facts", "arch_requalify_types", "attribute_setup", "axiomatization",
-    "chapter", "clear_named_theorems", "code_printing", "consts", "crunch_ignore",
+    "adhoc_overloading", "bnf", "chapter", "clear_named_theorems", "code_printing", "coinductive_set",
+    "consts", "copy_bnf", "corec", "corecursive", "crunch_ignore",
     "declaration", "declare", "export_code", "find_theorems", "free_constructors",
     "global_interpretation", "global_naming", "arch_global_naming", "hide_const", "hide_fact",
     "hide_type", "inductive_cases", "inductive_simps", "instance", "interpretation",
-    "lift_definition", "local_setup", "method", "method_setup", "named_theorems",
-    "no_notation", "no_syntax", "no_translations", "notation", "paragraph",
-    "parse_translation", "print_translation", "requalify_consts", "requalify_facts",
-    "requalify_types", "section", "setup", "setup_lifting", "simproc_setup", "sublocale",
-    "subparagraph", "subsection", "subsubsection", "syntax", "term", "termination", "text",
-    "text_raw", "thm", "translations", "typedecl", "unbundle", "value",
+    "lift_bnf", "lift_definition", "local_setup", "method", "method_setup", "named_theorems",
+    "no_adhoc_overloading", "no_notation", "no_syntax", "no_translations", "no_type_notation", "nonterminal",
+    "notation", "paragraph", "parse_ast_translation", "parse_translation", "primcorec", "primcorecursive",
+    "print_ast_translation", "print_translation", "quotient_definition", "quotient_type", "requalify_consts", "requalify_facts",
+    "requalify_types", "section", "setup", "setup_lifting", "simproc_setup", "specification", "subclass", "sublocale",
+    "subparagraph", "subsection", "subsubsection", "syntax", "syntax_declaration", "term", "termination", "text",
+    "text_raw", "thm", "translations", "type_notation", "typed_print_translation", "typedecl", "unbundle", "value",
 )  # fmt: skip
 
 _COMMANDS = frozenset(
@@ -228,9 +231,8 @@ def _lemma_names(seg: _Segment) -> list[str]:
     return names
 
 
-def _const_names(seg: _Segment) -> list[str]:
-    seg.cut(_PROOF_RE)
-    pos = seg.pos
+def declared_name(seg: _Segment, pos: int) -> str:
+    """The constant or type declared at ``pos``, or an empty string."""
     # Options, attributes and type arguments: (sequential), [simp]:, 'a, ('a, 'b).
     while True:
         after = _skip_group(seg.mask, pos, seg.end)
@@ -243,7 +245,12 @@ def _const_names(seg: _Segment) -> list[str]:
     if seg.mask[pos : pos + 1] == '"':  # definition "f x = ...", with no declared name
         m = _IDENT_RE.search(name)
         name = m.group() if m else ""
-    return [name] if name and name not in _CONTEXT_ELEMENTS else []
+    return name if name not in _CONTEXT_ELEMENTS else ""
+
+
+def _const_names(seg: _Segment) -> list[str]:
+    seg.cut(_PROOF_RE)
+    return [name] if (name := declared_name(seg, seg.pos)) else []
 
 
 def _lemmas_facts(seg: _Segment) -> list[tuple[str, str]]:
@@ -298,38 +305,60 @@ def _locale_assumptions(seg: _Segment) -> list[tuple[str, str]]:
     ]
 
 
-def extract_premises(theory_name: str, raw: str, file: str, session: str = "") -> list[Premise]:
+@dataclass(frozen=True)
+class Command:
+    """A command in a theory, with the blocks that enclose it."""
+
+    kind: str
+    segment: _Segment
+    locale: str
+    modifiers: str  # ``private`` or ``qualified``
+    blocks: tuple[str, ...]  # the command that opened each enclosing block
+
+
+def scan_commands(raw: str) -> Iterator[Command]:
+    """Every known command of a theory in order, other than ``begin`` and ``end``."""
     clean, mask = mask_source(raw)
-    tokens: list[tuple[str, int, int, bool]] = []  # word, start, end, is it private?
+    tokens: list[tuple[str, int, int, str]] = []  # word, start, end, modifiers
     for m in _WORD_RE.finditer(mask):
         if m.group() not in _COMMANDS:
             continue
         if m.group() in ("begin", "end"):
-            tokens.append((m.group(), m.start(), m.end(), False))
+            tokens.append((m.group(), m.start(), m.end(), ""))
             continue
         line_start = mask.rfind("\n", 0, m.start()) + 1
         prefix = _LINE_PREFIX_RE.search(mask[line_start : m.start()])
         if prefix:
-            tokens.append((m.group(), m.start(), m.end(), "private" in prefix.group("mod")))
+            tokens.append((m.group(), m.start(), m.end(), prefix.group("mod")))
 
-    premises: list[Premise] = []
-    blocks: list[str] = []  # locale opened by each enclosing block, or ""
-    pending = ""  # locale named by the last command, in case ``begin`` follows
-    line, line_pos = 1, 0
-    for i, (kind, start, args, private) in enumerate(tokens):
+    blocks: list[tuple[str, str]] = []  # command and locale of each enclosing block
+    pending = ("", "")  # the last command and the locale it names, in case ``begin`` follows
+    for i, (kind, start, args, modifiers) in enumerate(tokens):
         if kind == "begin":
             blocks.append(pending)
-            pending = ""
+            pending = ("", "")
             continue
         if kind == "end":
             if blocks:
                 blocks.pop()
             continue
-        pending = ""
         end = tokens[i + 1][1] if i + 1 < len(tokens) else len(clean)
         seg = _Segment(clean, mask, kind, start, args, end)
-        locale = seg.locale or next((b for b in reversed(blocks) if b), "")
+        opens = ""
+        if kind in _LOCALE_KINDS or kind == "context":
+            opens, _ = seg._name_at(seg.pos)
+            if kind == "context" and opens in _CONTEXT_ELEMENTS:
+                opens = ""
+        pending = (kind, opens)
+        locale = seg.locale or next((name for _, name in reversed(blocks) if name), "")
+        yield Command(kind, seg, locale, modifiers, tuple(k for k, _ in blocks))
 
+
+def extract_premises(theory_name: str, raw: str, file: str, session: str = "") -> list[Premise]:
+    premises: list[Premise] = []
+    line, line_pos = 1, 0
+    for command in scan_commands(raw):
+        kind, seg, locale = command.kind, command.segment, command.locale
         facts: list[tuple[str, str, str, str]] = []  # name, kind, statement, locale
         if kind in _LEMMA_KINDS:
             names = _lemma_names(seg)
@@ -342,18 +371,15 @@ def extract_premises(theory_name: str, raw: str, file: str, session: str = "") -
         elif kind == "crunch":
             facts = [(name, kind, body, locale) for name, body in _crunch_facts(seg)]
         elif kind in _LOCALE_KINDS:
-            pending, _ = seg._name_at(seg.pos)
-            if pending:
-                facts = [(pending, kind, seg.text, "")]
-                facts += [(name, "assumes", body, pending) for name, body in _locale_assumptions(seg)]
-        elif kind == "context":
-            name, _ = seg._name_at(seg.pos)
-            pending = "" if name in _CONTEXT_ELEMENTS else name
+            opens, _ = seg._name_at(seg.pos)
+            if opens:
+                facts = [(opens, kind, seg.text, "")]
+                facts += [(name, "assumes", body, opens) for name, body in _locale_assumptions(seg)]
 
-        if private or not facts:
+        if "private" in command.modifiers or not facts:
             continue  # a private fact cannot be used outside its block
-        line += clean.count("\n", line_pos, start)
-        line_pos = start
+        line += seg.clean.count("\n", line_pos, seg.start)
+        line_pos = seg.start
         premises.extend(
             Premise(name, fact_kind, theory_name, statement, file, line, session, where)
             for name, fact_kind, statement, where in facts

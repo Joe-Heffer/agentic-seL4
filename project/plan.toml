@@ -11,7 +11,7 @@
 
 [project]
 name = "Agentic-seL4"
-updated = "2026-12-24"
+updated = "2026-12-25"
 
 [[strand]]
 id = "sandbox"
@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model. The C policy core matches it on random requests; its kernel calls are not written."
+note = "Specified and tested in the reference model. The C policy core matches it on random requests. Granting and revoking a buffer works in QEMU; the other kernel calls are not written."
 
 [[criterion]]
 id = "S3"
@@ -569,6 +569,14 @@ witness = "dynamic_permission_noninterference_nonvacuous"
 status = "proved"
 proved_by = "ai-assisted"
 provenance = "proofs/provenance/thm-12.toml"
+
+# Each hypothesis, as written, and the lemma in Agentic_Checks.thy that says the
+# theorem is false without it.
+[theorem.hypotheses]
+"tight clr (f_label s)" = "needed_tight"
+"flow_ok clr s" = "needed_flow_ok_s"
+"flow_ok clr t" = "needed_flow_ok_t"
+"low_equiv L s t" = "needed_low_equiv"
 
 # ---------------------------------------------------------------------------
 # Manual measurements (P1, P2, R1, R2, V5, V6, AI2, AI3, AI4, AI6, and A2/A3

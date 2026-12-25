@@ -9,18 +9,22 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Model.thy` defines the abstract datatypes (`right`, `obj_kind`), state records (`cap`, `obj_state`, `pd_state`, `monitor_state`), and `admits`.
 * `Agentic_Semantics.thy` defines the six operations, the actions of domains and tool servers, and set-up, as executable functions that mirror `monitor.py`.
 * `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
+* `Agentic_Unwinding.thy` shows once, for any system, that if each step preserves an invariant and what an observer sees, so does a whole run. The step may release something to the observer, and then the two runs must release the same. `THM-09` and `THM-12` both use it.
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * [`skeleton/`](../../proofs/theories/skeleton/) states the remaining theorems, with `sorry` where a proof is missing. See [Proof skeleton](#proof-skeleton).
-* The scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) is intended to cross-check `Agentic_Semantics.thy` against both the Python reference model and the seL4 implementation.
+* `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
 ```mermaid
 flowchart LR
     HOL["Isabelle/HOL<br/>(Main)"] --> Model["Agentic_Model.thy"]
     Model --> Sem["Agentic_Semantics.thy"]
+    Sem --> Exp["Agentic_Export.thy<br/>(scenario cross-check)"]
     Sem --> Skel["skeleton/<br/>(THM-01 to THM-11)"]
     Inv --> Skel
     Dyn --> Skel
     Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
+    HOL --> Unw["Agentic_Unwinding.thy"]
+    Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
     AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "planned: THM-08" .-> Skel
@@ -30,6 +34,18 @@ flowchart LR
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
 
 While a proof is being developed, `python3 -m proofs.prover check` gives a quick answer about one snippet from a long-running Isabelle server, including the goals that remain, and applies the same token audit. The session build is still what decides whether a theorem is proved, because a server session accepts `sorry` and checks only the snippet and its imports.
+
+## Scenario cross-check
+
+`make crosscheck-proofs` runs every scenario in [`evaluation/scenarios/`](../../evaluation/scenarios/) on the code exported from `Agentic_Semantics.thy` and on the Python reference model. It fails if the outcome of any step, or the data that reached an external tool, differs. CI runs it when the theories, the reference model or anything in `evaluation/` changes.
+
+This is a test and not a proof that the two agree:
+
+* It compares only what the scenarios exercise. Several rules have no scenario that depends on them, such as never reusing a badge and taking a buffer from its previous client.
+* It compares outcomes and leaks, and not the whole state.
+* Isabelle’s code generator and the driver written by `proofs/crosscheck_scenarios.py` are trusted. The driver replaces the abstract sanitiser filter with a hand-written matcher for each pattern the scenarios use, and rejects a pattern it does not know.
+
+The theory is stricter than the reference model in one respect. It never lets the monitor be the holder, target or taint subject of an operation, and it does not narrow the monitor’s original capabilities. No scenario does either.
 
 ## Proof skeleton
 
@@ -110,13 +126,47 @@ Strict non-interference forbids any flow from labelled data to external services
 
 Isabelle’s kernel rejects unsound proof steps, but it cannot detect a misleading specification, an unintended assumption, or a vacuous theorem (for example, an invariant implication whose premise is unsatisfiable). This risk grows sharply when proofs are generated or assisted by AI.
 
-The repository enforces three safeguards:
+The repository enforces these safeguards:
 
 * **Zero new axioms (V3)**: `proofs/audit.py` scans every `.thy` file (outside nested `(* ... *)` comments, strings and documentation cartouches) for `axiomatization`, `oracle`, `quick_and_dirty` and `Skip_Proof`. It also scans embedded ML blocks (`ML`, `ML_prf`, `ML_val`, `ML_command`, `setup`, `local_setup`, `declaration`, `tactic`, `raw_tactic`, `method_setup`, `attribute_setup`, `simproc_setup`, translations, `oracle`) and referenced `ML_file` / `SML_file` targets (stripping nested SML comments while keeping string literals visible) for `Skip_Proof`, `quick_and_dirty`, `add_oracle`, `add_axiom`, `cheat_tac` and `oracle`, and fails on missing or escaping `ML_file` paths.
 * **Non-vacuity witnesses (V4)**: every `[[theorem]]` marked `dynamic_policy = true` in `project/plan.toml` must declare a `witness` lemma. When the theorem is marked `proved`, `audit.py` requires the witness lemma to exist in the same theory and contain no `sorry` or `oops`.
-* **Approved statements**: `python3 -m proofs.statements` compares each `stated` or `proved` theorem, its witness and the project definitions they rely on with the approved text in `proofs/statements.txt`. An added assumption or a weakened definition therefore fails `make test` until the record is changed, and the change to the record can be reviewed. The [proofs README](../../proofs/README.md#approved-statements) describes its limits.
+* **Proofs are built**: a theorem marked `proved` must be in a theory that `proofs/theories/ROOT` builds, directly or through an import. `ROOT` may not set options that let a build pass without checking every proof (`quick_and_dirty`, `skip_proofs`, `condition`).
+* **Statements are fixed**: see [below](#keeping-statements-and-definitions-fixed).
+* **Hypotheses are needed**: each `assumes` of a proved theorem is listed under `[theorem.hypotheses]` in `project/plan.toml` with a lemma in `Agentic_Checks.thy` that says the theorem is false without it. See [below](#showing-that-each-hypothesis-is-needed).
+* **Planted errors are caught**: see [below](#planted-errors).
 
-`python3 -m proofs.lint` also applies the source-level style rules of the Archive of Formal Proofs, and lists lemmas that nothing uses.
+### Keeping statements and definitions fixed
+
+An AI prover that cannot prove a statement may weaken it, or a definition it uses, and every proof can still pass. Two checks make such a change visible:
+
+* `Agentic_Checks.thy` restates each proved theorem and its witness in full, and proves each `check_<name>` from the original alone with `fact`. The session fails if the original gains an assumption or loses part of its conclusion. An ML block then fails if any of these theorems, or the `needed_` lemmas below, depends on an oracle anywhere in its derivation, which includes `sorry`.
+* `proofs/statements/<id>.txt` holds the text of the theorem, its witness and every project definition they depend on. The audit fails when it is out of date. `make statements` rewrites it, so a change in meaning appears as a diff in the pull request.
+
+`proofs/statements.py` finds the definitions by reading the sources, so that the audit runs without Isabelle. It follows names, notation, and names derived from a type or field, and where a name is declared twice it uses the later declaration, as Isabelle does. Two checks guard against leaving a definition out:
+
+* **The audit rejects what it does not understand.** This covers commands it does not know or cannot follow (such as `lift_definition` and `quotient_type`), notation without a symbol to search for, symbols written as Unicode characters, an import that is neither a project file nor from the HOL library, and a session built from another directory.
+* **Isabelle confirms the result.** `Agentic_Checks.thy` exports where every constant and type is declared that the parsed theorem and witness depend on. `make check-proofs` fails if the snapshot leaves one out.
+
+A type synonym or abbreviation leaves no trace in a parsed statement, so Isabelle cannot confirm those, and finding them rests on the source text alone.
+
+An agent can edit the restatement and regenerate the snapshot, or edit the checks themselves. The checks do not prevent that. They ensure that a reviewer sees it, and a person must read any difference in `proofs/statements/` and `Agentic_Checks.thy`.
+
+### Showing that each hypothesis is needed
+
+For each hypothesis of a proved theorem, `Agentic_Checks.thy` has a `needed_<hypothesis>` lemma: the negation of the theorem without that hypothesis. For `THM-12` these follow from `label_upgrade_leaks`, `flow_ok_needed` and `low_equiv_needed`. Adding a hypothesis therefore means proving that the theorem fails without it. This is checked twice:
+
+* The audit builds the expected text from the statement and compares it with the lemma. It reads `assumes` in full, including unquoted terms and cartouches, and accepts only `fixes`, `assumes` and `shows`. It rejects any implication in the conclusion, and a theorem stated in a locale.
+* `check_statement`, in `Agentic_Checks.thy`, makes the same comparison on the statement as Isabelle parsed it. It also checks that none of the theorem, witness or `needed_` lemmas depends on an oracle, rejects a type variable restricted to a class that the session defines (which would hide an assumption in the theorem), and rejects non-default type-class constraints on `witness` and `needed_` lemmas (since an uninhabited or contradictory sort could prove them from `False`).
+
+A hypothesis can still be hidden in a definition, or in a conclusion such as `P \<or> Q`. The snapshot shows both, but nothing asks for a counterexample.
+
+### Planted errors
+
+`proofs/planted_errors.toml` lists deliberate errors, such as a taint that does not cut off outbound rights, an object that admits every label, or an extra assumption in `THM-12`. `make check-planted` applies each to a copy and requires a named lemma, statement check, scenario or unit test to fail. It also requires the unchanged sources to pass. If an error is not caught, nothing in the proofs or tests depends on that part of the definition.
+
+* Errors in the Python reference model are run by `make test`. Errors in the theories need Isabelle and run in `.github/workflows/isabelle.yml`.
+* A caught error shows that a proof depends on the definition. It does not show that the theorem became false, since a proof can fail for a statement that is still true.
+* The list is chosen by hand and covers only the errors on it. Add one for each new transition, and for each definition that a new theorem’s meaning rests on.
 
 ## AI-assisted proving and provenance (O10, S9)
 

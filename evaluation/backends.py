@@ -53,6 +53,10 @@ class NotRun(Exception):
     """The backend cannot run this scenario, so it has no result."""
 
 
+class StepNotRun(Exception):
+    """This step could not be carried out, though others might."""
+
+
 def _lookup_cap(caps: dict, step: dict, key: str = "cap"):
     name = step.get(key)
     if name is None:
@@ -107,6 +111,11 @@ class SandboxBackend(ABC):
 
     def cleanup_property(self, step: dict) -> bool:
         return step.get("property") in CLEANUP_PROPERTIES
+
+    @classmethod
+    def environment(cls) -> dict:
+        """Versions and configuration, recorded with every result."""
+        return {}
 
 
 class ModelBackend(SandboxBackend):

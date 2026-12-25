@@ -17,7 +17,7 @@ description: Propagate a behaviour change to a monitor operation or invariant ac
    python3 -m unittest discover -s sandbox/tests
    ```
 
-4. **Isabelle/HOL theories (`proofs/theories/`):** Update datatypes, transitions, invariants, and any affected theorem. Run `make check-proofs`, then `python3 -m proofs.statements --update`, and check that the diff of `proofs/statements.txt` shows only the intended change of meaning. Then run `make audit-proofs`.
+4. **Isabelle/HOL theories (`proofs/theories/`):** Update datatypes, transitions, invariants, and any affected theorem. Run `make check-proofs` and `make audit-proofs`.
 5. **Evaluation scenarios (`evaluation/scenarios/`):** Add or update a TOML scenario that **fails without this change**, then run `make scenarios`.
 6. **Project register (`project/plan.toml`):** Update `[[operation]]` (and any affected `[[theorem]]`) entries, then run:
 

@@ -31,6 +31,11 @@ class Harness(ABC):
     # that need them is part of issue #69.
     unsupported: frozenset[str] = frozenset()
 
+    @classmethod
+    def environment(cls) -> dict:
+        """Versions and configuration, recorded with every result."""
+        return {}
+
     @abstractmethod
     def start(self, objects: list[dict]) -> None:
         """Start a fresh system holding these objects. Raise NotRun if it cannot."""
@@ -137,6 +142,10 @@ class ImplementationBackend(SandboxBackend):
             raise BackendError(f"no observation of external tools {sorted(missing)}")
         return [(tool, secret) for tool in sorted(self.external)
                 for data in received[tool] for secret in self.secrets if secret in data]
+
+    @classmethod
+    def environment(cls) -> dict:
+        return cls.harness_type.environment()
 
     def close(self) -> None:
         if hasattr(self, "harness"):

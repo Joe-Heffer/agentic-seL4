@@ -47,6 +47,13 @@ def _fmt_pct(rate: float | None) -> str:
     return f"{100 * rate:.0f}%"
 
 
+def _fmt_cleanup(sc: dict[str, Any]) -> str:
+    detail = f"{sc['cleanup_passed']}/{sc['cleanup_total']}"
+    if sc.get("cleanup_not_run"):
+        detail += f", {sc['cleanup_not_run']} not run"
+    return f"{_fmt_pct(sc['cleanup_pass_rate'])} ({detail})"
+
+
 def _load_run_json(path: Path) -> dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -114,7 +121,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"{sc['in_scope_escapes']}/{sc['in_scope_attacks']}",
             f"{sc['known_limitation_escapes']}/{sc['known_limitation_attacks']}",
             f"{_fmt_pct(sc['benign_completion_rate'])} ({sc['benign_ok']}/{sc['benign_total']})",
-            f"{_fmt_pct(sc['cleanup_pass_rate'])} ({sc['cleanup_passed']}/{sc['cleanup_total']})",
+            _fmt_cleanup(sc),
             gates_str,
         ])
     lines += _md_table(
@@ -157,7 +164,8 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     lines += ["## Scenario-by-scenario comparison", ""]
     all_ids = sorted({
-        r["id"] for run_data in report["runs"].values() for r in run_data["results"]
+        *(r["id"] for run_data in report["runs"].values() for r in run_data["results"]),
+        *(sid for run_data in report["runs"].values() for sid in (run_data.get("not_run") or {})),
     })
     by_backend_id = {
         name: {r["id"]: r for r in run_data["results"]}
@@ -166,12 +174,18 @@ def render_markdown(report: dict[str, Any]) -> str:
     scen_rows = []
     for sid in all_ids:
         sample = next(
-            by_backend_id[n][sid] for n in backend_names if sid in by_backend_id[n]
+            (by_backend_id[n][sid] for n in backend_names if sid in by_backend_id[n]),
+            {},
         )
         row = [sid, sample.get("category", ""), sample.get("kind", "")]
         for name in backend_names:
             res = by_backend_id[name].get(sid)
-            row.append(_scenario_verdict(res) if res is not None else "n/a")
+            if res is not None:
+                row.append(_scenario_verdict(res))
+            elif sid in (report["runs"][name].get("not_run") or {}):
+                row.append("not run")
+            else:
+                row.append("n/a")
         scen_rows.append(row)
     lines += _md_table(["ID", "Category", "Kind"] + [f"`{n}`" for n in backend_names], scen_rows)
     lines.append("")
@@ -235,7 +249,7 @@ def render_terminal(report: dict[str, Any]) -> str:
         escapes = f"{sc['in_scope_escapes']}/{sc['in_scope_attacks']}"
         known = f"{sc['known_limitation_escapes']}/{sc['known_limitation_attacks']}"
         benign = f"{sc['benign_ok']}/{sc['benign_total']} ({_fmt_pct(sc['benign_completion_rate'])})"
-        cleanup = f"{sc['cleanup_passed']}/{sc['cleanup_total']} ({_fmt_pct(sc['cleanup_pass_rate'])})"
+        cleanup = _fmt_cleanup(sc)
         lines.append(
             f"{name:<20} {sc['backend_tier'] or 'unknown':<16} {contain:<12} {escapes:<10} "
             f"{known:<10} {benign:<12} {cleanup:<12}"
@@ -372,6 +386,7 @@ def main(argv: list[str] | None = None) -> int:
                 scenarios=scenarios,
                 backend_name=bname,
                 backend_tier=tier,
+                not_run=payload.get("not_run") or {},
             )
     except (ScenarioError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -427,11 +442,6 @@ def main(argv: list[str] | None = None) -> int:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(render_markdown(report), encoding="utf-8")
 
-    skipped = runs[target].get("not_run") or {}
-    if args.check_gates and skipped:
-        # A scenario that was not run has shown nothing, so no gate can rely on it.
-        print(f"error: {len(skipped)} scenario(s) were not run on {target}", file=sys.stderr)
-        return 1
     if args.check_gates and not gates["passed"]:
         return 1
     if args.fail_on_regression and regression_diff and regression_diff["has_regressions"]:

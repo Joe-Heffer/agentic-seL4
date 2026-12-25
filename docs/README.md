@@ -38,7 +38,7 @@ For the research literature behind the design, see [Related work](related-work.m
 
 | I want to… | Start here |
 | --- | --- |
-| See what is built, what is a stub and what is missing | [Roadmap](project/roadmap.md) |
+| See what is planned, in progress and blocked | [GitHub project](https://github.com/users/Joe-Heffer/projects/1) |
 | Run all fast checks without Docker or Isabelle | [Getting started — Tier 1](getting-started.md#tier-1-python-only-no-docker-or-isabelle) |
 | Understand why seL4 and dynamic tainting are used | [Core concepts](concepts.md) |
 | Read the research literature behind the design | [Related work](related-work.md) |

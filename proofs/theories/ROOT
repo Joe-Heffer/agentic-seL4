@@ -6,3 +6,5 @@ session Agentic_seL4 = HOL +
     Agentic_Semantics
     Agentic_Invariants
     Agentic_Dynamic_Flow
+    Agentic_Export
+    Agentic_Checks

@@ -15,6 +15,7 @@ on:
       - "hpc/**"
       - "agentlog/**"
       - "evaluation/**"
+      - "experiments/**"
       - "**/*.md"
       - "docs-site/**"
       - "mkdocs.yml"
@@ -32,6 +33,7 @@ on:
       - "hpc/**"
       - "agentlog/**"
       - "evaluation/**"
+      - "experiments/**"
       - "**/*.md"
       - "docs-site/**"
       - "mkdocs.yml"
@@ -55,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Run ShellCheck
-        run: shellcheck --severity=warning scripts/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch
+        run: shellcheck --severity=warning scripts/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch experiments/kernel-questions/run.sh
 
   workflows:
     name: actionlint
@@ -63,10 +65,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # Downloaded to a file, with retries, so that a server error is retried
+      # and then fails here rather than being lost in a pipe.
       - name: Lint workflow files
+        env:
+          ACTIONLINT_VERSION: 1.7.7
         run: |
-          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
-          ./actionlint -color
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
 
   scripts:
     name: Script, model and scenario tests

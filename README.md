@@ -32,12 +32,12 @@ flowchart LR
 
 ```sh
 make test          # scripts, reference model, scenarios, proof auditor and progress report
-make audit-proofs  # check Isabelle theories for axioms, sorries, witnesses and AI provenance
+make audit-proofs  # check Isabelle theories for axioms, sorries, witnesses, changed statements and AI provenance
 make scenarios     # run the agent-escape scenarios against the reference model
 make progress      # regenerate docs/project/progress.md after changing the register or scenarios
 ```
 
-The [roadmap](docs/project/roadmap.md) shows which parts work, which are stubs and what is left.
+The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) has the plan and what is left to do.
 
 These need Python 3.11 or later and nothing else: no Docker, Isabelle or seL4 sources. See [docs/project/README.md](docs/project/README.md) for how objectives, criteria, metrics and the report fit together.
 

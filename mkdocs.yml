@@ -110,6 +110,8 @@ nav:
       - Specifications:
           - docs/spec/index.md
           - Sandbox specification: docs/spec/sandbox.md
+          - Kernel design proposals: docs/proposals/kernel-design.md
+          - Kernel experiments: experiments/kernel-questions/index.md
       - Agent-escape evaluation: evaluation/index.md
       - Baseline sandboxes: evaluation/baselines/index.md
   - Proofs:
@@ -125,7 +127,7 @@ nav:
   - Project:
       - docs/project/index.md
       - Objectives and criteria: docs/project/objectives.md
-      - Roadmap: docs/project/roadmap.md
+      - Plan (GitHub project): https://github.com/users/Joe-Heffer/projects/1
       - Metrics: docs/project/metrics.md
       - Progress report: docs/project/progress.md
       - Agent activity log: agentlog/index.md

@@ -9,8 +9,14 @@ on:
       - "proofs/theories/**"
       - "proofs/audit.py"
       - "proofs/lint.py"
+      - "proofs/planted.py"
+      - "proofs/planted_errors.toml"
+      - "proofs/prover/**"
       - "proofs/statements.py"
-      - "proofs/statements.txt"
+      - "proofs/statements/**"
+      - "proofs/crosscheck_scenarios.py"
+      - "evaluation/**"
+      - "sandbox/model/**"
       - "proofs/docker/**"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
@@ -19,8 +25,14 @@ on:
       - "proofs/theories/**"
       - "proofs/audit.py"
       - "proofs/lint.py"
+      - "proofs/planted.py"
+      - "proofs/planted_errors.toml"
+      - "proofs/prover/**"
       - "proofs/statements.py"
-      - "proofs/statements.txt"
+      - "proofs/statements/**"
+      - "proofs/crosscheck_scenarios.py"
+      - "evaluation/**"
+      - "sandbox/model/**"
       - "proofs/docker/**"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
@@ -86,3 +98,22 @@ jobs:
             echo ""
             echo "* $(tail -n 1 skeleton.log)"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cross-check Isabelle semantics against scenarios
+        env:
+          ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
+        run: scripts/isabelle.sh crosscheck
+
+  planted:
+    name: Catch planted errors (Isabelle2025-2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Plant errors in the theories and check that a proof fails
+        run: scripts/isabelle.sh planted

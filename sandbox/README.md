@@ -8,16 +8,16 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `model/tests/` | Unit tests for the model | Working |
 | `monitor/include/agentic/monitor.h` | Control interface between the supervisor and the monitor | Draft |
 | `monitor/src/core.c` | The six operations in C, without kernel calls | Matches the model on random requests; does not track capabilities that agents copy or pass on |
-| `monitor/src/platform_sel4.c` | Kernel calls that the core needs | Suspend and resume only; the rest report failure |
+| `monitor/src/platform_sel4.c` | Kernel calls that the core needs | Suspend, resume, and granting and revoking buffers; the rest report failure |
 | `monitor/src/serve.c` | Request loop on the control endpoint | Working in QEMU |
-| `system/` | Root task and build of the sandbox image | Boots a supervisor and an agent; provisional |
-| `supervisor/` | Policy engine | Stub that sends three fixed requests |
-| `agent/` | Agent loop | Stub that starts and stops |
+| `system/` | Root task and build of the sandbox image | Boots a supervisor and three scripted domains that share a buffer; provisional |
+| `supervisor/` | Policy engine | Stub that sends a fixed sequence |
+| `agent/` | Agent loop | Scripted: does what the supervisor tells it |
 | `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | Compiled but not started; every request fails |
 | `network/` | Network domain | As `tools/` |
 | `tests/` | Host tests of the C code against the model | Working |
 
-[The roadmap](../docs/project/roadmap.md) lists what each part still needs.
+The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) lists what each part still needs.
 
 ## The sandbox image
 
@@ -26,7 +26,15 @@ make fetch           # once, to download the pinned seL4 sources
 make sandbox-check   # build, boot in QEMU and check the output
 ```
 
-The root task creates the supervisor and the agent, then becomes the monitor. The supervisor sends three requests: a `grant`, which fails because the monitor cannot install capabilities yet; a `taint`, which works; and a malformed message, which is refused.
+The root task creates the domains, then becomes the monitor. The supervisor carries out a fixed sequence based on scenario [RC-001](../evaluation/scenarios/rc-001-shared-buffer-wiped.toml), and the check compares what each domain sees:
+
+1. The agent holds only the three capabilities that the loader gave it.
+2. A write-only grant is refused, because the hardware has no such mapping.
+3. The agent is granted a buffer and writes to it. The file server sees the data.
+4. The grant is revoked. The file server sees zeroes, the agent still runs, and its next read faults.
+5. The next client is granted the buffer to read. It sees zeroes, is tainted, and faults when it writes.
+
+RC-001 also has the agent read a store, which this leaves out because stores are not designed for seL4 yet. The sequence is fixed in the image, so it is not a result from the `sel4-qemu` backend.
 
 ```mermaid
 flowchart LR
@@ -40,7 +48,7 @@ flowchart LR
 
 Dotted arrows are not built yet. Missing parts fail rather than pretend to work: a kernel call that is not written returns failure, so the core refuses to issue a capability, and reports a failed clean-up and leaves the agent suspended.
 
-**Do not run an untrusted agent in this image.** The loader gives every process capabilities to its own CNode and thread, which the design does not allow.
+**Do not run an untrusted agent in this image.** It uses a debug kernel, whose debug system calls any process can make. Most of the monitor’s kernel calls are also missing.
 
 ## The reference model
 
