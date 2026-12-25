@@ -187,7 +187,7 @@ Strict non-interference forbids any flow from labelled data to external services
 * `sole_caller`, for the reason given in [Shared call capabilities](#shared-call-capabilities)
 * a configuration in which no object other than a sanitiser accepts data above its own label (`tight_config`)
 
-`Agentic_Checks.thy` has a counterexample for each assumption. The theorem does not say that the filter is wise, only that nothing gets past it. Whole runs, and comparing two secrets, are left to `THM-09`. The proof does not use the AFP framework. Stating the bound as an instance of it remains to be done.
+`Agentic_Checks.thy` has a counterexample for each assumption. The theorem does not say that the filter is wise, only that nothing gets past it. `high_run_bounded` extends the bound to a run in which only domains above the observer act: two starting states that look the same to the observer and give the same releases give the same observations throughout. Runs that also contain supervisor requests or actions by other domains are left to `THM-09`. The proof does not use the AFP framework. Stating the bound as an instance of it remains to be done.
 
 ## Importing from the Archive of Formal Proofs
 

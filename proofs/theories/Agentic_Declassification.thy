@@ -333,6 +333,103 @@ proof -
     using r release_filtered[OF r] high_release[OF assms(4) v] by blast
 qed
 
+section \<open>Runs of domains above L\<close>
+
+text \<open>
+  THM-08 bounds one action. This section lifts it to a run in which only domains above
+  L act: replace the starting state by another that looks the same at L and from which
+  the sanitisers release the same, and the observations at L stay the same. This is the
+  form of bounded-deducibility security, although the AFP framework is not used. Runs
+  that also contain requests and domains within L are the subject of THM-09.
+\<close>
+
+definition calls_unshared :: "config \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> sys_event list \<Rightarrow> sys \<Rightarrow> bool" where
+  "calls_unshared g prog es s \<equiv> \<forall>n. sole_caller (yrun g prog (take n es) s)"
+
+lemma calls_unshared_Cons:
+  assumes "calls_unshared g prog (e # es) s"
+  shows "sole_caller s" "calls_unshared g prog es (ystep g prog e s)"
+proof -
+  show "sole_caller s" using assms[unfolded calls_unshared_def, THEN spec[of _ 0]] by (simp add: yrun_def)
+  have "sole_caller (yrun g prog (take n es) (ystep g prog e s))" for n
+    using assms[unfolded calls_unshared_def, THEN spec[of _ "Suc n"]] by (simp add: yrun_def)
+  then show "calls_unshared g prog es (ystep g prog e s)" by (simp add: calls_unshared_def)
+qed
+
+fun only_high :: "config \<Rightarrow> label \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> sys_event list \<Rightarrow> sys \<Rightarrow> bool" where
+  "only_high g L prog [] s \<longleftrightarrow> True"
+| "only_high g L prog (Ask r # es) s \<longleftrightarrow> False"
+| "only_high g L prog (Go p # es) s \<longleftrightarrow>
+     \<not> y_taint s p \<subseteq> L \<and> only_high g L prog es (ystep g prog (Go p) s)"
+
+text \<open>What an observer at L sees before the run and after each event.\<close>
+
+definition low_view :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow>
+    (pd_id \<Rightarrow> (label \<times> (nat \<Rightarrow> kcap option) \<times> nat \<times> obs list \<times> (obj_id \<Rightarrow> message list)) option) \<times>
+    (obj_id \<Rightarrow> (string \<times> string list \<times> string \<times> message list \<times> message list) option) \<times>
+    (obj_id \<Rightarrow> badge set)" where
+  "low_view g L s \<equiv> (ydom_view L s, yobj_view g L s, y_badges s)"
+
+lemma low_view_eq: "low_view g L s = low_view g L t \<longleftrightarrow> ylow g L s t"
+  by (simp add: low_view_def ylow_def)
+
+definition low_views where
+  "low_views g L prog es s \<equiv> map (\<lambda>n. low_view g L (yrun g prog (take n es) s)) [0..<Suc (length es)]"
+
+lemma low_views_Nil: "low_views g L prog [] s = [low_view g L s]"
+  by (simp add: low_views_def yrun_def)
+
+lemma low_views_Cons: "low_views g L prog (e # es) s = low_view g L s # low_views g L prog es (ystep g prog e s)"
+  by (simp add: low_views_def yrun_def map_upt_Suc del: upt_Suc)
+
+lemma high_step_consistent:
+  assumes low: "ylow g L s t" and tight: "tight_config g" and ok: "sys_ok g s" "sys_ok g t"
+    and sole: "sole_caller s" "sole_caller t" and high: "\<not> y_taint s p \<subseteq> L"
+    and same: "visible g L (release g prog (Go p) s) = visible g L (release g prog (Go p) t)"
+  shows "ylow g L (ystep g prog (Go p) s) (ystep g prog (Go p) t)"
+proof -
+  have t_high: "\<not> y_taint t p \<subseteq> L" using ylow_high[OF low] high by blast
+  show ?thesis
+  proof (cases "visible g L (release g prog (Go p) s)")
+    case None
+    then have "ylow g L s (ystep g prog (Go p) s)" "ylow g L t (ystep g prog (Go p) t)"
+      using same high_silent[OF ok(1) sole(1) tight high] high_silent[OF ok(2) sole(2) tight t_high] by auto
+    then show ?thesis using low by (blast intro: ylow_sym ylow_trans)
+  next
+    case (Some r)
+    obtain snk d where r: "r = (snk, d)" by (cases r)
+    have "ylow g L (put snk d s) (ystep g prog (Go p) s)" "ylow g L (put snk d t) (ystep g prog (Go p) t)"
+      using Some r same high_release[OF high] high_release[OF t_high] by auto
+    then show ?thesis using ylow_put[OF low, of snk d] by (blast intro: ylow_sym ylow_trans)
+  qed
+qed
+
+lemma high_run_bounded:
+  assumes "tight_config g" "sys_ok g s" "sys_ok g t" "ylow g L s t"
+    and "calls_unshared g prog es s" "calls_unshared g prog es t" "only_high g L prog es s"
+    and "releases g L prog es s = releases g L prog es t"
+  shows "low_views g L prog es s = low_views g L prog es t"
+  using assms(2-)
+proof (induction es arbitrary: s t)
+  case Nil
+  then show ?case by (simp add: low_views_Nil low_view_eq)
+next
+  case (Cons e es)
+  obtain p where e: "e = Go p" using Cons.prems(6) by (cases e) simp_all
+  note s = calls_unshared_Cons[OF Cons.prems(4)] and t = calls_unshared_Cons[OF Cons.prems(5)]
+  have san: "open_sanitisers g" using assms(1) by (simp add: tight_config_def)
+  have high: "\<not> y_taint s p \<subseteq> L" "only_high g L prog es (ystep g prog e s)"
+    using Cons.prems(6) unfolding e by simp_all
+  have rel: "visible g L (release g prog e s) = visible g L (release g prog e t)"
+    "releases g L prog es (ystep g prog e s) = releases g L prog es (ystep g prog e t)"
+    using Cons.prems(7) by simp_all
+  have low: "ylow g L (ystep g prog e s) (ystep g prog e t)"
+    using high_step_consistent[OF Cons.prems(3) assms(1) Cons.prems(1,2) s(1) t(1) high(1)] rel(1) unfolding e by blast
+  have "low_views g L prog es (ystep g prog e s) = low_views g L prog es (ystep g prog e t)"
+    by (rule Cons.IH[OF sys_ok_step[OF san Cons.prems(1)] sys_ok_step[OF san Cons.prems(2)] low s(2) t(2) high(2) rel(2)])
+  then show ?case using Cons.prems(3) by (simp add: low_views_Cons low_view_eq)
+qed
+
 section \<open>An example system, also used by the later witnesses\<close>
 
 text \<open>
