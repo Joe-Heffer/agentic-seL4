@@ -252,11 +252,13 @@ class TaintAndDeclassify(unittest.TestCase):
         m.add_object(Obj("inbox", "tool", label=frozenset({"pii"})))
         m.call("agent", m.mint("agent", "web", {"call"}, badge=1), "GET /", hold=True)
         m.call("agent", m.mint("agent", "inbox", {"call"}, badge=1), "list", hold=True)
-        m.reply("inbox")
+        self.assertEqual(m.reply("inbox"), 1)
+        self.assertEqual(m.objects["inbox"].received, ["list"])
         self.assertTrue(m.check("no_inflight", pd="agent", obj="web"))
         self.assertIn("drain badge 1 on web", m.events)
         self.assertEqual(m.reply("web"), 0)
         self.assertEqual(m.objects["web"].received, [])
+        m.assert_invariants()
 
     def test_routes_to_sanitiser_cannot_be_minted(self):
         m = system()
