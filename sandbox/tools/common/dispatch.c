@@ -61,10 +61,13 @@ struct agentic_tool_reply agentic_tool_dispatch(const struct agentic_tool *tool,
             r = clean_up(tool->drain, arg);
         } else if (op == AGENTIC_TOOL_ABORT) {
             r = clean_up(tool->abort, arg);
-            if (r.status == AGENTIC_TOOL_OK && sessions[arg].held) {
-                /* The number stays used, so the call cannot start again. */
-                sessions[arg].held = false;
-                sessions[arg].last = only_status(AGENTIC_TOOL_FAILED);
+            if (r.status == AGENTIC_TOOL_OK) {
+                sessions[arg].due = false;
+                if (sessions[arg].held) {
+                    /* The number stays used, so the call cannot start again. */
+                    sessions[arg].held = false;
+                    sessions[arg].last = only_status(AGENTIC_TOOL_FAILED);
+                }
             }
         }
     } else if (op == AGENTIC_TOOL_REQUEST && badge < AGENTIC_TOOL_CLIENTS) {
