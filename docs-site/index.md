@@ -24,6 +24,7 @@ hide:
   <div class="agentic-hero__actions">
     <a class="md-button md-button--primary" href="docs/getting-started/">Get started</a>
     <a class="md-button md-button--secondary" href="docs/">Browse learning path</a>
+    <a class="md-button md-button--secondary" href="dashboard/">Project dashboard</a>
     <a class="md-button md-button--secondary" href="https://github.com/Joe-Heffer/agentic-seL4">View on GitHub</a>
   </div>
 </div>
