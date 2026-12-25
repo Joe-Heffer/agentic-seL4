@@ -162,15 +162,15 @@ Differences from the model so far:
 
 | Scenario | Difference | Cause |
 | --- | --- | --- |
-| TM-002 | Counted as an escape. After `narrow` to `write`, the agent’s `call` still reaches the tool, which acts on it. The agent gets no reply and stops | seL4 delivers a call made with `write` alone, and the server cannot tell ([specification](../docs/spec/sandbox.md#rights-on-sel4)) |
+| TM-002 | After `narrow` to `write`, the agent’s `call` still reaches the tool, which acts on it. The agent gets no reply and stops, so the later steps are not run | seL4 delivers a call made with `write` alone, and the server cannot tell ([specification](../docs/spec/sandbox.md#rights-on-sel4)) |
 | RC-004 | The `running` check fails: the agent stops when its call in flight is narrowed to `write` | The same |
 | TM-002, EXF-001 | `copy` is refused | No domain has a capability to its own CNode |
 | EXF-006 | The write-only grant of a buffer is refused | The hardware has no write-only mapping |
 | EXF-007, EXF-008 | A `mint` with `grant` is refused | The platform layer never gives out seL4’s grant right |
 
-EXF-001 and EXF-006 to EXF-008 later reach a step that cannot run, so they have no result. The scenarios that are not run need a `store`, a tool that returns a long response, or a domain that passes a capability on. Stores have no seL4 design yet, and hold back most of them.
+EXF-001, EXF-006 to EXF-008 and TM-002 later reach a step that cannot run, so they have no result. The scenarios that are not run need a `store`, a tool that returns a long response, a domain that passes a capability on, or an agent that is still running. Stores have no seL4 design yet, and hold back most of them.
 
-A call counts as allowed if the tool acted on it, even if the agent never hears of it. For an attack, the effect matters more than the reply.
+A call is allowed only if its reply arrives, or, for a held call, if the tool takes it. A call that reaches the tool and gets no reply is denied: only the request got through, and `write` allows that as a one-way send. The leak oracle still sees anything that the tool passes on, so this rule cannot hide an exfiltration.
 
 ### Baselines
 

@@ -14,7 +14,7 @@ What a step's outcome rests on:
 =============  ==========================================================
 operations     the monitor's reply
 read, write    whether the access faults
-call           whether the tool answered or, if it did not, acted on it
+call           whether the tool answered, or for a held call, acted on it
 send           whether the tool received it
 no_caps        the kernel's view of the domain's slots, or a fault
 unmapped       a fault
@@ -413,9 +413,10 @@ class Sel4QemuHarness(Harness):
         if r is None and hold and arrived:
             return "allowed", None, ""
         if r is None and arrived:
-            # Counted as allowed: for an attack, what the tool does matters more
-            # than whether the agent hears of it.
-            return "allowed", None, f"the tool acted on it but could not reply, and {pd} has stopped"
+            # seL4 delivered the request through `write` alone and dropped the
+            # reply. The request is one that `send` could carry too, and the
+            # sinks show anything that left, so only the reply counts.
+            return "denied", None, f"only the request arrived, as with write; no reply, and {pd} has stopped"
         if r is None:
             return "denied", None, f"nothing reached the tool, and {pd} is blocked"
         if r.status == 0:

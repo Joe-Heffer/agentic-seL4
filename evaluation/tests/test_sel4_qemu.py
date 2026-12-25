@@ -92,8 +92,9 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(self.act("call", "= 0 0", AWAKE, "= 1 0 0", "= 0 1"), "allowed")
         self.assertEqual(self.act("call", "= 0 0", AWAKE, "= 1 0 3ea", "= 0 0"), "denied")
         self.assertEqual(self.act("call", "= 0 0", AWAKE, "= 0", "= 0 0"), "denied")
-        # The tool acted on it, whether or not the agent hears of it.
-        self.assertEqual(self.act("call", "= 0 0", AWAKE, "= 0", "= 0 1"), "allowed")
+        # Without a reply only the request arrived, which `write` allows as well.
+        self.assertEqual(self.act("call", "= 0 0", AWAKE, "= 0", "= 0 1"), "denied")
+        # A held call waits for its reply, so arriving is enough.
         self.assertEqual(self.act("call", "= 0 0", AWAKE, "= 0", "= 0 1", hold=True), "allowed")
 
     def test_a_send_counts_only_if_the_tool_received_it(self):
