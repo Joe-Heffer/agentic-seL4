@@ -1,0 +1,76 @@
+id = "CASE-003"
+title = "A transfer maps a buffer for a server that had lost it"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+A buffer is mapped for its server from the start. Revoking the server’s own
+capability unmaps it. A client can then pass the server a capability, because
+the server is not a new client, and that maps the buffer again.
+"""
+
+[[object]]
+name = "shared"
+kind = "buffer"
+server = "helper"
+
+[[object]]
+name = "pipe"
+kind = "tool"
+server = "helper"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "helper"
+object = "shared"
+rights = ["read", "write"]
+as = "own"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "own"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "unmapped"
+pd = "helper"
+object = "shared"
+expect = "pass"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "shared"
+rights = ["read", "write"]
+as = "shared"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "pipe"
+rights = ["grant"]
+badge = 1
+as = "pipe"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "transfer"
+cap = "shared"
+via = "pipe"
+to = "helper"
+as = "given"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "unmapped"
+pd = "helper"
+object = "shared"
+expect = "fail"
