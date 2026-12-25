@@ -666,7 +666,7 @@ lemma n0_reachable: "reachable n0"
 proof -
   have "add_object a_tool init_state = Some n0"
     by (simp add: n0_def add_object_def a_tool_def a_store_def init_state_def Let_def)
-  then show ?thesis unfolding reachable_def using booted_add[OF booted_init] by blast
+  then show ?thesis unfolding reachable_def by (auto intro: booted_add[OF booted_init])
 qed
 
 lemmas slot_defs = next_slot_def use_slot_def
