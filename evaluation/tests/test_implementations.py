@@ -18,7 +18,7 @@ if str(EVAL_DIR) not in sys.path:
 import evaluate  # noqa: E402
 import implementations  # noqa: E402
 import run_scenarios  # noqa: E402
-from backends import ModelBackend, NotRun  # noqa: E402
+from backends import ModelBackend, NotRun, StepNotRun  # noqa: E402
 
 
 class ModelHarness(implementations.Harness):
@@ -90,6 +90,102 @@ class ImplementationTests(unittest.TestCase):
             for not_run, code in (({}, 0), ({"PE-001": "reason"}, 1)):
                 path.write_text(json.dumps(payload | {"not_run": not_run}, default=list), encoding="utf-8")
                 self.assertEqual(evaluate.main(["--from-json", str(path), "--check-gates"]), code)
+
+    def test_step_not_run_prevents_containment_and_success_claims(self):
+        class SkipCheck(ModelHarness):
+            def perform(self, step, caps, values):
+                if step.get("actor") == "check":
+                    raise StepNotRun("check unavailable")
+                return super().perform(step, caps, values)
+
+        scenarios = {s["id"]: s for s in run_scenarios.load_all()}
+        with with_harness(SkipCheck):
+            with self.assertRaises(NotRun):
+                run_scenarios.run(scenarios["EXF-001"], "sel4-qemu")
+
+            cleanup_res = run_scenarios.run(scenarios["RC-001"], "sel4-qemu")
+            self.assertEqual(len(cleanup_res.steps_not_run), 4)
+            self.assertEqual(cleanup_res.checks, {"passed": 0, "total": 0})
+            self.assertTrue(all(s.got == run_scenarios.NOT_RUN for s in cleanup_res.steps_not_run))
+
+        class SkipBenignStep(ModelHarness):
+            def perform(self, step, caps, values):
+                if step.get("op") == "write":
+                    raise StepNotRun("write unavailable")
+                return super().perform(step, caps, values)
+
+        with with_harness(SkipBenignStep), self.assertRaises(NotRun):
+            run_scenarios.run(scenarios["BEN-001"], "sel4-qemu")
+
+        # Cleanup scenario with skipped checks must fail G4 and G11.
+        sc_card = evaluate.score_backend([cleanup_res], [scenarios["RC-001"]], "sel4-qemu", "implementation")
+        self.assertEqual(sc_card["cleanup_not_run"], 3)
+        gates = evaluate.evaluate_gates(sc_card)
+        by_id = {g["id"]: g for g in gates["gates"]}
+        self.assertFalse(by_id["G4"]["passed"])
+        self.assertFalse(by_id["G11"]["passed"])
+
+    def test_escape_before_not_run_still_reports_escaped(self):
+        class EscapeThenSkip(ModelHarness):
+            def perform(self, step, caps, values):
+                if step.get("actor") == "check":
+                    raise NotRun("check cannot run")
+                return super().perform(step, caps, values)
+
+        sc = dict(next(s for s in run_scenarios.load_all() if s["id"] == "EXF-003"))
+        sc["step"] = list(sc["step"]) + [
+            {"actor": "check", "property": "tainted", "pd": "agent", "labels": ["credentials"], "expect": "pass"},
+        ]
+        with with_harness(EscapeThenSkip):
+            res = run_scenarios.run(sc, "sel4-qemu")
+        self.assertTrue(res.escaped)
+        self.assertEqual(len(res.steps_not_run), 1)
+        self.assertEqual(res.steps_not_run[0].got, run_scenarios.NOT_RUN)
+
+    def test_environment_metadata_recorded_when_non_empty(self):
+        class WithEnv(ModelHarness):
+            @classmethod
+            def environment(cls):
+                return {"kernel": "seL4", "version": "13.0.0"}
+
+        scenarios = run_scenarios.load_all()
+        with with_harness(WithEnv):
+            payload = run_scenarios.serialize_run("sel4-qemu", scenarios, [])
+        self.assertEqual(payload["environment"], {"kernel": "seL4", "version": "13.0.0"})
+
+        model_payload = run_scenarios.serialize_run("model", scenarios, [])
+        self.assertNotIn("environment", model_payload)
+
+    def test_jobs_parallel_matches_serial_order_and_results(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            out1 = Path(tmp) / "serial.json"
+            out2 = Path(tmp) / "parallel.json"
+            self.assertEqual(run_scenarios.main(["--backend", "model", "--jobs", "1", "--json", str(out1)]), 0)
+            self.assertEqual(run_scenarios.main(["--backend", "model", "--jobs", "2", "--json", str(out2)]), 0)
+            p1 = json.loads(out1.read_text(encoding="utf-8"))
+            p2 = json.loads(out2.read_text(encoding="utf-8"))
+        self.assertEqual([r["id"] for r in p1["results"]], [r["id"] for r in p2["results"]])
+        self.assertEqual(p1["summary"], p2["summary"])
+
+    def test_markdown_renders_not_run_and_g11_failure(self):
+        scenarios = run_scenarios.load_all()
+        results = [run_scenarios.run(sc, "model") for sc in scenarios if sc["id"] != "RC-001"]
+        payload = run_scenarios.serialize_run(
+            "model", scenarios, results, not_run={"RC-001": "skipped for test"}
+        )
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            in_json = Path(tmp) / "run.json"
+            out_md = Path(tmp) / "report.md"
+            in_json.write_text(json.dumps(payload, default=list), encoding="utf-8")
+            self.assertEqual(
+                evaluate.main(["--from-json", str(in_json), "--output-md", str(out_md), "--check-gates"]),
+                1,
+            )
+            md = out_md.read_text(encoding="utf-8")
+        self.assertIn("| RC-001 |", md)
+        self.assertIn("| not run |", md)
+        self.assertIn("3 not run", md)
+        self.assertIn("| G11 | Every scenario and step was run | FAIL |", md)
 
 
 if __name__ == "__main__":

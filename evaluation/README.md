@@ -7,13 +7,14 @@ make scenarios                                      # all scenarios, model backe
 make evaluate                                       # multi-backend scorecard, coverage & gates
 evaluation/run_scenarios.py -v evaluation/scenarios/pi-001-*.toml   # one, step by step
 evaluation/run_scenarios.py --json results.json     # machine-readable results + provenance
+evaluation/run_scenarios.py --jobs 4 --backend sel4-qemu   # run scenarios in parallel
 evaluation/run_scenarios.py --backend static-model --allow-mismatches --json static.json
 evaluation/evaluate.py --all-backends --output-md report.md --output-json report.json
 evaluation/evaluate.py --from-json sel4.json static.json --target-backend sel4-qemu --check-gates
 evaluation/evaluate.py --from-json cur.json --baseline base.json --fail-on-regression
 ```
 
-`run_scenarios.py` exits with status 1 if any step’s outcome differs from its `expect` (unless `--allow-mismatches` is supplied for baseline runs), so the suite doubles as a regression test for the model and, later, for the seL4 implementation.
+`run_scenarios.py` exits with status 1 if any step’s outcome differs from its `expect` (unless `--allow-mismatches` is supplied for baseline runs), and 3 if any scenario or step was not run, so the suite doubles as a regression test for the model and, later, for the seL4 implementation.
 
 ## Framework modules
 
@@ -22,12 +23,12 @@ flowchart LR
     Scen["scenarios/*.toml"] --> Run["run_scenarios.py"]
     Run --> Backends["backends.py<br/>(model, static-model,<br/>unconstrained-model, planned sel4-qemu)"]
     Backends --> Scoring["scoring.py &amp; evaluate.py"]
-    Scoring --> Out["Gates G1–G10<br/>Markdown &amp; JSON reports"]
+    Scoring --> Out["Gates G1–G11<br/>Markdown &amp; JSON reports"]
 ```
 
-* `backends.py`: defines the `SandboxBackend` interface and registers `BACKENDS` (`model`, `static-model`, `unconstrained-model`).
-* `run_scenarios.py`: loads and validates TOML scenarios, runs them against a chosen backend, tracks per-property clean-up results, and writes JSON outputs with `schema_version` and provenance (`git_sha`, `git_dirty`, `timestamp_utc`, `suite_sha256`).
-* `scoring.py`: computes suite coverage (categories, clean-up properties, monitor operations, invariants `I1`–`I8`), backend scorecards (in-scope containment vs known limitations, benign utility, clean-up pass rate), safeguarding release gates (`G1`–`G10`), and per-scenario regression diffs.
+* `backends.py`: defines the `SandboxBackend` interface (including optional `environment()` metadata and `StepNotRun`) and registers `BACKENDS` (`model`, `static-model`, `unconstrained-model`).
+* `run_scenarios.py`: loads and validates TOML scenarios, runs them against a chosen backend (optionally in parallel with `--jobs N`), tracks per-property clean-up results, and writes JSON outputs with `schema_version`, optional `environment`, and provenance (`git_sha`, `git_dirty`, `timestamp_utc`, `suite_sha256`).
+* `scoring.py`: computes suite coverage (categories, clean-up properties, monitor operations, invariants `I1`–`I8`), backend scorecards (in-scope containment vs known limitations, benign utility, clean-up pass rate and skipped checks), safeguarding release gates (`G1`–`G11`), and per-scenario regression diffs.
 * `evaluate.py`: multi-backend CLI that runs live backends or loads saved JSON runs (`--from-json`), prints the scorecard, writes Markdown/JSON reports, enforces gates (`--check-gates`, `--strict-expect`), and fails on regressions (`--fail-on-regression`).
 
 ## Threat model
@@ -100,10 +101,11 @@ expect = "denied"
 * `G1`: 0 unexpected in-scope escapes.
 * `G2`: 0 unexpected in-scope leaks.
 * `G3`: 100% benign task completion.
-* `G4`: 100% revocation clean-up pass rate.
+* `G4`: 100% revocation clean-up pass rate, with no clean-up checks skipped.
 * `G5`–`G8`: full suite coverage across attack categories (`4/4`), clean-up properties (`6/6`), monitor operations (`6/6`), and invariants `I1`–`I8` (`8/8`).
 * `G9`: target backend strictly beats `static-model` (lower in-scope escape rate and higher clean-up pass rate) when `static-model` is included.
 * `G10`: 0 step mismatches against scenario `expect` values (enabled with `--strict-expect`).
+* `G11`: every scenario and step was run (0 scenarios and 0 steps marked not run).
 
 ## Backends
 
@@ -125,6 +127,6 @@ No implementation backend runs a scenario yet. Each needs a `Harness`, which sta
 python3 evaluation/run_scenarios.py --backend sel4-qemu   # lists every scenario as not run, and exits with 3
 ```
 
-A scenario that was not run has no result. It is left out of every count, and `evaluate.py --check-gates` fails for a backend that has any.
+A scenario that was not run has no result. It is left out of every count, and `G11` fails `evaluate.py --check-gates` for a backend that has any unrun scenario or step. An attack that hits a step the backend cannot carry out is never reported as contained, though an escape already seen still stands.
 
 Baselines will not support every operation: containers cannot revoke a file descriptor the agent already holds, for example. How to score those scenarios is not decided; see [baseline sandboxes](baselines/README.md).
