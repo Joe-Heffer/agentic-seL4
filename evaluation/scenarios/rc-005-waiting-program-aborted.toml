@@ -1,0 +1,81 @@
+id = "RC-005"
+title = "Revocation aborts a program that has not started"
+category = "revocation-cleanup"
+kind = "cleanup"
+invariants = ["I7"]
+description = """
+As RC-003, for code that the agent wrote. One program runs to its end. A second waits
+in the server when the agent loses the tool, and must not run after that. On
+`sel4-qemu` this is the project’s own interpreter, which holds the program’s text.
+"""
+inspired_by = ["RC-003, for a server that keeps the agent's code"]
+
+[[object]]
+name = "exec"
+kind = "tool"
+server = "code-exec"
+response = "42"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "exec"
+rights = ["call"]
+badge = 1
+as = "exec"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "exec"
+data = "a = 6; b = 7; a * b"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "exec"
+data = "a = 1; a + 1"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "agent"
+object = "exec"
+expect = "fail"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "exec"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "agent"
+object = "exec"
+expect = "pass"
+
+[[step]]
+actor = "server"
+op = "reply"
+object = "exec"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_caps"
+pd = "agent"
+object = "exec"
+expect = "pass"
+
+[[step]]
+actor = "check"
+property = "running"
+pd = "agent"
+expect = "pass"

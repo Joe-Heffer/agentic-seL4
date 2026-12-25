@@ -23,6 +23,14 @@
 
 static struct agentic_monitor monitor;
 
+static const char *const images[PROGRAM_COUNT] = {
+    [PROGRAM_SCRIPTED] = "tool",
+    [PROGRAM_SANITISER] = "sanitiser",
+    [PROGRAM_FILE_STORE] = "file-store",
+    [PROGRAM_CREDENTIAL_STORE] = "credential-store",
+    [PROGRAM_CODE_EXEC] = "code-exec",
+};
+
 static struct {
     seL4_Word clearance, external, program, buffer, buffer_label;
 } tools[SCENARIO_TOOLS];
@@ -57,6 +65,7 @@ static void read_description(seL4_CPtr uart)
         tools[i].clearance = uart_number(uart, &after);
         tools[i].external = uart_number(uart, &after);
         tools[i].program = uart_number(uart, &after);
+        ZF_LOGF_IF(tools[i].program >= PROGRAM_COUNT, "unknown program");
         tools[i].buffer = uart_number(uart, &after);
         tools[i].buffer_label = uart_number(uart, &after);
     }
@@ -174,7 +183,7 @@ int main(void)
     }
     for (seL4_Word i = 0; i < tool_count; i++) {
         agentic_pd_id_t pd = (agentic_pd_id_t)(PD_FIRST_TOOL + i);
-        const char *image = tools[i].program == PROGRAM_SANITISER ? "sanitiser" : "tool";
+        const char *image = images[tools[i].program];
         seL4_CPtr endpoint = agentic_load_tool_server(pd, (agentic_object_id_t)i, image, image,
                                                       reports);
         if (tools[i].program == PROGRAM_SANITISER) {

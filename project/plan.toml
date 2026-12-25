@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); 27 of 28 scenarios have a result on sel4-qemu, with no escape beyond the known limitations. RC-004 and TM-002 differ from the model after narrowing to write, and TM-002 then has no result because the agent stops. No scenario runs file-store, credential-store or code-exec yet."
+note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); 30 of 31 scenarios have a result on sel4-qemu, with no escape beyond the known limitations. RC-004 and TM-002 differ from the model after narrowing to write, and TM-002 then has no result because the agent stops. Scenarios run each of the four local tools."
 
 [[criterion]]
 id = "S3"
@@ -416,17 +416,17 @@ status = "planned"
 [[tool]]
 name = "file-store"
 summary = "Workspace files, shared with the agent through per-client buffers"
-status = "in-progress"
+status = "done"
 
 [[tool]]
 name = "code-exec"
 summary = "Interpreter for agent-written code, in its own domain"
-status = "in-progress"
+status = "done"
 
 [[tool]]
 name = "credential-store"
 summary = "Labelled secrets; reading taints the reader"
-status = "in-progress"
+status = "done"
 
 [[tool]]
 name = "sanitiser"

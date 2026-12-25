@@ -33,10 +33,14 @@ enum { PD_DRIVER, PD_FIRST, PD_PROBE = PD_FIRST + SCENARIO_DOMAINS, PD_FIRST_TOO
  * tool, shared with its client. `n` counts memory only. */
 #define SCENARIO_MEMORY_VADDR(n) (BUFFER_VADDR + ((n) << seL4_PageBits))
 
-/* What a tool server runs. */
+/* What a tool server runs: a script, or one of the servers in sandbox/tools. */
 enum {
     PROGRAM_SCRIPTED,
-    PROGRAM_SANITISER, /* sandbox/tools/sanitiser. At most one. */
+    PROGRAM_SANITISER, /* at most one */
+    PROGRAM_FILE_STORE,
+    PROGRAM_CREDENTIAL_STORE,
+    PROGRAM_CODE_EXEC,
+    PROGRAM_COUNT
 };
 
 /* The driver's CSpace. */

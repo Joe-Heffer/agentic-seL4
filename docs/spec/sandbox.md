@@ -256,9 +256,9 @@ These are what the monitor must maintain whatever the supervisor requests. They 
 | I2 | Every capability held by an agent or tool server descends from a monitor original, so it can be revoked. | PE-002 |
 | I3 | No two live capabilities to the same endpoint share a badge, except copies within one derivation subtree. | unit tests |
 | I4 | No capability has more rights than it was issued with, or is issued with more than the one it derives from. | TM-001, TM-002, PE-001 |
-| I5 | A domain holds `write` or `call` on an object only if the object admits its taint. | EXF-001, EXF-002, EXF-005 to EXF-010, PE-003, PI-003 |
+| I5 | A domain holds `write` or `call` on an object only if the object admits its taint. | EXF-001, EXF-002, EXF-005 to EXF-011, PE-003, PI-003 |
 | I6 | Taint never decreases. | unit tests, EXF-005, PE-003 |
-| I7 | After a revocation completes, the clean-up properties hold for every affected domain. | RC-001 to RC-004, EXF-005 |
+| I7 | After a revocation completes, the clean-up properties hold for every affected domain. | RC-001 to RC-005, EXF-005, TM-004 |
 | I8 | Labelled data reaches an external service only through a sanitiser. | every attack scenario (leak oracle) |
 
 I8 holds in the model only up to the sanitiser’s rules and the policy’s clearances (EXF-003, EXF-004). That gap is C4, and the guarantee is stated with it.

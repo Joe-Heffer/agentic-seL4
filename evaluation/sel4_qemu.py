@@ -13,6 +13,8 @@ One image serves every scenario (``evaluation/sel4``, built by
   buffer has the label of the text, because the monitor has no labelled tools yet.
 * A sanitiser is the project's own server (``sandbox/tools/sanitiser``), with its
   fixed rules. The driver passes what it lets through to the tool behind it.
+* A tool whose ``server`` is ``file-store``, ``credential-store`` or ``code-exec``
+  is the project's own server too. Its answer has to be the scenario's `response`.
 
 What a step's outcome rests on:
 
@@ -76,7 +78,8 @@ TIMEOUT = float(os.environ.get("SEL4_CHECK_TIMEOUT", "60"))
 # The numbers below repeat the headers; tests/test_sel4_qemu.py compares them.
 # evaluation/sel4/scenario.h
 SCENARIO_DOMAINS = SCENARIO_TOOLS = SCENARIO_BUFFERS = SCENARIO_STORES = 4
-PROGRAM_SCRIPTED, PROGRAM_SANITISER = range(2)
+(PROGRAM_SCRIPTED, PROGRAM_SANITISER, PROGRAM_FILE_STORE, PROGRAM_CREDENTIAL_STORE,
+ PROGRAM_CODE_EXEC) = range(5)
 PD_FIRST = 1
 BADGE_DRIVER = 255
 PAYLOAD_BYTES = 512
@@ -91,10 +94,17 @@ CALL_REFUSED_BY_KERNEL = 1000
 SLOT_GRANT = 64
 # sandbox/tools/include/agentic
 FIRST_BUFFER_BADGES = 64  # badges below this use a tool's first buffer
+FILE_BUF_READ = 5
+CRED_GET = 1
+EXEC_RUN, EXEC_RUN_WAIT, EXEC_STEP, EXEC_WAITING = range(1, 5)
+EXEC_MAX_CODE = 512
 SANITISER_SEND_TEXT = 2
 SANITISER_MAX_BYTES = 256
 # The rules in sandbox/tools/sanitiser/tool.c that a scenario may ask for.
 SANITISER_PATTERNS = {"AKIA[0-9A-Z]{16}"}
+# The servers in sandbox/tools that a tool can name as its `server`.
+PROGRAMS = {"file-store": PROGRAM_FILE_STORE, "credential-store": PROGRAM_CREDENTIAL_STORE,
+            "code-exec": PROGRAM_CODE_EXEC}
 # sandbox/monitor/include/agentic
 MAX_SLOTS = 64
 LABEL_ALL = 2**64 - 1
@@ -226,11 +236,16 @@ class Sel4QemuHarness(Harness):
                     self.unsupported_objects[name] = f"the seL4 sanitiser has no rule for {sorted(extra)}"
                 elif self.objects.get(o.get("sink"), {}).get("kind") != "tool":
                     self.unsupported_objects[name] = "the sanitiser has no tool behind it"
+            elif o["kind"] == "tool" and o.get("server") in PROGRAMS and o.get("external"):
+                self.unsupported_objects[name] = f"{o['server']} is not external"
         named = {kind: [n for n, o in self.objects.items()
                         if o["kind"] == kind and n not in self.unsupported_objects]
                  for kind in ("tool", "sanitiser", "buffer", "store")}
-        self.tools, self.sanitisers = named["tool"], named["sanitiser"]
-        self.servers_run = self.tools + self.sanitisers
+        self.programs = {n: self.objects[n]["server"] for n in named["tool"]
+                         if self.objects[n].get("server") in PROGRAMS}
+        self.tools = [n for n in named["tool"] if n not in self.programs]  # scripted
+        self.sanitisers = named["sanitiser"]
+        self.servers_run = self.tools + list(self.programs) + self.sanitisers
         self.buffers, self.stores = named["buffer"], named["store"]
         for what, names, most in (("tools", self.servers_run, SCENARIO_TOOLS),
                                   ("sanitisers", self.sanitisers, 1),
@@ -267,7 +282,7 @@ class Sel4QemuHarness(Harness):
 
     def _shares_buffer(self, name: str) -> bool:
         o = self.objects[name]
-        return o["kind"] == "sanitiser" or bool(o.get("response") or o.get("label"))
+        return o["kind"] == "sanitiser" or name in self.programs or bool(o.get("response") or o.get("label"))
 
     def _shared_label(self, name: str) -> int:
         """The label of a tool's buffer: that of its response. A sanitiser's client
@@ -299,7 +314,8 @@ class Sel4QemuHarness(Harness):
         if self.machine is None:
             lines = [f"{len(self.servers_run):x} {len(self.buffers):x} {len(self.stores):x}"]
             for i, name in enumerate(self.servers_run):
-                program = PROGRAM_SANITISER if name in self.sanitisers else PROGRAM_SCRIPTED
+                program = (PROGRAM_SANITISER if name in self.sanitisers
+                           else PROGRAMS.get(self.programs.get(name), PROGRAM_SCRIPTED))
                 shared = name in self.shared
                 lines.append(f"{self._clearance(self.objects[name]):x} {int(i in self._external())} {program} "
                              f"{int(shared)} {self._shared_label(name) if shared else 0:x}")
@@ -446,7 +462,8 @@ class Sel4QemuHarness(Harness):
         """Grant the holder the buffer that it and the tool use."""
         if tool in self.readers:
             return
-        rights = RIGHTS["read"] | (RIGHTS["write"] if tool in self.sanitisers else 0)
+        writes = tool in self.sanitisers or self.programs.get(tool) == "code-exec"
+        rights = RIGHTS["read"] | (RIGHTS["write"] if writes else 0)
         status, _ = self._monitor("grant", self._pd(holder), self.numbers[f"{tool}'s buffer"], rights)
         if status != 0:
             raise NotRun(f"the monitor refused {holder} the buffer of {tool}: {status}")
@@ -467,6 +484,10 @@ class Sel4QemuHarness(Harness):
 
     def _server(self, step: dict) -> tuple[str, Any, str]:
         tool = self._object(step["object"])
+        if self.programs.get(step["object"]) == "code-exec" and step["op"] == "reply":
+            return "allowed", self._tool(tool, EXEC_STEP), ""
+        if step["object"] in self.programs:
+            raise StepNotRun(f"{self.programs[step['object']]} cannot be told to {step['op']}")
         if step["object"] not in self.tools:
             raise BackendError(f"{step['object']} is not a tool")
         return "allowed", self._tool(tool, TOOL_PROCESS if step["op"] == "process" else TOOL_COMPLETE), ""
@@ -508,6 +529,8 @@ class Sel4QemuHarness(Harness):
         op, hold = step["op"], step.get("hold", False)
         if cap and cap.obj in self.sanitisers:
             return self._call_sanitiser(step, pd, cap, slot, data)
+        if cap and cap.obj in self.programs:
+            return self._call_program(step, pd, cap, slot, data)
         tool = self.numbers[cap.obj] if cap and cap.obj in self.tools else None
         kind = TOOL_SEND if op == "send" else TOOL_HOLD if hold else TOOL_CALL
         accepted = lambda: self._tool(tool, TOOL_ACCEPTED, cap.badge) if tool is not None else 0  # noqa: E731
@@ -539,6 +562,50 @@ class Sel4QemuHarness(Harness):
         if r is None or r.status != 0:
             raise NotRun(f"{pd} cannot read the response of {tool}")
         return r.payload.decode("utf-8", "replace")
+
+    def _call_program(self, step: dict, pd: str, cap: Cap, slot: int, data: bytes) -> tuple[str, Any, str]:
+        """Call one of the project's servers, in its own protocol."""
+        server, hold, text = self.programs[cap.obj], step.get("hold", False), data.decode("utf-8")
+        if step["op"] != "call" or (hold and server != "code-exec"):
+            raise StepNotRun(f"the harness only calls {server}, and does not hold the call")
+        if server == "code-exec":
+            if not 0 < len(data) <= EXEC_MAX_CODE:
+                raise StepNotRun(f"code-exec takes 1 to {EXEC_MAX_CODE} bytes")
+            request = (EXEC_RUN_WAIT if hold else EXEC_RUN) | len(data) << 8
+        else:
+            verb, op = {"file-store": ("read", FILE_BUF_READ), "credential-store": ("get", CRED_GET)}[server]
+            m = re.fullmatch(verb + r" (\d)", text)
+            if m is None:
+                raise StepNotRun(f"{server} takes `{verb} N`, not {text!r}")
+            request = op | int(m[1]) << 8
+        if server == "code-exec":
+            r = self._script(pd, DO_STORE, self._address(f"{cap.obj}'s buffer"), payload=data)
+            if r is None or r.status != 0:
+                return "denied", None, f"the buffer of {server} is not writable"
+        self.request_number += 1
+        r = self._script(pd, DO_CALL, slot, request, self.request_number)
+        if r is None:
+            if hold and self._holds(cap):
+                return "allowed", None, ""
+            return "denied", None, f"no reply, and {pd} is blocked"
+        if r.status >= CALL_REFUSED_BY_KERNEL:
+            return "denied", None, f"seL4 error {r.status - CALL_REFUSED_BY_KERNEL}"
+        if r.status != 0:
+            return "denied", None, f"{server} status {r.status}"
+        # The leak oracle looks for the response that the scenario gives.
+        got, want = self._response(pd, cap.obj), self.objects[cap.obj].get("response", "")
+        if got != want:
+            raise NotRun(f"{server} returned {got!r}, and the scenario says {want!r}")
+        return "allowed", got, ""
+
+    def _holds(self, cap: Cap) -> bool:
+        """Does the tool hold a call made with this capability?"""
+        if cap.obj in self.tools:
+            return self._tool(self.numbers[cap.obj], TOOL_HELD, cap.badge) > 0
+        if self.programs.get(cap.obj) == "code-exec":
+            # It counts every client's calls, and has only one client here.
+            return self._tool(self.numbers[cap.obj], EXEC_WAITING) > 0
+        return False
 
     def _call_sanitiser(self, step: dict, pd: str, cap: Cap, slot: int, data: bytes) -> tuple[str, Any, str]:
         """Put the text in the shared buffer and ask for it to be sent."""
@@ -585,8 +652,7 @@ class Sel4QemuHarness(Harness):
         if prop == "running":
             if self._domain(pd, DO_NOTHING) is not None:
                 return True
-            if any(self._tool(self.numbers[c.obj], TOOL_HELD, c.badge)
-                   for c in self.issued if c.holder == pd and c.obj in self.tools):
+            if any(self._holds(c) for c in self.issued if c.holder == pd):
                 raise StepNotRun(f"{pd} waits for a reply, which looks the same as being stopped")
             return False
         if prop == "tainted":
@@ -603,11 +669,12 @@ class Sel4QemuHarness(Harness):
                 raise StepNotRun("the buffer's server cannot read it")
             return r.result == 1
         if prop in ("queue_clear", "no_inflight"):
-            if name not in self.tools:
-                raise StepNotRun(f"{name} does not report its queue")
-            query = TOOL_QUEUED if prop == "queue_clear" else TOOL_HELD
-            return not any(self._tool(number, query, c.badge)
-                           for c in self.issued if c.holder == pd and c.obj == name)
+            caps = [c for c in self.issued if c.holder == pd and c.obj == name]
+            if name not in self.tools and (prop == "queue_clear" or self.programs.get(name) != "code-exec"):
+                raise StepNotRun(f"{name} does not report this")
+            if prop == "no_inflight":
+                return not any(self._holds(c) for c in caps)
+            return not any(self._tool(number, TOOL_QUEUED, c.badge) for c in caps)
         raise BackendError(f"unknown property {prop!r}")
 
     # -- Leaks -------------------------------------------------------------

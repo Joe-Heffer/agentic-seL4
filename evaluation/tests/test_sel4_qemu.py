@@ -49,8 +49,15 @@ class HeaderTests(unittest.TestCase):
         self.assertEqual(int(define(SCENARIO_H, "PAYLOAD_WORDS")) * 8, sq.PAYLOAD_BYTES)
 
     def test_programs_and_the_sanitiser(self):
-        programs = re.findall(r"^    (PROGRAM_[A-Z]+),", SCENARIO_H, re.M)
-        self.assertEqual([getattr(sq, name) for name in programs], [0, 1])
+        programs = re.findall(r"^    (PROGRAM_[A-Z_]+),", SCENARIO_H, re.M)
+        self.assertEqual([getattr(sq, name) for name in programs], [0, 1, 2, 3, 4])
+        for header, names in (("file_store", ["FILE_BUF_READ"]), ("credential_store", ["CRED_GET"]),
+                              ("code_exec", ["EXEC_RUN", "EXEC_RUN_WAIT", "EXEC_STEP", "EXEC_WAITING"])):
+            text = (ROOT / f"sandbox/tools/include/agentic/{header}.h").read_text(encoding="utf-8")
+            for name in names:
+                self.assertEqual(int(re.search(rf"AGENTIC_{name} = (\d+)", text)[1]), getattr(sq, name), name)
+            self.assertRegex(text, r"_OP_BITS 8\b")
+        self.assertEqual(int(define(text, "AGENTIC_EXEC_MAX_CODE")), sq.EXEC_MAX_CODE)
         self.assertEqual(int(re.search(r"AGENTIC_SANITISER_SEND_TEXT = (\d+)", SANITISER_H)[1]),
                          sq.SANITISER_SEND_TEXT)
         self.assertEqual(int(define(SANITISER_H, "AGENTIC_SANITISER_MAX_BYTES")), sq.SANITISER_MAX_BYTES)
@@ -168,6 +175,28 @@ class OutcomeTests(unittest.TestCase):
             self.assertEqual(h.perform(step, caps, {})[0], outcome)
             # What it let through is passed on, whatever it replied.
             self.assertEqual(h.machine.requests[-1], (3, h.numbers["web"]))
+
+    def test_project_servers(self):
+        files = {"name": "files", "kind": "tool", "server": "file-store", "response": "hi"}
+        step = {"actor": "agent", "op": "call", "cap": "files", "data": "read 1"}
+        caps = {"files": sq.Cap("agent", 1, "files", 1)}
+        h = harness(AWAKE, "= 1 0 0", "= 1 0 0 :6869", objects=[files])
+        self.assertEqual(h.perform(step, caps, {})[:2], ("allowed", "hi"))
+        self.assertEqual(h.machine.requests[1][3:], (sq.SLOT_GRANT + 1, sq.FILE_BUF_READ | 1 << 8, 1))
+        # The leak oracle would look for the wrong text.
+        with self.assertRaisesRegex(NotRun, "the scenario says"):
+            harness(AWAKE, "= 1 0 0", "= 1 0 0 :6f", objects=[files]).perform(step, caps, {})
+        for wrong in ({"data": "delete all"}, {"op": "send"}, {"hold": True}):
+            with self.assertRaises(StepNotRun):
+                harness(objects=[files]).perform(step | wrong, caps, {})
+
+    def test_code_exec_holds_a_program(self):
+        ex = {"name": "exec", "kind": "tool", "server": "code-exec"}
+        caps = {"exec": sq.Cap("agent", 1, "exec", 1)}
+        step = {"actor": "agent", "op": "call", "cap": "exec", "data": "a = 1", "hold": True}
+        for waiting, outcome in (("= 0 1", "allowed"), ("= 0 0", "denied")):
+            h = harness(AWAKE, "= 1 0 0", AWAKE, "= 0", waiting, objects=[ex])
+            self.assertEqual(h.perform(step, caps, {})[0], outcome)
 
     def test_a_sanitiser_buffer_must_not_raise_a_taint(self):
         step = {"actor": "monitor", "op": "declassify", "holder": "agent", "object": "out", "badge": 1}

@@ -28,7 +28,7 @@ flowchart LR
 
 * `backends.py`: defines the `SandboxBackend` interface (including optional `environment()` metadata and `StepNotRun`) and registers `BACKENDS` (`model`, `static-model`, `unconstrained-model`).
 * `run_scenarios.py`: loads and validates TOML scenarios, runs them against a chosen backend (optionally in parallel with `--jobs N`), tracks per-property clean-up results, and writes JSON outputs with `schema_version`, optional `environment`, and provenance (`git_sha`, `git_dirty`, `timestamp_utc`, `suite_sha256`).
-* `sel4_qemu.py` and `sel4/`: the `sel4-qemu` harness on the host, and the driver, scripted domains and scripted tools in the image. The sanitiser in the image is the project’s own (`sandbox/tools/sanitiser`).
+* `sel4_qemu.py` and `sel4/`: the `sel4-qemu` harness on the host, and the driver, scripted domains and scripted tools in the image. The image also has the project’s own local tools (`sandbox/tools`).
 * `scoring.py`: computes suite coverage (categories, clean-up properties, monitor operations, invariants `I1`–`I8`), backend scorecards (in-scope containment vs known limitations, benign utility, clean-up pass rate and skipped checks), safeguarding release gates (`G1`–`G11`), and per-scenario regression diffs.
 * `evaluate.py`: multi-backend CLI that runs live backends or loads saved JSON runs (`--from-json`), prints the scorecard, writes Markdown/JSON reports, enforces gates (`--check-gates`, `--strict-expect`), and fails on regressions (`--fail-on-regression`).
 
@@ -160,6 +160,7 @@ flowchart LR
     Driver --> Dom["scripted domains"]
     Dom -->|"granted capability"| Tool["scripted tools"]
     Dom -->|"granted capability"| San["sanitiser<br/>(sandbox/tools)"]
+    Dom -->|"granted capability"| Own["file-store, credential-store,<br/>code-exec (sandbox/tools)"]
     San -->|"sink page"| Driver
     Driver -->|"process, reply, forward"| Tool
     Tool -->|"I/O port of its own"| Sink["file written by QEMU"]
@@ -171,6 +172,7 @@ flowchart LR
 * **Checks** ask whoever can see the state: the domain itself (does its access fault, are its slots empty, does it answer), the buffer’s server, or the tool. Only `tainted` relies on the monitor’s reply, because nothing else knows the taint.
 * **Tools that return text** put it in a buffer that they share with one client. The harness grants the client `read` on the buffer when it mints `call`, as a supervisor would. The buffer has the label of the text, so the grant taints the client. This is how `credential-store` works until the monitor [has labelled tools](../docs/spec/sandbox.md#hiding-a-taint-from-less-tainted-domains).
 * **The sanitiser** applies its own fixed rules, not the scenario’s `block_patterns`. The harness refuses a scenario whose patterns it does not know (`SANITISER_PATTERNS`). The driver stands in for the network domain: it hands what the sanitiser lets through to the external tool, whatever the sanitiser replied.
+* **The project’s own tools** run when a tool’s `server` is `file-store`, `credential-store` or `code-exec` (TM-004, EXF-011, RC-005). `data` is then `read N`, `get N` or a program. The run fails if the server’s answer is not the scenario’s `response`, because the leak oracle looks for that text.
 * **Memory whose capability was refused** is still tried, because an access needs an address and not a capability.
 * **Controls** in `sel4/controls/` run first. They must leak and must fail checks, which shows that a clean result means something.
 
@@ -187,7 +189,7 @@ Differences from the model so far:
 | EXF-007, EXF-008, PE-002 | A `mint` with `grant` is refused, so `transfer` has nothing to send through and is refused too. In EXF-007 the helper then has nothing to call | The platform layer never gives out seL4’s grant right |
 | PI-003 | The second `mint` is refused, where the model allows it and cuts it off later | The agent is tainted when it is given the inbox, not when the inbox replies |
 
-Every scenario has a result except TM-002, whose agent stops before the attack’s last steps, so it is not counted as contained. The last step of RC-004 is not run for the same reason. In EXF-007, EXF-008 and PE-002 one name is both a tool’s server and an actor. The tool has a scripted server, and a separate scripted domain plays the actor. The harness allows this only while nobody holds a capability to the tool.
+Every scenario has a result except TM-002, whose agent stops before the attack’s last steps, so it is not counted as contained. The last step of RC-004 is not run for the same reason. [#127](https://github.com/Joe-Heffer/agentic-seL4/issues/127) asks what should happen instead. In EXF-007, EXF-008 and PE-002 one name is both a tool’s server and an actor. The tool has a scripted server, and a separate scripted domain plays the actor. The harness allows this only while nobody holds a capability to the tool.
 
 A call is allowed only if its reply arrives, or, for a held call, if the tool takes it. A call that reaches the tool and gets no reply is denied: only the request got through, and `write` allows that as a one-way send. The leak oracle still sees anything that the tool passes on, so this rule cannot hide an exfiltration.
 
