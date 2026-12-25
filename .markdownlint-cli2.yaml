@@ -6,3 +6,5 @@ config:
     style: asterisk
 ignores:
   - .github/pull_request_template.md
+  - .docs-build/**
+  - site/**

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import math
+import secrets
 import subprocess
+import time
 import tomllib
 from collections import Counter
 from dataclasses import asdict
@@ -20,6 +22,7 @@ from .failure_taxonomy import FAILURE_CATEGORIES
 from .isabelle_backend import IsabelleBackend, MockIsabelleBackend
 from .llm_backend import LLMBackend, LLMResponse, ScriptedLLMBackend
 from .orchestrator import (
+    AgentLog,
     Budget,
     Obligation,
     ObligationResult,
@@ -294,8 +297,12 @@ def run_ablation_suite(
     llm: LLMBackend | None = None,
     premises: PremiseIndex | None = None,
     output_dir: Path | None = None,
+    log: AgentLog | None = None,
 ) -> dict:
-    """Evaluate multiple ``OrchestratorConfig`` ablations on a frozen suite."""
+    """Evaluate multiple ``OrchestratorConfig`` ablations on a frozen suite.
+
+    ``log`` receives the run's progress as it happens, for ``python3 -m agentlog``.
+    """
     meta, obligations = load_suite(suite_path)
     isa = isabelle or MockIsabelleBackend()
     llm_backend = llm or build_mock_llm()
@@ -306,9 +313,15 @@ def run_ablation_suite(
         else RunStore(":memory:")
     )
     experiments: list[dict] = []
+    # Unique per invocation, so a rerun into the same directory adds to the
+    # run store and does not overwrite or mix with the earlier attempts.
+    invocation = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(3)}"
+    done, total = 0, len(configs) * len(obligations)
+    if log is not None:
+        log.emit("progress", done=done, total=total)
     try:
         for cfg in configs:
-            run_id = f"{meta.get('id', 'suite')}-{cfg.name}"
+            run_id = f"{meta.get('id', 'suite')}-{cfg.name}-{invocation}"
             store.record_run(run_id, cfg)
             orch = Orchestrator(
                 isabelle=isa,
@@ -316,8 +329,14 @@ def run_ablation_suite(
                 config=cfg,
                 premises=premises,
                 store=store,
+                log=log,
             )
-            results = [orch.prove(run_id, ob) for ob in obligations]
+            results = []
+            for ob in obligations:
+                results.append(orch.prove(run_id, ob))
+                done += 1
+                if log is not None:
+                    log.emit("progress", done=done, total=total)
             experiments.append(summarize_experiment(cfg, results))
             if output_dir is not None:
                 store.export_attempts_jsonl(run_id, output_dir / f"{cfg.name}.attempts.jsonl")

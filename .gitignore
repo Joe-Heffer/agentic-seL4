@@ -15,3 +15,7 @@ __pycache__/
 
 # Snakemake runtime metadata
 .snakemake/
+
+# MkDocs staging and built site output (see scripts/build_docs.py)
+.docs-build/
+site/

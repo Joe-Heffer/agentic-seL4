@@ -1,8 +1,8 @@
 """Lightweight premise retrieval (BM25) over Isabelle/HOL ``.thy`` files.
 
-Indexes definitions, datatypes, records, inductive predicates, functions and
-lemmas so proof workers receive relevant local context instead of hallucinating
-fact names.
+``extraction.py`` finds the declarations; this module ranks them against a
+query so proof workers receive relevant context instead of hallucinating fact
+names. ``library.py`` builds an index over l4v and the AFP.
 """
 
 from __future__ import annotations
@@ -10,18 +10,15 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_']*")
+from .extraction import Premise, extract_premises
 
-_DECL_START_RE = re.compile(
-    r"^[ \t]*(?P<kind>definition|fun|function|primrec|inductive|inductive_set|"
-    r"datatype|record|type_synonym|abbreviation|lemma|theorem|corollary|"
-    r"proposition)[ \t]+"
-    r'(?:(?:"(?P<qname>[^"\n]+)")|(?P<name>[A-Za-z][A-Za-z0-9_\']*))',
-    re.MULTILINE,
-)
+_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_']*")
+_SYMBOL_RE = re.compile(r"\\<\^?[A-Za-z]+>")
+_OPERATOR_RE = re.compile(r"\\<\^?[A-Za-z]+>|,-|>>=|>>|@|#|\[\]|:=|\|`|`|=|<|\+|\*|::|\||~")
 
 _STOP_WORDS = frozenset(
     {
@@ -62,9 +59,12 @@ _STOP_WORDS = frozenset(
 
 
 def _tokenize(text: str) -> list[str]:
-    """Tokenize identifiers, splitting snake_case and lowercasing."""
+    """Tokenize identifiers, splitting snake_case and lowercasing, then symbols and operators.
+
+    Some rules, such as those about ``@`` or ``\\<lbrace>_\\<rbrace>,-``, have little else to match.
+    """
     out: list[str] = []
-    for raw in _TOKEN_RE.findall(text):
+    for raw in _TOKEN_RE.findall(_SYMBOL_RE.sub(" ", text)):
         low = raw.lower()
         if low not in _STOP_WORDS:
             out.append(low)
@@ -73,140 +73,100 @@ def _tokenize(text: str) -> list[str]:
                 p = part.lower()
                 if p and p not in _STOP_WORDS and p != low:
                     out.append(p)
+    out += _OPERATOR_RE.findall(text)
     return out
 
 
-def _strip_comments(text: str) -> str:
-    """Blank nested ``(* ... *)`` comments while preserving line numbers."""
-    out = list(text)
-    n = len(text)
-    i = 0
-    depth = 0
-    while i < n:
-        if depth > 0:
-            if text.startswith("(*", i):
-                depth += 1
-                out[i] = out[i + 1] = " "
-                i += 2
-            elif text.startswith("*)", i):
-                depth -= 1
-                out[i] = out[i + 1] = " "
-                i += 2
-            else:
-                if text[i] != "\n":
-                    out[i] = " "
-                i += 1
-        elif text.startswith("(*", i):
-            depth = 1
-            out[i] = out[i + 1] = " "
-            i += 2
-        else:
-            i += 1
-    return "".join(out)
+@dataclass
+class TermCounts:
+    """How often each term occurs in a list of premises, in a form that is quick to save and load.
 
+    ``postings`` maps a term to ``"position count position count ..."``. A search
+    parses only the few strings its query needs.
+    """
 
-@dataclass(frozen=True)
-class Premise:
-    name: str
-    kind: str
-    theory: str
-    statement: str
-    file: str
-    line: int
+    lengths: list[int]
+    postings: dict[str, str]
 
-    def format_prompt_line(self) -> str:
-        compact = " ".join(self.statement.split())
-        if len(compact) > 220:
-            compact = compact[:217] + "..."
-        return f"[{self.theory}] {self.kind} {self.name}: {compact}"
+    @classmethod
+    def of(cls, premises: list[Premise]) -> "TermCounts":
+        lengths: list[int] = []
+        postings: dict[str, list[str]] = {}
+        for idx, p in enumerate(premises):
+            tokens = _tokenize(f"{p.name} {p.name} {p.kind} {p.theory} {p.locale} {p.statement}")
+            lengths.append(len(tokens))
+            for tok, freq in Counter(tokens).items():
+                postings.setdefault(tok, []).append(f"{idx} {freq}")
+        return cls(lengths, {tok: " ".join(found) for tok, found in postings.items()})
+
+    def find(self, term: str) -> Iterator[tuple[int, int]]:
+        numbers = map(int, self.postings.get(term, "").split())
+        return zip(numbers, numbers)
 
 
 class PremiseIndex:
-    """BM25 index over declarations extracted from Isabelle theory files."""
+    """BM25 index over declarations extracted from Isabelle theory files.
 
-    def __init__(self, premises: list[Premise], *, k1: float = 1.5, b: float = 0.75) -> None:
+    ``saved`` holds counts made earlier for the premises at the end of the list,
+    so that only the ones before them are counted here.
+    """
+
+    def __init__(
+        self, premises: list[Premise], *, saved: TermCounts | None = None, k1: float = 1.5, b: float = 0.75
+    ) -> None:
         self.premises = list(premises)
         self.k1 = k1
         self.b = b
-        self._doc_tfs: list[Counter[str]] = []
-        self._doc_lens: list[int] = []
-        df: Counter[str] = Counter()
-
-        for p in self.premises:
-            tokens = _tokenize(f"{p.name} {p.name} {p.kind} {p.theory} {p.statement}")
-            tf = Counter(tokens)
-            self._doc_tfs.append(tf)
-            self._doc_lens.append(len(tokens))
-            for tok in tf:
-                df[tok] += 1
-
+        saved = saved or TermCounts([], {})
+        n_fresh = len(self.premises) - len(saved.lengths)
+        fresh = TermCounts.of(self.premises[:n_fresh])
+        self._counts = ((0, fresh), (n_fresh, saved))
+        self._doc_lens = fresh.lengths + saved.lengths
         n_docs = len(self.premises)
         self._avg_len = (sum(self._doc_lens) / n_docs) if n_docs else 1.0
-        self._idf = {
-            tok: math.log(1.0 + (n_docs - freq + 0.5) / (freq + 0.5))
-            for tok, freq in df.items()
-        }
 
     @classmethod
     def from_source(cls, theory_name: str, text: str, file: str = "<string>") -> "PremiseIndex":
-        return cls(_extract_premises(theory_name, text, file))
+        return cls(extract_premises(theory_name, text, file))
 
     @classmethod
     def from_directory(cls, theories_dir: Path) -> "PremiseIndex":
         premises: list[Premise] = []
         if theories_dir.is_dir():
             for thy in sorted(theories_dir.rglob("*.thy")):
+                # Facts in the proof skeleton may rest on sorry.
+                if "skeleton" in thy.relative_to(theories_dir).parts:
+                    continue
                 text = thy.read_text(encoding="utf-8")
-                premises.extend(_extract_premises(thy.stem, text, str(thy)))
+                premises.extend(extract_premises(thy.stem, text, str(thy)))
         return cls(premises)
 
-    def search(self, query: str, top_k: int = 8) -> list[Premise]:
-        if top_k <= 0 or not self.premises:
+    def search(
+        self,
+        query: str,
+        top_k: int = 8,
+        *,
+        keep: Callable[[Premise], bool] | None = None,
+    ) -> list[Premise]:
+        """Return the best matches, best first, optionally only those ``keep`` accepts."""
+        if top_k <= 0:
             return []
-        q_tokens = _tokenize(query)
-        if not q_tokens:
-            return []
-
-        scored: list[tuple[float, int, Premise]] = []
-        for idx, (premise, tf, dlen) in enumerate(
-            zip(self.premises, self._doc_tfs, self._doc_lens)
-        ):
-            score = 0.0
-            for tok in q_tokens:
-                freq = tf.get(tok, 0)
-                if freq == 0:
-                    continue
-                idf = self._idf.get(tok, 0.0)
+        n_docs = len(self.premises)
+        scores: dict[int, float] = {}
+        # Each term counts once: a goal repeats its variables, which says nothing about the fact.
+        for tok in dict.fromkeys(_tokenize(query)):
+            postings = [(start + idx, freq) for start, counts in self._counts for idx, freq in counts.find(tok)]
+            df = len(postings)
+            idf = math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
+            for idx, freq in postings:
+                dlen = self._doc_lens[idx]
                 denom = freq + self.k1 * (1.0 - self.b + self.b * dlen / self._avg_len)
-                score += idf * (freq * (self.k1 + 1.0)) / denom
-            if score > 0.0:
-                scored.append((score, -idx, premise))
+                scores[idx] = scores.get(idx, 0.0) + idf * freq * (self.k1 + 1.0) / denom
 
-        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        return [item[2] for item in scored[:top_k]]
-
-
-def _extract_premises(theory_name: str, raw: str, file: str) -> list[Premise]:
-    cleaned = _strip_comments(raw)
-    matches = list(_DECL_START_RE.finditer(cleaned))
-    premises: list[Premise] = []
-    for i, m in enumerate(matches):
-        name = m.group("qname") or m.group("name")
-        kind = m.group("kind")
-        start = m.start()
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(cleaned)
-        snippet = cleaned[start:end].strip()
-        # Trim trailing section / end commands from the last declaration
-        snippet = re.split(r"\n[ \t]*(?:section|subsection|end)\b", snippet, maxsplit=1)[0].strip()
-        line = cleaned.count("\n", 0, start) + 1
-        premises.append(
-            Premise(
-                name=name,
-                kind=kind,
-                theory=theory_name,
-                statement=snippet,
-                file=file,
-                line=line,
-            )
-        )
-    return premises
+        found: list[Premise] = []
+        for idx in sorted(scores, key=lambda i: (-scores[i], i)):
+            if keep is None or keep(self.premises[idx]):
+                found.append(self.premises[idx])
+                if len(found) == top_k:
+                    break
+        return found

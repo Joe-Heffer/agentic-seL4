@@ -22,15 +22,19 @@ from pathlib import Path
 
 from .failure_taxonomy import FailureCategory, classify_failure
 from .isabelle_backend import IsabelleBackend
-from .llm_backend import LLMBackend
+from .llm_backend import LLMBackend, LLMResponse
 from .retrieval import PremiseIndex
 
 TOOL_VERSION = "0.1.0"
 
 _PROOFS_DIR = Path(__file__).resolve().parent.parent
+_ROOT = _PROOFS_DIR.parent
 if str(_PROOFS_DIR) not in sys.path:
     sys.path.insert(0, str(_PROOFS_DIR))
+if str(_ROOT) not in sys.path:
+    sys.path.append(str(_ROOT))
 import audit as proof_audit  # noqa: E402
+from agentlog import AgentLog  # noqa: E402
 
 DEFAULT_STRATEGIES: tuple[str, ...] = (
     "simp_auto",
@@ -402,6 +406,7 @@ class Orchestrator:
         premises: PremiseIndex | None = None,
         store: RunStore | None = None,
         sketcher_llm: LLMBackend | None = None,
+        log: AgentLog | None = None,
     ) -> None:
         self.isabelle = isabelle
         self.llm = llm
@@ -409,6 +414,11 @@ class Orchestrator:
         self.config = config
         self.premises = premises
         self.store = store
+        self.log = log
+
+    def _emit(self, event: str, **fields: object) -> None:
+        if self.log is not None:
+            self.log.emit(event, **fields)
 
     def _build_prompt(
         self,
@@ -451,87 +461,113 @@ class Orchestrator:
 
         Returns ``(record, prompt, nitpick_clean)``.
         """
-        prompt = self._build_prompt(
-            obligation,
-            role=role,
-            strategy=strategy,
-            retrieved=retrieved_lines,
-            sketch_hint=sketch_hint,
-        )
-        resp = llm_backend.generate(
-            role=role,
-            strategy=strategy,
-            prompt=prompt,
-            temperature=temperature,
-            seed=attempt_index,
-        )
-        theory_src = assemble_theory(obligation, resp.text)
-        check = self.isabelle.check_snippet(
-            obligation.theory,
-            theory_src,
-            timeout_s=self.config.budget.check_timeout_s,
-        )
+        attempt = f"{run_id}/{obligation.id}/{attempt_index}"
+        self._emit("attempt_started", attempt=attempt, role=role, strategy=strategy)
+        resp: LLMResponse | None = None
+        try:
+            prompt = self._build_prompt(
+                obligation,
+                role=role,
+                strategy=strategy,
+                retrieved=retrieved_lines,
+                sketch_hint=sketch_hint,
+            )
+            resp = llm_backend.generate(
+                role=role,
+                strategy=strategy,
+                prompt=prompt,
+                temperature=temperature,
+                seed=attempt_index,
+            )
+            theory_src = assemble_theory(obligation, resp.text)
+            check = self.isabelle.check_snippet(
+                obligation.theory,
+                theory_src,
+                timeout_s=self.config.budget.check_timeout_s,
+            )
 
-        audit_errors: list[str] = []
-        if check.ok:
-            audit_errors = _audit_theory_source(obligation.theory, theory_src)
+            audit_errors: list[str] = []
+            if check.ok:
+                audit_errors = _audit_theory_source(obligation.theory, theory_src)
 
-        if allow_sketch_sorry:
-            # A sketch is valid if Isabelle parses it and Nitpick finds no
-            # counterexample; `sorry` placeholders are expected at sketch stage.
-            nitpick_clean = check.nitpick_counterexample is None and not check.timed_out
-            has_fatal = any(
-                cat != FailureCategory.AUDIT_FAILURE.value
-                for cat in (
-                    [classify_failure(check.errors, nitpick_counterexample=check.nitpick_counterexample, timed_out=check.timed_out)]
-                    if not check.ok
-                    else []
+            if allow_sketch_sorry:
+                # A sketch is valid if Isabelle parses it and Nitpick finds no
+                # counterexample; `sorry` placeholders are expected at sketch stage.
+                nitpick_clean = check.nitpick_counterexample is None and not check.timed_out
+                has_fatal = any(
+                    cat != FailureCategory.AUDIT_FAILURE.value
+                    for cat in (
+                        [classify_failure(check.errors, nitpick_counterexample=check.nitpick_counterexample, timed_out=check.timed_out)]
+                        if not check.ok
+                        else []
+                    )
                 )
-            )
-            sketch_ok = nitpick_clean and not has_fatal
-            ok = check.ok and not audit_errors
-            errors = list(check.errors) + list(audit_errors)
-            category = None if ok else classify_failure(
-                check.errors,
-                nitpick_counterexample=check.nitpick_counterexample,
-                timed_out=check.timed_out,
-                audit_errors=audit_errors if audit_errors else None,
-            )
-        else:
-            sketch_ok = False
-            ok = check.ok and not audit_errors
-            errors = list(check.errors) + list(audit_errors)
-            category = None if ok else classify_failure(
-                check.errors,
-                nitpick_counterexample=check.nitpick_counterexample,
-                timed_out=check.timed_out,
-                audit_errors=audit_errors if audit_errors else None,
-            )
+                sketch_ok = nitpick_clean and not has_fatal
+                ok = check.ok and not audit_errors
+                errors = list(check.errors) + list(audit_errors)
+                category = None if ok else classify_failure(
+                    check.errors,
+                    nitpick_counterexample=check.nitpick_counterexample,
+                    timed_out=check.timed_out,
+                    audit_errors=audit_errors if audit_errors else None,
+                )
+            else:
+                sketch_ok = False
+                ok = check.ok and not audit_errors
+                errors = list(check.errors) + list(audit_errors)
+                category = None if ok else classify_failure(
+                    check.errors,
+                    nitpick_counterexample=check.nitpick_counterexample,
+                    timed_out=check.timed_out,
+                    audit_errors=audit_errors if audit_errors else None,
+                )
 
-        rec = AttemptRecord(
-            run_id=run_id,
-            obligation_id=obligation.id,
-            attempt_index=attempt_index,
-            role=role,
-            strategy=strategy,
-            model=resp.model,
-            prompt_hash=_prompt_hash(prompt),
-            proof_text=resp.text,
-            tactic_fingerprint=tactic_fingerprint(resp.text),
-            ok=ok,
-            failure_category=category,
-            errors=errors,
-            nitpick_counterexample=check.nitpick_counterexample,
-            llm_elapsed_s=resp.elapsed_s,
-            check_elapsed_s=check.elapsed_s,
-            prompt_tokens=resp.prompt_tokens,
-            completion_tokens=resp.completion_tokens,
-            cost_usd=resp.cost_usd,
-            used_retrieval=bool(retrieved_names),
-            retrieved_premises=retrieved_names,
+            rec = AttemptRecord(
+                run_id=run_id,
+                obligation_id=obligation.id,
+                attempt_index=attempt_index,
+                role=role,
+                strategy=strategy,
+                model=resp.model,
+                prompt_hash=_prompt_hash(prompt),
+                proof_text=resp.text,
+                tactic_fingerprint=tactic_fingerprint(resp.text),
+                ok=ok,
+                failure_category=category,
+                errors=errors,
+                nitpick_counterexample=check.nitpick_counterexample,
+                llm_elapsed_s=resp.elapsed_s,
+                check_elapsed_s=check.elapsed_s,
+                prompt_tokens=resp.prompt_tokens,
+                completion_tokens=resp.completion_tokens,
+                cost_usd=resp.cost_usd,
+                used_retrieval=bool(retrieved_names),
+                retrieved_premises=retrieved_names,
+            )
+            if self.store is not None:
+                self.store.record_attempt(rec)
+        except BaseException as exc:
+            # The model call may already have been paid for, so log its cost.
+            self._emit(
+                "attempt_finished",
+                attempt=attempt,
+                ok=False,
+                failure="exception",
+                error=f"{type(exc).__name__}: {exc}",
+                cost_usd=resp.cost_usd if resp else None,
+                tokens=resp.prompt_tokens + resp.completion_tokens if resp else None,
+            )
+            raise
+        self._emit(
+            "attempt_finished",
+            attempt=attempt,
+            ok=rec.ok,
+            failure=rec.failure_category,
+            error=rec.errors[0] if rec.errors else None,
+            model=rec.model,
+            cost_usd=rec.cost_usd,
+            tokens=rec.prompt_tokens + rec.completion_tokens,
         )
-        if self.store is not None:
-            self.store.record_attempt(rec)
         return rec, prompt, sketch_ok
 
     def prove(self, run_id: str, obligation: Obligation) -> ObligationResult:
@@ -700,4 +736,11 @@ class Orchestrator:
 
         if self.store is not None:
             self.store.record_obligation_result(run_id, result)
+        if result.status == "needs_human":
+            self._emit(
+                "needs_human",
+                message=f"{obligation.name} not proved after {len(attempts)} attempt(s)",
+                run_id=run_id,
+                obligation=obligation.id,
+            )
         return result

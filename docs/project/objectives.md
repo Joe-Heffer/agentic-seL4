@@ -4,12 +4,12 @@ This page states what the project is trying to achieve, what stands in the way, 
 
 ## Project context
 
-Agentic-seL4 extends the seL4 microkernel so that AI agents can be given capabilities and permissions that are both secure and formally verified. As described in the project brief, it is led by Professor Brijesh Dongol (University of Surrey) with the University of Melbourne (Toby Murray), the University of Sheffield (Andrei Popescu) and Proofcraft, has received more than £3.2 million from ARIA’s Safeguarded AI programme, and is one of eight projects in the TA2 Cybersecurity track.
+Agentic-seL4 extends the [seL4 microkernel](https://sel4.systems/) so that AI agents can be given capabilities and permissions that are both secure and formally verified. As described in the project brief, it is led by Professor Brijesh Dongol (University of Surrey) with the University of Melbourne (Toby Murray), the University of Sheffield (Andrei Popescu) and [Proofcraft](https://proofcraft.systems/), has received more than £3.2 million from [ARIA’s Safeguarded AI programme](https://www.aria.org.uk/programme-safeguarded-ai/), and is one of eight projects in the TA2 Cybersecurity track.
 
 The work falls into two strands:
 
 1. **The secure sandbox**: the system that contains AI agents and enforces their permissions at run time.
-2. **The formal proving work**: the Isabelle/HOL proofs that the sandbox enforces its policy, and the AI-assisted tooling used to develop those proofs.
+2. **The formal proving work**: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbox enforces its policy, and the AI-assisted tooling used to develop those proofs.
 
 ## Part 1: The secure sandbox
 
@@ -103,7 +103,7 @@ A proof criterion moves to `met` in the register only when the `Agentic_seL4` Is
 
 | Criterion | Evidence needed |
 | --- | --- |
-| S6 | `THM-01` to `THM-11` proved in Isabelle/HOL (`V1`), `0` remaining `sorry`/`oops` placeholders (`V2`), and CI check time recorded (`V5`). |
+| S6 | `THM-01` to `THM-12` proved in Isabelle/HOL (`V1`), `0` remaining `sorry`/`oops` placeholders (`V2`), and CI check time recorded (`V5`). |
 | S7 | `V3` at `0` new axioms and `V4` at 100% of dynamic-policy theorems with proved non-vacuity witnesses. |
 | S8 | Theories merged into upstream `l4v` or tracked in a maintained companion repository with `V6` lag recorded. |
 | S9 | Benchmarks (`AI2`), human-effort comparisons (`AI3`), rejected-attempt rates (`AI4`), complete provenance (`AI5` at 100%) and compute cost (`AI6`) recorded. |

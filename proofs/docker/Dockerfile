@@ -4,7 +4,8 @@
 FROM makarius/isabelle:Isabelle2025-2
 
 ARG WITH_AFP=0
-ARG AFP_VERSION=2025-2
+# AFP releases are named by date; this is the last one for Isabelle2025-2.
+ARG AFP_VERSION=2026-02-06
 ARG WITH_L4V=0
 ARG L4V_COMMIT=3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f
 

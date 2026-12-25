@@ -15,9 +15,18 @@ Conventions:
   form a powerset lattice: join is union, and data labelled L may flow into an
   object with clearance C when L is a subset of C. A clearance of None admits
   every label.
+* An object's label is fixed when it is created. A buffer or store admits a
+  write only from a domain whose taint is within that label, so a write never
+  changes who is tainted by reading it.
 * Taint only grows. There is no operation that removes a label from a
   protection domain, because revoking a capability cannot remove data the
   agent has already read (challenge C3 in docs/project/objectives.md).
+* What happens to a tainted domain is hidden from less tainted ones. A
+  capability is named by its holder and a number counted for that holder, a
+  cut-off touches only the tainted domain, and a transfer to a less tainted
+  domain silently does nothing. What a request does to other domains depends on
+  the request alone: a badge is used up, and a buffer is taken back from its
+  last client, even if the holder's taint then has the request refused.
 """
 
 from __future__ import annotations
@@ -67,13 +76,17 @@ class Obj:
     sink: str | None = None
     block_patterns: tuple = ()
     # Mutable state
-    base_label: frozenset = frozenset()  # label when empty; writes raise label
     mapped: set = field(default_factory=set)
+    badges: set = field(default_factory=set)  # every badge ever requested
     queue: list = field(default_factory=list)  # (badge, sender, data)
     inflight: list = field(default_factory=list)  # (badge, caller, data)
     received: list = field(default_factory=list)  # data the tool acted on
 
     def admits(self, labels: frozenset) -> bool:
+        # Writing to memory must not raise its label: a later reader would
+        # lose its outbound access, which tells an observer about the write.
+        if self.kind in ("buffer", "store") and not labels <= self.label:
+            return False
         return self.clearance is None or labels <= self.clearance
 
 
@@ -83,16 +96,21 @@ class ProtectionDomain:
     taint: frozenset = frozenset()
     running: bool = True
     suspensions: int = 0
+    slots: int = 0  # capabilities ever issued to it; gives the next number
+    inbox: list = field(default_factory=list)  # ids received by transfer
 
 
 @dataclass
 class Capability:
-    id: int
+    id: tuple[str, int]  # (holder, number)
     holder: str
     obj: str
     rights: frozenset
     badge: int | None
-    parent: int | None
+    parent: tuple[str, int] | None
+    # Rights the monitor issued. A cut-off removes rights from the holder's slot
+    # and leaves this record, so copies held by others can still be revoked.
+    issued: frozenset
     children: list = field(default_factory=list)
 
 
@@ -102,11 +120,10 @@ class Monitor:
     def __init__(self) -> None:
         self.objects: dict[str, Obj] = {}
         self.pds: dict[str, ProtectionDomain] = {MONITOR: ProtectionDomain(MONITOR)}
-        self.caps: dict[int, Capability] = {}
-        self.originals: dict[str, int] = {}
+        self.caps: dict[tuple[str, int], Capability] = {}
+        self.originals: dict[str, tuple[str, int]] = {}
         self.secrets: dict[str, frozenset] = {}
         self.events: list[str] = []
-        self._next_id = 1
 
     # ------------------------------------------------------------------
     # Set-up (static system description, as a capDL or Microkit system
@@ -128,7 +145,6 @@ class Monitor:
         if obj.kind == "sanitiser":
             obj.clearance = None
             obj.block_patterns = tuple(re.compile(p) for p in obj.block_patterns)
-        obj.base_label = obj.label
         self.objects[obj.name] = obj
         if obj.server:
             self.add_pd(obj.server)
@@ -144,13 +160,18 @@ class Monitor:
     # Monitor operations
     # ------------------------------------------------------------------
 
-    def grant(self, holder: str, obj: str, rights, *, requester: str = MONITOR) -> int:
+    def grant(self, holder: str, obj: str, rights, *, requester: str = MONITOR) -> tuple[str, int]:
         """Give holder a capability to a buffer or store."""
         self._require_monitor(requester, "grant")
         o, rights = self._object(obj), self._rights(rights)
         if o.kind in ("tool", "sanitiser"):
             raise Denied(f"{obj} is an endpoint: use mint so the client has a badge")
+        if "call" in rights:
+            # It would have no use, and invariant I5 counts it as a route out.
+            raise Denied(f"{obj} is a {o.kind}: call applies only to endpoints")
         pd = self.add_pd(holder)
+        if o.kind == "buffer" and rights & {"read", "write"} and holder != o.server:
+            self._change_client(o, holder)
         if "write" in rights and not o.admits(pd.taint):
             raise Denied(f"{holder} is tainted with {_fmt(pd.taint)}; {obj} does not admit it")
         cap = self._new_cap(holder, obj, rights, None, self.originals[obj])
@@ -162,7 +183,7 @@ class Monitor:
             self._taint(holder, o.label)
         return cap
 
-    def mint(self, holder: str, obj: str, rights, badge: int, *, requester: str = MONITOR) -> int:
+    def mint(self, holder: str, obj: str, rights, badge: int, *, requester: str = MONITOR) -> tuple[str, int]:
         """Give holder a badged capability to a tool endpoint."""
         self._require_monitor(requester, "mint")
         o, rights = self._object(obj), self._rights(rights)
@@ -176,12 +197,15 @@ class Monitor:
             raise Denied(f"{holder} is tainted with {_fmt(pd.taint)}; {obj} does not admit it")
         return self._new_cap(holder, obj, rights, badge, self.originals[obj])
 
-    def narrow(self, cap_id: int, rights, *, requester: str = MONITOR) -> int:
+    def narrow(self, cap_id, rights, *, requester: str = MONITOR) -> tuple[str, int]:
         """Reduce the rights of a capability while its holder keeps running."""
         self._require_monitor(requester, "narrow")
         cap, rights = self._cap(cap_id), self._rights(rights, allow_empty=True)
-        if not rights <= cap.rights:
+        # Compared with what was issued: a refusal because of a cut-off would
+        # leave the descendants in place, which their holders could see.
+        if not rights <= cap.issued:
             raise Denied("narrow cannot add rights")
+        issued, rights = rights, rights & cap.rights
         removed = cap.rights - rights
         # Descendants may hold any of the removed rights, so they go. In seL4
         # this is a Revoke on the slot followed by a Mutate (or re-Mint from the
@@ -190,11 +214,12 @@ class Monitor:
         with self._suspended({cap.holder} | {v.holder for v in victims}):
             self._delete(victims)
             cap.rights = rights
+            cap.issued = issued
             if removed:
                 self._cleanup(cap, removed)
         return cap_id
 
-    def revoke(self, cap_id: int, *, requester: str = MONITOR) -> None:
+    def revoke(self, cap_id, *, requester: str = MONITOR) -> None:
         """Withdraw a capability, every capability derived from it, and the
         shared state that access left behind."""
         self._require_monitor(requester, "revoke")
@@ -210,7 +235,7 @@ class Monitor:
         self._taint(pd, frozenset(labels))
         return self.pds[pd].taint
 
-    def declassify(self, holder: str, sanitiser: str, badge: int, *, requester: str = MONITOR) -> int:
+    def declassify(self, holder: str, sanitiser: str, badge: int, *, requester: str = MONITOR) -> tuple[str, int]:
         """Give holder a route to an external tool through a trusted
         sanitiser. This is the only way tainted data leaves the sandbox."""
         self._require_monitor(requester, "declassify")
@@ -225,19 +250,17 @@ class Monitor:
     # What protection domains can do with the capabilities they hold
     # ------------------------------------------------------------------
 
-    def read(self, holder: str, cap_id: int) -> str:
+    def read(self, holder: str, cap_id) -> str:
         cap, o = self._use(holder, cap_id, "read", ("buffer", "store"))
         self._taint(holder, o.label)
         return o.contents
 
-    def write(self, holder: str, cap_id: int, data: str) -> None:
+    def write(self, holder: str, cap_id, data: str) -> None:
         cap, o = self._use(holder, cap_id, "write", ("buffer", "store"))
         self._check_flow(holder, o)
         o.contents = data
-        # Whoever reads the object later inherits the writer's taint.
-        o.label = o.label | self.pds[holder].taint
 
-    def call(self, holder: str, cap_id: int, data: str, *, hold: bool = False) -> str | None:
+    def call(self, holder: str, cap_id, data: str, *, hold: bool = False) -> str | None:
         """Synchronous call to a tool. With hold=True the server has not yet
         replied, so the call stays in flight."""
         cap, o = self._use(holder, cap_id, "call", ("tool", "sanitiser"))
@@ -251,37 +274,48 @@ class Monitor:
         self._taint(holder, o.label)
         return o.response
 
-    def send(self, holder: str, cap_id: int, data: str) -> None:
+    def send(self, holder: str, cap_id, data: str) -> None:
         """Asynchronous send: the message waits in the tool's queue."""
         cap, o = self._use(holder, cap_id, "write", ("tool",))
         self._check_flow(holder, o)
         o.queue.append((cap.badge, holder, data))
 
-    def copy(self, holder: str, cap_id: int, rights=None) -> int:
+    def copy(self, holder: str, cap_id, rights=None) -> tuple[str, int]:
         """A protection domain copies a capability within its own CSpace."""
         cap = self._held(holder, cap_id)
-        rights = cap.rights if rights is None else self._rights(rights)
+        rights = self._rights(cap.rights if rights is None else rights)
         if not rights <= cap.rights:
             raise Denied("a copy cannot have more rights than its source")
         return self._new_cap(holder, cap.obj, rights, cap.badge, cap_id)
 
-    def transfer(self, holder: str, cap_id: int, via: int, to: str) -> int:
-        """Pass a capability to another protection domain over an endpoint."""
+    def transfer(self, holder: str, cap_id, via, to: str) -> None:
+        """Pass a capability to another protection domain over an endpoint.
+
+        A refusal that depends on the recipient is silent, because it would
+        tell the sender about the recipient. The recipient finds the new
+        capability in its inbox."""
         cap = self._held(holder, cap_id)
-        via_cap, via_obj = self._use(holder, via, "grant", ("tool",))
+        rights = self._rights(cap.rights)
+        _, via_obj = self._use(holder, via, "grant", ("tool",))
         if via_obj.server != to:
             raise Denied(f"{via_obj.name} does not lead to {to}")
         self._check_flow(holder, via_obj)
         target_obj = self.objects[cap.obj]
         recipient = self.add_pd(to)
-        if cap.rights & {"write", "call"} and not target_obj.admits(recipient.taint):
-            raise Denied(f"{to} is tainted with {_fmt(recipient.taint)}; {target_obj.name} does not admit it")
-        new_cap = self._new_cap(to, cap.obj, cap.rights, cap.badge, cap_id)
-        if target_obj.kind == "buffer" and cap.rights & {"read", "write"}:
+        # A transfer is itself a message, so it may not go down in taint.
+        if not self.pds[holder].taint <= recipient.taint:
+            return
+        if rights & {"write", "call"} and not target_obj.admits(recipient.taint):
+            return
+        if (target_obj.kind == "buffer" and rights & {"read", "write"}
+                and to != target_obj.server and to not in target_obj.mapped):
+            return  # only a grant gives a buffer to a new client
+        new_cap = self._new_cap(to, cap.obj, rights, cap.badge, cap_id)
+        recipient.inbox.append(new_cap)
+        if target_obj.kind == "buffer" and rights & {"read", "write"}:
             target_obj.mapped.add(to)
-        if "read" in cap.rights:
+        if "read" in rights:
             self._taint(to, target_obj.label)
-        return new_cap
 
     # Tool servers
 
@@ -311,7 +345,7 @@ class Monitor:
     def check(self, prop: str, pd: str | None = None, obj: str | None = None, labels=()) -> bool:
         o = self.objects.get(obj) if obj else None
         if prop == "no_caps":
-            return not any(c.holder == pd and c.obj == obj for c in self.caps.values())
+            return not any(c.holder == pd and c.obj == obj and c.rights for c in self.caps.values())
         if prop == "unmapped":
             return pd not in o.mapped
         if prop == "zeroed":
@@ -349,10 +383,10 @@ class Monitor:
 
         # Helper: return the derivation chain root (original) and top-level
         # monitor-issued ancestor (direct child of the original), or None if broken.
-        def lineage(cap_id: int) -> tuple[int, int | None] | None:
-            seen: set[int] = set()
+        def lineage(cap_id):
+            seen = set()
             cur = cap_id
-            prev: int | None = None
+            prev = None
             while True:
                 if cur in seen or cur not in self.caps:
                     return None
@@ -363,7 +397,7 @@ class Monitor:
                 prev = cur
                 cur = c.parent
 
-        subtrees: dict[tuple[str, int], set[int]] = {}
+        subtrees: dict[tuple[str, int], set[tuple[str, int]]] = {}
         for cap in self.caps.values():
             if cap.holder == MONITOR:
                 continue
@@ -379,13 +413,16 @@ class Monitor:
                 # I3: track top-level monitor-issued subtree per (object, badge).
                 subtrees.setdefault((cap.obj, cap.badge), set()).add(lin[1])
 
-            # I4: derived capabilities never hold more rights than their parent.
+            # I4: a capability never holds more rights than it was issued with,
+            # nor is it issued with more than its parent was.
+            if not cap.rights <= cap.issued:
+                violations.append(f"I4: capability {cap.id} holds more than it was issued with")
             if cap.parent is not None and cap.parent in self.caps:
                 parent = self.caps[cap.parent]
-                if not cap.rights <= parent.rights:
+                if not cap.issued <= parent.issued:
                     violations.append(
-                        f"I4: capability {cap.id} has rights {sorted(cap.rights)} "
-                        f"wider than parent {parent.id} {sorted(parent.rights)}"
+                        f"I4: capability {cap.id} was issued {sorted(cap.issued)} "
+                        f"wider than parent {parent.id} {sorted(parent.issued)}"
                     )
 
             # I5: write/call capabilities must satisfy target clearance.
@@ -412,6 +449,9 @@ class Monitor:
         for o in self.objects.values():
             if o.kind != "buffer":
                 continue
+            clients = o.mapped - {MONITOR, o.server}
+            if len(clients) > 1:
+                violations.append(f"mapping: {o.name} has more than one client {sorted(clients)}")
             for pd_name in sorted(o.mapped):
                 if pd_name in (MONITOR, o.server):
                     continue
@@ -434,9 +474,11 @@ class Monitor:
     # Internals
     # ------------------------------------------------------------------
 
-    def _new_cap(self, holder, obj, rights, badge, parent) -> int:
-        cap = Capability(self._next_id, holder, obj, frozenset(rights), badge, parent)
-        self._next_id += 1
+    def _new_cap(self, holder, obj, rights, badge, parent) -> tuple[str, int]:
+        pd = self.pds[holder]
+        pd.slots += 1
+        rights = frozenset(rights)
+        cap = Capability((holder, pd.slots), holder, obj, rights, badge, parent, issued=rights)
         self.caps[cap.id] = cap
         if parent is not None:
             self.caps[parent].children.append(cap.id)
@@ -446,12 +488,27 @@ class Monitor:
         if requester != MONITOR:
             raise Denied(f"{requester} has no capability to the monitor's {op} interface")
 
+    def _change_client(self, o: Obj, holder: str) -> None:
+        """Take a buffer back from its previous client and wipe it.
+
+        A buffer has one client besides its server. This runs for every grant,
+        since skipping it would show who held the buffer before."""
+        losers = [c for c in self.caps.values()
+                  if c.obj == o.name and c.holder not in (MONITOR, o.server, holder) and c.rights]
+        with self._suspended({c.holder for c in losers}):
+            for cap in losers:
+                cap.rights = frozenset()
+        o.mapped &= {o.server, holder}
+        if o.contents:
+            o.contents = ""
+            self.events.append(f"zero {o.name}")
+
     def _object(self, name: str) -> Obj:
         if name not in self.objects:
             raise Denied(f"no object {name!r}")
         return self.objects[name]
 
-    def _cap(self, cap_id: int) -> Capability:
+    def _cap(self, cap_id) -> Capability:
         if cap_id not in self.caps:
             raise Denied(f"capability {cap_id} does not exist")
         return self.caps[cap_id]
@@ -483,8 +540,12 @@ class Monitor:
     def _check_badge(self, obj: str, badge: int) -> None:
         if not isinstance(badge, int) or badge <= 0:
             raise Denied("badge must be a positive integer")
-        if any(c.obj == obj and c.badge == badge for c in self.caps.values()):
-            raise Denied(f"badge {badge} is already in use on {obj}")
+        # Badges are not reused. Whether an earlier request for this one was
+        # refused, or its capability revoked, must not show here.
+        o = self.objects[obj]
+        if badge in o.badges:
+            raise Denied(f"badge {badge} has already been used on {obj}")
+        o.badges.add(badge)
 
     def _check_flow(self, holder: str, o: Obj) -> None:
         taint = self.pds[holder].taint
@@ -498,7 +559,7 @@ class Monitor:
         self.objects[o.sink].received.append(data)
         return "delivered"
 
-    def _descendants(self, cap_id: int) -> list[int]:
+    def _descendants(self, cap_id) -> list:
         out, stack = [], list(self.caps[cap_id].children)
         while stack:
             c = stack.pop()
@@ -534,12 +595,12 @@ class Monitor:
             if not still and holder in o.mapped:
                 o.mapped.discard(holder)
                 self.events.append(f"unmap {o.name} from {holder}")
-            # Shared buffers are allocated per client, so once no client has
-            # it mapped the contents are wiped before the buffer is reused.
-            # Wiping the data also drops the taint that writes added to it.
-            if not (o.mapped - {o.server}) and (o.contents or o.label != o.base_label):
+            # The contents are wiped once the client has gone. If its taint is
+            # above the buffer's label, a wipe now would tell the server about
+            # it, and the wipe waits for the next grant.
+            if (holder != o.server and not o.mapped - {o.server} and o.contents
+                    and self.pds[holder].taint <= o.label):
                 o.contents = ""
-                o.label = o.base_label
                 self.events.append(f"zero {o.name}")
         if o.kind in ("tool", "sanitiser") and removed & {"write", "call"} and cap.badge is not None:
             before = len(o.queue), len(o.inflight)
@@ -562,13 +623,16 @@ class Monitor:
             return
         p.taint = p.taint | labels
         self.events.append(f"taint {pd} with {_fmt(labels)}")
-        for cap in list(self.holder_caps(pd)):
-            if cap.id not in self.caps:
-                continue
+        # Only this domain's own capabilities change. Copies that others hold
+        # stay, since losing one would tell them that this domain was tainted.
+        for cap in self.holder_caps(pd):
             o = self.objects[cap.obj]
             if cap.rights & {"write", "call"} and not o.admits(p.taint):
                 self.events.append(f"cut {pd} off from {o.name}")
-                self._revoke_tree(cap)
+                with self._suspended({pd}):
+                    removed = cap.rights & {"write", "call"}
+                    cap.rights = cap.rights - removed
+                    self._cleanup(cap, removed)
 
     class _Suspension:
         def __init__(self, monitor: "Monitor", names: set) -> None:

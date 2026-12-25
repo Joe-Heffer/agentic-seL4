@@ -1,13 +1,46 @@
 # Secure sandbox
 
-Code for strand 1: the system that contains AI agents and enforces their permissions at run time. The design is specified in [docs/spec/sandbox.md](../docs/spec/sandbox.md).
+Code for strand 1: the system that contains AI agents and enforces their permissions at run time. Start with [Core concepts](../docs/concepts.md) and [Capabilities and the CDT](../docs/capabilities-and-cdt.md) for background; the authoritative design is in [docs/spec/sandbox.md](../docs/spec/sandbox.md).
 
 | Path | Contents | Status |
 | --- | --- | --- |
 | `model/agentic_model/` | Executable reference model of the capability monitor: the six operations, the derivation tree, taint, and the revocation clean-up protocol | Working |
 | `model/tests/` | Unit tests for the model | Working |
 | `monitor/include/agentic/monitor.h` | Control interface between the supervisor and the monitor | Draft |
-| `monitor/` (sources) | seL4 implementation of the monitor | Not started; platform in [docs/spec/sandbox.md](../docs/spec/sandbox.md#platform-c1) |
+| `monitor/src/core.c` | The six operations in C, without kernel calls | Matches the model on random requests; does not track capabilities that agents copy or pass on |
+| `monitor/src/platform_sel4.c` | Kernel calls that the core needs | Suspend and resume only; the rest report failure |
+| `monitor/src/serve.c` | Request loop on the control endpoint | Working in QEMU |
+| `system/` | Root task and build of the sandbox image | Boots a supervisor and an agent; provisional |
+| `supervisor/` | Policy engine | Stub that sends three fixed requests |
+| `agent/` | Agent loop | Stub that starts and stops |
+| `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | Compiled but not started; every request fails |
+| `network/` | Network domain | As `tools/` |
+| `tests/` | Host tests of the C code against the model | Working |
+
+[The roadmap](../docs/project/roadmap.md) lists what each part still needs.
+
+## The sandbox image
+
+```sh
+make fetch           # once, to download the pinned seL4 sources
+make sandbox-check   # build, boot in QEMU and check the output
+```
+
+The root task creates the supervisor and the agent, then becomes the monitor. The supervisor sends three requests: a `grant`, which fails because the monitor cannot install capabilities yet; a `taint`, which works; and a malformed message, which is refused.
+
+```mermaid
+flowchart LR
+    Sup["supervisor/"] -->|"monitor.h"| Serve["monitor/src/serve.c"]
+    Serve --> Core["monitor/src/core.c<br/>policy"]
+    Core -->|"platform.h"| Plat["platform_sel4.c<br/>kernel calls"]
+    Core -->|"platform.h"| Fake["tests/fake_platform.c<br/>host tests"]
+    Plat -.->|"tool.h: drain, abort"| Tools["tools/, network/"]
+    Agent["agent/"] -.->|"tool.h: request"| Tools
+```
+
+Dotted arrows are not built yet. Missing parts fail rather than pretend to work: a kernel call that is not written returns failure, so the core refuses to issue a capability, and reports a failed clean-up and leaves the agent suspended.
+
+**Do not run an untrusted agent in this image.** The loader gives every process capabilities to its own CNode and thread, which the design does not allow.
 
 ## The reference model
 
@@ -29,3 +62,8 @@ Run the tests with `make test`, or on their own with `python3 -m unittest discov
 The operation names in `agentic_model.OPERATIONS` must match the `AGENTIC_OP_*` values in `monitor.h` and the `[[operation]]` tables in `project/plan.toml`. `make test` checks all three.
 
 What the model leaves out is listed at the end of the specification.
+
+## Next steps
+
+* Test the model against attack, clean-up and benign scenarios in [Agent-escape evaluation](../evaluation/README.md).
+* Explore the rest of the learning path in the [documentation hub](../docs/README.md).

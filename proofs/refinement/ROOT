@@ -1,0 +1,5 @@
+session Agentic_seL4_Refinement = AutoCorres +
+  description "The monitor's C core, parsed and abstracted. Not built by any command yet: see README.md."
+  options [timeout = 1200]
+  theories
+    Agentic_C_Monitor
