@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, tool endpoints and a minimal sanitiser; 5 of 22 scenarios have a result on sel4-qemu. RC-004 and TM-002 differ from the model after narrowing to write, and TM-002 then has no result because the agent stops. Stores remain, and hold back most other scenarios."
+note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); 5 of 28 scenarios have a result on sel4-qemu. RC-004 and TM-002 differ from the model after narrowing to write, and TM-002 then has no result because the agent stops. The scenario image does not have stores or the new sanitiser yet, which holds back most other scenarios."
 
 [[criterion]]
 id = "S3"
@@ -421,12 +421,12 @@ status = "in-progress"
 [[tool]]
 name = "code-exec"
 summary = "Interpreter for agent-written code, in its own domain"
-status = "planned"
+status = "in-progress"
 
 [[tool]]
 name = "credential-store"
 summary = "Labelled secrets; reading taints the reader"
-status = "planned"
+status = "in-progress"
 
 [[tool]]
 name = "sanitiser"

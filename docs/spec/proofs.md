@@ -39,7 +39,7 @@ flowchart LR
     Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
-    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "planned" .-> Decl
+    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "possible instance (#125)" .-> Decl
     L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Skel
 ```
 
@@ -189,7 +189,7 @@ Strict non-interference forbids any flow from labelled data to external services
 * `sole_caller`, for the reason given in [Shared call capabilities](#shared-call-capabilities)
 * a configuration in which no object other than a sanitiser accepts data above its own label (`tight_config`)
 
-`Agentic_Checks.thy` has a counterexample for each assumption. The theorem does not say that the filter is wise, only that nothing gets past it. `high_run_bounded` extends the bound to a run in which only domains above the observer act: two starting states that look the same to the observer and give the same releases give the same observations throughout. Runs that also contain supervisor requests or actions by other domains are left to `THM-09`. The proof does not use the AFP framework. Stating the bound as an instance of it remains to be done.
+`Agentic_Checks.thy` has a counterexample for each assumption. The theorem does not say that the filter is wise, only that nothing gets past it. `high_run_bounded` extends the bound to a run in which only domains above the observer act: two starting states that look the same to the observer and give the same releases give the same observations throughout. Runs that also contain supervisor requests or actions by other domains are left to `THM-09`. The proof is direct and does not use the AFP framework. Stating the run bound as an instance of it is separate, optional work ([#125](https://github.com/Joe-Heffer/agentic-seL4/issues/125)), so the match with the published definition is not machine-checked.
 
 ## Importing from the Archive of Formal Proofs
 
@@ -211,7 +211,7 @@ The checks do not yet cope with an import:
 * The oracle check does not report axioms.
 * The `WITH_AFP=1` option of [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile) downloads the whole archive without a checksum.
 
-Premise search downloads and reads AFP sources without running them, and this policy does not restrict it. `THM-08` is planned to use [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html). The proof in `Agentic_Declassification.thy` does not import it.
+Premise search downloads and reads AFP sources without running them, and this policy does not restrict it. [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) is the first candidate for import ([#125](https://github.com/Joe-Heffer/agentic-seL4/issues/125)). No proof depends on it.
 
 ## End-to-end confidentiality (`THM-09`)
 
