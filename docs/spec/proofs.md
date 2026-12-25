@@ -12,6 +12,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Unwinding.thy` shows once, for any system, that if each step preserves an invariant and what an observer sees, so does a whole run. The step may release something to the observer, and then the two runs must release the same. `THM-09` and `THM-12` both use it.
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * `Agentic_Preservation.thy` proves that I1 to I7 hold in every state the monitor can reach (`THM-01` to `THM-07`). It rests on `Agentic_Core_Invariant.thy` and `Agentic_Actions.thy`. See [Capability invariants](#capability-invariants-thm-01-to-thm-07).
+* `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
 * [`skeleton/`](../../proofs/theories/skeleton/) states the remaining theorems, with `sorry` where a proof is missing. See [Proof skeleton](#proof-skeleton).
 * `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
@@ -22,9 +23,11 @@ flowchart LR
     Sem --> Exp["Agentic_Export.thy<br/>(scenario cross-check)"]
     Sem --> Pres["Agentic_Preservation.thy<br/>(THM-01 to THM-07)"]
     Inv --> Pres
-    Pres --> Skel["skeleton/<br/>(THM-08 to THM-11)"]
+    Pres --> Bridge["Agentic_Flow_View.thy,<br/>Agentic_Flow_Bridge.thy<br/>(every run of the semantics<br/>is a run of the flow system)"]
+    Dyn --> Flow["Agentic_Flow_System.thy"]
+    Flow --> Bridge
+    Bridge --> Skel["skeleton/<br/>(THM-08 to THM-11)"]
     Pres --> Audit
-    Dyn --> Skel
     Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
     HOL --> Unw["Agentic_Unwinding.thy"]
     Unw --> Dyn
@@ -74,20 +77,30 @@ The skeleton is its own session, `Agentic_seL4_Skeleton`, because `sorry` makes 
 
 The skeleton covers the proofs only. The other success criteria (a running system, red-team results, usability and adoption) are measured, not proved. Nor do the theorems cover timing channels, the sanitiser’s choice of what to accept, or a supervisor whose requests depend on secret data.
 
-### Where the models differ
+### One authority, two views
 
-`THM-08` to `THM-10` use `Agentic_Flow_System.thy`, a model with individual capabilities, their derivation, tool queues, calls in flight and sanitisers. The reference model and `Agentic_Semantics.thy` follow the same rules for numbering capabilities, for the cut-off when a taint rises, and for passing a capability on. These differences remain:
+The reference model decides what the monitor does. `Agentic_Semantics.thy` mirrors it, and `THM-01` to `THM-07` are about those semantics. `THM-08` to `THM-10` compare two runs, which is easier in a different form, so they use `Agentic_Flow_System.thy`. There, domains are programs, each domain numbers its own capabilities, and what a domain has observed is recorded.
 
-| Point | Reference model | `Agentic_Flow_System` |
-| --- | --- | --- |
-| Wiping a buffer | Automatic when the client loses it, or at the next grant if the client’s taint is above the buffer’s label | A separate request |
-| Clients of a buffer | One besides the server. A grant takes the buffer from the client before | Any number |
-| Clean-up of queues and calls | By badge, so a copy elsewhere keeps a message alive | By the capability that sent the message |
-| Badges | Used up when first requested | Not modelled |
+`Agentic_Flow_System.thy` is not a second design. `Agentic_Flow_Bridge.thy` proves `rrun_see`: map a state of the semantics to the flow system, and any run of the semantics becomes the run of the flow system with the same events. The proof has no `sorry`. A theorem about the flow system therefore holds of the semantics, and an implementation has to match the semantics only.
 
-Until the models agree, no refinement proof can connect an implementation to both.
+Both follow the reference model on these points:
 
-None of these rows is known to leak. Clean-up by badge would let a tainted domain decide whether another domain’s message survives, but only if it could hold `write` or `call` on an object that an untainted domain observes. The [`tight` condition](#configuration-condition) rules that out.
+| Point | Behaviour |
+| --- | --- |
+| Wiping a buffer | Automatic when the client loses it, or at the next grant if the client’s taint is above the buffer’s label |
+| Clients of a buffer | One besides the server. A grant takes the buffer from the client before |
+| Clean-up of queues and calls | By badge, so a copy held elsewhere keeps a message or call alive |
+| Badges | Used up when first requested, even if the request fails |
+
+The bridge starts from a booted state in which no badge has been used (`unused_badges`). It covers the supervisor’s requests and one action at a time from each domain. The semantics always refuse an action by a suspended domain, and no state between two events has one.
+
+### Shared call capabilities
+
+Clean-up by badge leaks when two domains hold a capability with the same badge. Suppose a tainted domain q passes a `call` capability on tool x to p, and p has a call in flight on x. The supervisor revokes p’s capability. If q still holds its own, p’s call survives, and the reply later taints p. If q has lost its own, the call is aborted and p stays untainted. Whether q loses it can depend on a secret that q has read, because q can choose to raise its own taint. An observer then learns one bit from whether p can still reach the network. This happens in the reference model with every object `tight` (`test_shared_call_capability_leaks` in [`test_monitor.py`](../../sandbox/model/tests/test_monitor.py)).
+
+`THM-08` to `THM-10` therefore assume `sole_caller`: every call in flight is backed by a capability that its caller alone holds. `THM-09` assumes it in every state of both runs (`calls_unshared`). It follows if no request issues `grant` on a tool (`no_passing_unshared`), because a badge then has one holder. The seL4 system [never gives that right out](sandbox.md#copies), so it meets the condition.
+
+Cleaning up by the capability that made the call would remove the leak without a condition. The reference model keeps clean-up by badge, because the badge is all that the kernel and a tool server see of a client.
 
 ## Capability invariants (`THM-01` to `THM-07`)
 
@@ -158,7 +171,7 @@ Strict non-interference forbids any flow from labelled data to external services
 
 ## Refinement, Microkit and upstream l4v (C6, C7)
 
-* **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. The abstract monitor policy theorems (`THM-01` to `THM-10`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology. The seL4 system [does not let a domain copy a capability](sandbox.md#copies), which the model allows, so the exact match that `step_sys` asks for cannot hold for every agent program. It is to be restricted to programs that never copy or pass on a capability.
+* **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. An implementation is compared with `Agentic_Semantics.thy` alone. The abstract monitor policy theorems (`THM-01` to `THM-10`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology. The seL4 system [does not let a domain copy a capability](sandbox.md#copies), which the model allows, so the exact match that `step_mon` asks for cannot hold for every agent program. It is to be restricted to programs that never copy or pass on a capability.
 * **Microkit abstraction proofs (C6)**: if the sandbox moves from a dedicated capability monitor to an extended Microkit ([sandbox.md](sandbox.md#platform-c1)), Microkit’s SMT and Isabelle abstraction proofs must be updated to match the new dynamic capability operations.
 * **Upstream l4v alignment (C7)**: [Proofcraft](https://proofcraft.systems/) restructured upstream [`l4v`](https://github.com/seL4/l4v) in September 2026 (the “architecture split”). Proof development tracks upstream `l4v` lag explicitly under metric **V6**, anchored to the pinned [`seL4/verification-manifest`](https://github.com/seL4/verification-manifest) (`default.xml`, recorded 2026-12-20):
   * `isabelle`: `refs/tags/Isabelle2025-2` (`ts-2025-2`)
@@ -261,7 +274,7 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 ## Open questions
 
 * Should the reference model refuse to `narrow` the monitor’s original capabilities, as it refuses to `revoke` them? At present narrowing one breaks I4. `Agentic_Semantics.thy` refuses.
-* Should queued messages and calls in flight be cleaned up by the capability that sent them, and not by badge? See [Where the models differ](#where-the-models-differ).
+* Should the monitor enforce the [`sole_caller` condition](#shared-call-capabilities), or should the reference model stop passing capabilities on, as the seL4 system does?
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
 * What contamination-check protocol should govern the held-out seL4 and AFP benchmark for AI2?

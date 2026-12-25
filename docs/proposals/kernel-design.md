@@ -217,7 +217,7 @@ The intermediate needs **all** rights, because `CancelBadgedSends` refuses a cap
 
 **Confidence.** High that this prevents copies. Medium that no planned tool needs them.
 
-**Effect on the model and theorems.** The model’s `copy` and `transfer` allow more than the system would. That is safe for `THM-01` to `THM-10`. `THM-11` is affected: `step_sys` in `Agentic_Refinement.thy` requires the implementation to do exactly what the model does, and `DCopy` in `Agentic_Flow_System.thy` is always available. Either the model gets a setting that turns copying off, or the obligation is weakened to allow a refusal. PE-002, TM-001, TM-002, EXF-001, EXF-007 and EXF-008 use `copy` or `transfer`, so the `sel4-qemu` backend (#64) needs an expected result of “refused” for those steps.
+**Effect on the model and theorems.** The model’s `copy` and `transfer` allow more than the system would. That is safe for `THM-01` to `THM-10`, although `THM-08` to `THM-10` exclude runs in which two domains hold the capability behind a call in flight. `THM-11` is affected: `step_mon` in `Agentic_Refinement.thy` requires the implementation to do exactly what the model does, and copying is always available there. Either the model gets a setting that turns copying off, or the obligation is weakened to allow a refusal. PE-002, TM-001, TM-002, EXF-001, EXF-007 and EXF-008 use `copy` or `transfer`, so the `sel4-qemu` backend (#64) needs an expected result of “refused” for those steps.
 
 ## 7. Stopping a domain and calls in flight
 

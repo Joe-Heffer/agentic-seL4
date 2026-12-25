@@ -40,6 +40,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Non-interference | Goguen and Meseguer [16]; Rushby [17] | Applied to an abstract model of the monitor |
 | Extending a one-step argument to whole runs (`Agentic_Unwinding.thy`) | Unwinding theorems, Rushby [17] | A locale over any invariant, equivalence and release function, so one proof serves two models |
 | Information-flow proofs for seL4 | Integrity [18]; non-interference for kernels [19]; information-flow enforcement [20] | Permissions and labels change after boot (`THM-12`) |
+| Carrying confidentiality from the flow system to the semantics (`Agentic_Flow_Bridge.thy`) | Non-interference for kernels [19] and information-flow enforcement [20] carry an abstract result down to the seL4 kernel by refinement | Both sides are abstract models of the monitor and the match is exact. The step to C code is not proved |
 | Policies that change at run time | Eggert and van der Meyden [21] | A machine-checked proof about this monitor’s requests. Their definitions of security are not used |
 | The leak through a raised label (`label_upgrade_leaks`) | Austin and Flanagan [22] study the related problem of leaks through dynamically updated labels | The `tight` condition rules out label raises by configuration |
 | Bounds on what a sanitiser releases (planned, `THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | The skeleton bounds what may be learnt by the list of released messages. Not yet connected to the AFP framework |

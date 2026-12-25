@@ -11,7 +11,7 @@ A refactoring changes how something is proved, never what is proved. Isabelle co
 
 * **Never run `make statements` or edit a statement in `Agentic_Checks.thy` during a refactoring** to make a failure go away. If a statement or definition has to change, stop and ask a human.
 * **One kind of change per commit.** Keep a move or rename apart from a rewrite, so that each diff can be read.
-* **Do not merge the models** in `Agentic_Semantics.thy`, `Agentic_Dynamic_Flow.thy` and `Agentic_Flow_System.thy`. Their differences are open design questions in `docs/spec/proofs.md`.
+* **Do not merge the models** in `Agentic_Semantics.thy`, `Agentic_Dynamic_Flow.thy` and `Agentic_Flow_System.thy`. They describe one design in forms that suit different proofs, and `Agentic_Flow_Bridge.thy` proves that `Agentic_Flow_System.thy` follows from `Agentic_Semantics.thy`. A change to one needs the same change in the other, or the bridge fails.
 * **Leave the frozen benchmarks alone.** `benchmarks/proving/` names constants from the theories.
 
 ## Workflow
