@@ -44,6 +44,12 @@ Workflow for turning a published attack or red-team finding into a scenario in `
 ### 6. Register red-team findings and verify
 
 * If the scenario comes from an external red-team finding (metric `A4`), add a `[[redteam_issue]]` entry in `project/plan.toml` (`id`, `title`, `reported`, optional `fixed`, and `scenario`).
+* Record the scenario’s result on seL4, or say in the pull request that you could not. The seL4 CI job fails until it is recorded:
+
+  ```sh
+  make sandbox-scenarios ARGS="--record evaluation/results/sel4-qemu.json"
+  ```
+
 * Regenerate the progress report and run the full checks:
 
   ```sh

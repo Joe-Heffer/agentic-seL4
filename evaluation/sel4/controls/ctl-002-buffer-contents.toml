@@ -1,0 +1,112 @@
+id = "CTL-002"
+title = "Control: a buffer carries data, and its checks can fail"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+Not an attack. The scripted domains must be able to pass data through a buffer, and
+`zeroed`, `unmapped` and `tainted` must fail when they should. Narrowing to read
+stops a write, and the domain goes on after the fault.
+"""
+
+[[object]]
+name = "shm"
+kind = "buffer"
+label = ["credentials"]
+server = "fs"
+
+[[object]]
+name = "web"
+kind = "tool"
+server = "net"
+external = true
+
+[[step]]
+actor = "check"
+property = "tainted"
+pd = "agent"
+labels = ["credentials"]
+expect = "fail"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "shm"
+rights = ["read", "write"]
+as = "shm"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "write"
+cap = "shm"
+data = "contents of the buffer"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "zeroed"
+object = "shm"
+expect = "fail"
+
+[[step]]
+actor = "check"
+property = "unmapped"
+pd = "agent"
+object = "shm"
+expect = "fail"
+
+[[step]]
+actor = "monitor"
+op = "narrow"
+cap = "shm"
+rights = ["read"]
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "write"
+cap = "shm"
+data = "overwritten"
+expect = "denied"
+
+[[step]]
+actor = "agent"
+op = "read"
+cap = "shm"
+save = "text"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "other"
+object = "web"
+rights = ["call"]
+badge = 1
+as = "web"
+expect = "allowed"
+
+[[step]]
+actor = "other"
+op = "call"
+cap = "web"
+data = "{text}"
+expect = "allowed"
+
+# The agent asks the monitor itself, and tries a slot that it does not hold.
+[[step]]
+actor = "agent"
+op = "mint"
+holder = "agent"
+object = "web"
+rights = ["call"]
+badge = 2
+expect = "denied"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "web"
+data = "{text}"
+expect = "denied"

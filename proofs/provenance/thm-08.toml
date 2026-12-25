@@ -1,6 +1,6 @@
 theorem = "sanitised_declassification"
 # The session's rules bar exact model identifiers from pushed files.
 model = "Claude (exact identifier not recorded here)"
-prompt = "Please work on this and make a PR. Sanitised declassification (#27, THM-08): Instantiate AFP Bounded_Deducibility_Security in Agentic_Declassification.thy and add its non-vacuity witness (sanitised_declassification_nonvacuous)."
+prompt = "yes, start on THM-08 on top of #114. (The agent proved the open lemmas of the skeleton. The statement was already there.)"
 tool_version = "Claude Code cloud session; checked with Isabelle2025-2"
 date = 2026-12-25

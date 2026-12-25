@@ -14,7 +14,7 @@ Nothing here counts as proved. `sorry` tells Isabelle to accept a statement with
 | --- | --- | --- |
 | `Agentic_Refinement.thy` | `THM-11`: what an implementation must show, and what it gets in return | 0, but see below |
 
-`THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy), `THM-08` in [`Agentic_Declassification.thy`](../Agentic_Declassification.thy), and `THM-09` in [`Agentic_Confidentiality.thy`](../Agentic_Confidentiality.thy). That file also has a complete proof of `THM-10`, which [stays `stated`](../../../docs/spec/proofs.md#limits-of-the-confidentiality-theorem) until its statement is reworded. The model that `THM-08` to `THM-10` use is in [`Agentic_Flow_System.thy`](../Agentic_Flow_System.thy), and [`Agentic_Flow_Bridge.thy`](../Agentic_Flow_Bridge.thy) proves that every run of the reference semantics is a run of it.
+`THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy), `THM-08` in [`Agentic_Declassification.thy`](../Agentic_Declassification.thy), and `THM-09`, `THM-10`, `THM-13` and `THM-14` in [`Agentic_Confidentiality.thy`](../Agentic_Confidentiality.thy). `THM-10` was one theorem with three parts here, and is now three theorems. The model that these and `THM-08` use is in [`Agentic_Flow_System.thy`](../Agentic_Flow_System.thy), and [`Agentic_Flow_Bridge.thy`](../Agentic_Flow_Bridge.thy) proves that every run of the reference semantics is a run of it.
 
 ```mermaid
 flowchart BT
@@ -23,7 +23,7 @@ flowchart BT
     F["The flow model keeps I5<br/>(proved in Agentic_seL4)"] --> C
     F --> S["Semantics follow the flow model<br/>(proved in Agentic_seL4)"]
     S --> R
-    D --> C["THM-09, THM-10<br/>(proved in Agentic_seL4)"]
+    D --> C["THM-09, THM-10, THM-13, THM-14<br/>(proved in Agentic_seL4)"]
     P --> R["THM-11"]
     C --> R
     I["C monitor refines the semantics<br/>(locale assumptions)"] -.-> R
@@ -40,4 +40,4 @@ flowchart BT
 
 ## The condition on shared calls
 
-`THM-08` to `THM-10` assume `sole_caller`: no call in flight is backed by a capability that another domain holds as well. Without it confidentiality fails, because clean-up goes by badge. [The specification](../../../docs/spec/proofs.md#shared-call-capabilities) describes the leak and when the condition holds.
+`THM-08` to `THM-10`, `THM-13` and `THM-14` assume `sole_caller`: no call in flight is backed by a capability that another domain holds as well. Without it confidentiality fails, because clean-up goes by badge. [The specification](../../../docs/spec/proofs.md#shared-call-capabilities) describes the leak and when the condition holds.

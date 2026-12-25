@@ -43,6 +43,10 @@ Commands:
   sandbox-simulate          Build it, then boot it in QEMU (quit: Ctrl-a x)
   sandbox-check             Build it, boot it in QEMU and match the output in
                             sandbox/system/check_texts.py
+  sandbox-scenarios [args]  Build the scenario image and run evaluation/scenarios/
+                            on it in QEMU. Compares the results with
+                            evaluation/results/sel4-qemu.json, unless given
+                            arguments for run_scenarios.py
   clean [<tut>]             Remove generated tutorial and build directories
 
 Environment:
@@ -336,18 +340,24 @@ cmd_test_solution() {
 }
 
 # The sandbox image uses the sources that the tutorials manifest pins.
-cmd_sandbox_build() {
-    local dir
-    no_more_args "$@"
+# Builds <name>, with any further arguments passed to CMake.
+build_image() {
+    local dir name="$1"
+    shift
     [ "$SEL4_PLAT" = pc99 ] || die "the sandbox image supports only SEL4_PLAT=pc99"
     require_fetched
-    dir="$(build_dir sandbox)"
+    dir="$(build_dir "$name")"
     mkdir -p "$dir"
     if [ ! -f "$dir/build.ninja" ]; then
-        (cd "$dir" && cmake -G Ninja -DSEL4_WORKSPACE="$SEL4_WORKSPACE" \
+        (cd "$dir" && cmake -G Ninja -DSEL4_WORKSPACE="$SEL4_WORKSPACE" "$@" \
             -C "$REPO_ROOT/sandbox/system/settings.cmake" "$REPO_ROOT/sandbox/system")
     fi
     ninja -C "$dir"
+}
+
+cmd_sandbox_build() {
+    no_more_args "$@"
+    build_image sandbox
 }
 
 cmd_sandbox_simulate() {
@@ -359,6 +369,22 @@ cmd_sandbox_simulate() {
 cmd_sandbox_check() {
     cmd_sandbox_build "$@"
     run_check sandbox
+}
+
+cmd_sandbox_scenarios() {
+    build_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
+    cd "$REPO_ROOT"
+    if [ $# -gt 0 ]; then
+        python3 evaluation/run_scenarios.py --backend sel4-qemu "$@"
+        return
+    fi
+    # The controls show that the leak oracle and the checks can fail.
+    log "controls"
+    python3 evaluation/run_scenarios.py --backend sel4-qemu --jobs "$(nproc)" \
+        evaluation/sel4/controls/*.toml
+    log "scenarios, compared with the recorded results"
+    python3 evaluation/run_scenarios.py --backend sel4-qemu --jobs "$(nproc)" \
+        --compare evaluation/results/sel4-qemu.json
 }
 
 cmd_clean() {
@@ -385,7 +411,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 

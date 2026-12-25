@@ -1,6 +1,6 @@
 (*
  * THM-09: end-to-end confidentiality while permissions change, up to what the
- * sanitisers release. THM-10: revocation is not a covert channel.
+ * sanitisers release. THM-10, THM-13 and THM-14: revocation is not a covert channel.
  *)
 
 theory Agentic_Confidentiality
@@ -24,8 +24,9 @@ proof (rule ccontr)
   assume high: "\<not> y_taint s p \<subseteq> L"
   obtain k c where c: "y_caps s p k = Some c" "k_obj c = x" "r \<in> k_rights c"
     using assms(5) unfolding holds_def by blast
-  then have "outbound (k_rights c)" using assms(6) by (auto simp: outbound_def)
-  then show False using high_no_outbound[OF assms(1,2) high c(1)] c(2) assms(3,4) by simp
+  then have "clears (g_clear g x) (y_taint s p)"
+    using sys_ok_cap(4)[OF assms(1) c(1)] assms(6) by (auto simp: outbound_def)
+  then show False using high_outbound[OF assms(2) high _ assms(4)] assms(3) by blast
 qed
 
 lemma ylow_holds:
@@ -608,7 +609,7 @@ lemma taint_consistent:
 lemma high_taint_invisible:
   assumes "sys_ok g s" "sole_caller s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
   shows "ylow g L s (sup_step g (STaint p l) s)"
-  using high_raise[OF assms(1) sole_low_callers[OF assms(2)] assms(3,4)] by simp
+  using high_raise_ok[OF assms] by simp
 
 section \<open>Answers\<close>
 
@@ -768,7 +769,7 @@ proof -
   from raised_consistent[OF ylow_refl ok(2,2) tight this own]
   have "ylow g L ?u (raise g p l ?u)" for l
     using high raise_eq[OF ok(2) p] settle_idle[OF ok(2)] by (auto simp: raised_none)
-  then show ?thesis using ylow_add[OF high] by (auto simp: issue_kcap_def intro: ylow_trans)
+  then show ?thesis using high_add[OF high] by (auto simp: issue_kcap_def intro: ylow_trans)
 qed
 
 lemma mint_consistent:
@@ -788,7 +789,7 @@ proof -
     then have "\<not> y_taint t p \<subseteq> L" using ylow_high[OF assms(1)] by blast
     then have "ylow g L (use_kbadge x b s) (add_kcap p ?c (use_kbadge x b s))"
       "ylow g L (use_kbadge x b t) (add_kcap p ?c (use_kbadge x b t))"
-      using False by (simp_all add: ylow_add)
+      using False by (simp_all add: high_add)
     then have "ylow g L u v" if "u \<in> {use_kbadge x b s, add_kcap p ?c (use_kbadge x b s)}"
       "v \<in> {use_kbadge x b t, add_kcap p ?c (use_kbadge x b t)}" for u v
       using that used by (blast intro: ylow_sym ylow_trans)
@@ -886,6 +887,24 @@ lemma low_answer:
   using answer_consistent[OF low ok tight sole_backs_own[OF ok(1) sole(1)] sole_backs_own[OF ok(2) sole(2)],
       of "[p]" "[p]" l a b] p told by simp
 
+lemma sys_ok_give:
+  assumes ok: "sys_ok g s" and c: "y_caps s p k = Some c" and quiet: "\<not> refused_quietly g s p q c"
+    and q: "q \<noteq> monitor_pd"
+  shows "sys_ok g (add_kcap q (derive (p, k) c (k_rights c)) s)"
+proof (rule sys_ok_add[OF ok q])
+  let ?d = "derive (p, k) c (k_rights c)"
+  show "clears (g_clear g (k_obj ?d)) (y_taint s q)" if "outbound (k_rights ?d)"
+    using that quiet by (simp add: refused_quietly_def unsafe_def)
+  show "\<exists>a. kcap_at s j = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line ?d)"
+    if "(j, I) \<in> set (k_line ?d)" for j I using line_derive[OF ok c that] .
+  show "r = q" if r: "g_kind g (k_obj ?d) = Some Buffer" "k_rights ?d \<inter> {Read, Write} \<noteq> {}"
+    "g_server g (k_obj ?d) \<noteq> Some q" "client g s (k_obj ?d) r" for r
+  proof -
+    have "client g s (k_obj c) q" using r(1-3) quiet unfolding refused_quietly_def derive_fields by blast
+    then show ?thesis using r(4) sys_okD(4)[OF ok] unfolding one_client_def derive_fields by blast
+  qed
+qed
+
 lemma give_consistent:
   assumes low: "ylow g L s t" and ok: "sys_ok g s" "sys_ok g t" and sole: "sole_caller s" "sole_caller t"
     and tight: "tight_config g" and p: "y_taint s p \<subseteq> L" and q: "q \<noteq> monitor_pd" and c: "y_caps s p k = Some c"
@@ -974,49 +993,48 @@ proof -
   qed (simp add: low)
 qed
 
-section \<open>THM-10\<close>
+section \<open>THM-10, THM-13 and THM-14\<close>
 
 text \<open>
-  Two parts. A revocation or narrowing shows an observer nothing about how two systems
-  differ. When a domain above L loses access, whether by request or because its taint
-  rose, the observer cannot tell that anything happened, so cannot tell whether the
-  victim held a capability or had a message queued. The exception is a capability that
-  an observable domain holds and that was derived from the revoked one: its holder does
-  see it go.
-
-  Clean-up goes by badge, so both parts need each call in flight to be backed by its
-  caller alone (sole_caller). If another domain holds a copy of the capability, that
+  Clean-up goes by badge, so all three theorems need each call in flight to be backed by
+  its caller alone (sole_caller). If another domain holds a copy of the capability, that
   domain decides whether the call outlives the caller's own, and the caller then
   learns, by being tainted or not, something that the other domain knew.
+
+  THM-10: a revocation or narrowing shows an observer nothing about how two systems differ.
 \<close>
 
 theorem revocation_no_covert_channel:
-  assumes "tight_config g" "sys_ok g s" "sole_caller s"
-  shows "\<lbrakk> sys_ok g t; sole_caller t; ylow g L s t; r = SRevoke k \<or> r = SNarrow k R \<rbrakk>
-      \<Longrightarrow> ylow g L (sup_step g r s) (sup_step g r t)"
-    and "\<lbrakk> \<not> y_taint s (fst k) \<subseteq> L; r = SRevoke k \<or> r = SNarrow k R;
-        \<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c) \<rbrakk>
-      \<Longrightarrow> ylow g L s (sup_step g r s)"
-    and "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (sup_step g (STaint p l) s)"
+  assumes "tight_config g" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "ylow g L s t"
+  shows "ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t)"
+    and "ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)"
+  by (rule revoke_consistent[OF assms(6,2-5,1)] narrow_consistent[OF assms(6,2-5,1)])+
+
+text \<open>
+  THM-13: when a domain above L loses a capability, the observer cannot tell that anything
+  happened, so cannot tell whether the victim held it or had a message queued. The
+  exception is a capability that an observable domain holds and that was derived from the
+  revoked one, because its holder sees it go.
+\<close>
+
+theorem high_revocation_invisible:
+  assumes "tight_config g" "sys_ok g s" "sole_caller s" "\<not> y_taint s (fst k) \<subseteq> L"
+    and "\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)"
+  shows "ylow g L s (sup_step g (SRevoke k) s)"
+    and "ylow g L s (sup_step g (SNarrow k R) s)"
 proof -
-  show "ylow g L (sup_step g r s) (sup_step g r t)"
-    if "sys_ok g t" "sole_caller t" "ylow g L s t" "r = SRevoke k \<or> r = SNarrow k R"
-    using that(4) by (elim disjE)
-      (simp_all only: revoke_consistent[OF that(3) assms(2) that(1) assms(3) that(2) assms(1)]
-        narrow_consistent[OF that(3) assms(2) that(1) assms(3) that(2) assms(1)])
-  show "ylow g L s (sup_step g r s)"
-    if "\<not> y_taint s (fst k) \<subseteq> L" "r = SRevoke k \<or> r = SNarrow k R"
-      "\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)"
-  proof -
-    have k: "k \<notin> fst ` set (k_line c)" if "y_taint s p \<subseteq> L" "y_caps s p i = Some c" for p i c
-      using that \<open>\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)\<close> by simp
-    show ?thesis
-      using that(2) by (elim disjE)
-        (simp_all only: high_revoke_invisible[OF assms(2,3,1) that(1) k])
-  qed
-  show "ylow g L s (sup_step g (STaint p l) s)" if "\<not> y_taint s p \<subseteq> L"
-    by (rule high_taint_invisible[OF assms(2,3,1) that])
+  have k: "k \<notin> fst ` set (k_line c)" if "y_taint s p \<subseteq> L" "y_caps s p i = Some c" for p i c
+    using assms(5) that by blast
+  show "ylow g L s (sup_step g (SRevoke k) s)" "ylow g L s (sup_step g (SNarrow k R) s)"
+    by (rule high_revoke_invisible[OF assms(2,3,1,4) k]; assumption)+
 qed
+
+text \<open>THM-14: nor can it tell when such a domain loses access because its taint rose.\<close>
+
+theorem high_taint_rise_invisible:
+  assumes "tight_config g" "sys_ok g s" "sole_caller s" "\<not> y_taint s p \<subseteq> L"
+  shows "ylow g L s (sup_step g (STaint p l) s)"
+  by (rule high_taint_invisible[OF assms(2,3,1,4)])
 
 section \<open>One step\<close>
 
@@ -1064,23 +1082,8 @@ next
     then show ?thesis
       using Go low_consistent[OF low ok sole tight True] ylow_dom[OF low True] by simp
   next
-    case s_high: False
-    then have t_high: "\<not> y_taint t p \<subseteq> L" using ylow_high[OF low] by blast
-    show ?thesis
-    proof (cases "visible g L (release g prog e s)")
-      case None
-      then have "ylow g L s (ystep g prog e s)" "ylow g L t (ystep g prog e t)"
-        using Go same high_silent[OF ok(1) sole(1) tight s_high] high_silent[OF ok(2) sole(2) tight t_high]
-        by auto
-      then show ?thesis using low by (blast intro: ylow_sym ylow_trans)
-    next
-      case (Some r)
-      obtain snk d where r: "r = (snk, d)" by (cases r)
-      have "ylow g L (put snk d s) (ystep g prog e s)" "ylow g L (put snk d t) (ystep g prog e t)"
-        using Go Some r same high_release[OF ok(1) sole(1) tight s_high] high_release[OF ok(2) sole(2) tight t_high]
-        by auto
-      then show ?thesis using ylow_put[OF low, of snk d] by (blast intro: ylow_sym ylow_trans)
-    qed
+    case False
+    then show ?thesis using Go high_step_consistent[OF low tight ok sole False] same by simp
   qed
 qed
 

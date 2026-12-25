@@ -36,9 +36,10 @@ Read [`sandbox/README.md`](../../../sandbox/README.md) for the layout and [`docs
 ```sh
 python3 -m unittest discover -s sandbox/tests   # the core and tool dispatch, on the host
 make sandbox-check                              # build and boot; Docker set-up is in AGENTS.md
+make sandbox-scenarios                          # escape scenarios, compared with the recorded run
 ```
 
-When behaviour in QEMU changes, update `sandbox/system/check_texts.py`. Break the code once to confirm that the check fails.
+When behaviour in QEMU changes, update `sandbox/system/check_texts.py`. Break the code once to confirm that the check fails. If `make sandbox-scenarios` differs from the recorded run on purpose, record it again (`evaluation/README.md`) and point out the difference for review.
 
 ## Record progress
 

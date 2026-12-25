@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-planted statements agents docs docs-serve clean check-citations references
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean check-citations references
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-afp check-planted statements agents docs docs-serve clean references check-citations"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean references check-citations"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -52,6 +52,11 @@ sandbox-simulate:
 sandbox-check:
 	@$(SEL4) sandbox-check
 
+# Agent-escape scenarios on the seL4 monitor in QEMU, compared with the recorded
+# results. To record them again: make sandbox-scenarios ARGS="--record evaluation/results/sel4-qemu.json"
+sandbox-scenarios:
+	@$(SEL4) sandbox-scenarios $(ARGS)
+
 # Fast checks of the scripts, the reference model, the scenario suite and the
 # progress report; needs neither Docker nor seL4 sources.
 test:
@@ -93,11 +98,6 @@ crosscheck-proofs:
 # Check the proof skeleton, where sorry is allowed (proofs/theories/skeleton/README.md).
 check-skeleton:
 	@scripts/isabelle.sh skeleton
-
-# Check THM-08 as an instance of the AFP's bounded-deducibility security.
-check-afp:
-	@scripts/fetch-proof-sources.sh afp
-	@scripts/isabelle.sh afp
 
 # Plant deliberate errors in the model and theories, and check each is caught.
 check-planted:
