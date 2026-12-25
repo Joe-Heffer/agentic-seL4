@@ -9,9 +9,9 @@ Workflow for running live prover evaluations (`AI1`–`AI6`) and seL4 performanc
 
 ## Hard rejections (never allow)
 
-* **Never report mock results** (`--mock`, `PROVER_MOCK=1`, `BUILD_MOCK=1`) as evidence of prover performance. Mock runs are pipeline smoke tests only. Snakemake adds the `mock-baseline` model from `hpc/workflow/config.yaml` to every sweep, even with your own `--configfile`: leave its rows of `comparison.md` out of anything you report.
+* **Never report mock results** (`--mock`, `PROVER_MOCK=1`, `BUILD_MOCK=1`) as evidence of prover performance. Mock runs are pipeline smoke tests only. Snakemake adds the `mock-baseline` model from `hpc/workflow/config.yaml` to every sweep, even with your own `--configfile`: leave its rows of `comparison.md` and `comparison.json` out of anything you report.
 * **Never report QEMU timings as `P1` or `P2` results.** `P1` and `P2` require real hardware (`sel4-hw`, using the seL4 cycle counter for `P1`, with inference time reported separately for `P2`).
-* **Never store or process restricted or sensitive data, prompts, or secrets on Stanage.** Stanage filestores are not encrypted at rest.
+* **Never store or process restricted or sensitive data, prompts, or secrets on Stanage.** Stanage filestores are not encrypted at rest. The sole exception is an LLM provider API key for a hosted-model job (`prover_eval_cpu.sbatch` or the Snakemake `api` backend): export it in the submitting shell environment only (for example via `read -rs`), never write it to any file, script, Slurm config, shell history, or `notes.md`, and use a spending-limited key.
 
 ## Workflow
 

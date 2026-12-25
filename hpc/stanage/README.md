@@ -18,7 +18,7 @@ All pinned versions (`Isabelle2025-2`, AFP `2026-02-06`, `l4v` and `seL4` commit
 * **`$HOME` (`/users/$USER`, NFS, 50 GB or 300,000 files quota, no backups)**: keep only the git checkout here. Check usage with `quota -u -s`.
 * **`/mnt/parscratch/users/$USER/agentic-sel4` (Lustre fastdata, no automated quota, no backups)**: stores `.sif` images, built heaps, downloaded sources, model weights, logs and results. `env.sh` creates directories with mode `700` and warns if your existing `/mnt/parscratch/users/$USER` directory is group- or world-readable (fix with `chmod 700` or `STANAGE_FIX_PERMS=1`).
 * **`$TMPDIR` (node-local XFS temporary store)**: holds per-worker Isabelle runtime state, scratch `.thy` snippets and caches; deleted automatically by Slurm when the job ends. Node totals: ~837 GB (CPU / large / very large memory), ~2.6 TB (A100), ~0.9 TB (H100), ~1.8 TB (H100 NVL).
-* **Data classification**: Stanage filestores are not encrypted at rest. Do not store or process restricted or sensitive data, prompts, or secrets on Stanage.
+* **Data classification**: Stanage filestores are not encrypted at rest. Do not store or process restricted or sensitive data, prompts, or secrets on Stanage. The sole exception is an LLM provider API key for a hosted-model job: pass it via the submitting shell environment only (never write it to any file, script, Slurm config, shell history, or `notes.md`), and use a spending-limited key.
 
 ## Orchestrated sweeps (Snakemake)
 
@@ -63,10 +63,15 @@ BUILD_AFP=1 sbatch hpc/stanage/build_heaps.sbatch
 # Offline smoke test using --mock (no LLM endpoint needed)
 PROVER_MOCK=1 sbatch hpc/stanage/prover_eval_cpu.sbatch
 
-# Live run against an OpenAI-compatible endpoint (if reachable from compute nodes)
+# Export the API key in the current shell without writing it to a file or shell history
+read -rs -p "OPENAI_API_KEY: " OPENAI_API_KEY; printf '\n'; export OPENAI_API_KEY
+
+# Live run against an OpenAI-compatible endpoint (if reachable from compute nodes;
+# set LLM_INPUT_COST and LLM_OUTPUT_COST in USD per 1M tokens so the budget cap works)
 LLM_BASE_URL=https://api.example.com/v1 \
 LLM_MODEL=my-prover-model \
-OPENAI_API_KEY=your-key \
+LLM_INPUT_COST=<input-usd-per-1M> \
+LLM_OUTPUT_COST=<output-usd-per-1M> \
 NUM_WORKERS=8 \
 sbatch hpc/stanage/prover_eval_cpu.sbatch
 ```
