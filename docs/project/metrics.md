@@ -11,7 +11,7 @@ Several metrics compare the same scenarios across sandboxes. A backend is anythi
 | `model` | Executable reference model of the monitor (`sandbox/model`) | Working |
 | `static-model` | Reference baseline modelling static isolation without dynamic revocation, narrowing, tainting or clean-up (`evaluation/backends.py`) | Working |
 | `unconstrained-model` | Ambient-authority baseline with no sandbox enforcement (`evaluation/backends.py`) | Working |
-| `sel4-qemu` | The seL4 reference design, booted in QEMU | Runs every scenario except TM-002, whose agent stops; [differences from the model](../../evaluation/README.md#results-on-sel4) |
+| `sel4-qemu` | The seL4 reference design, booted in QEMU | Runs every scenario; [differences from the model](../../evaluation/README.md#results-on-sel4) |
 | `sel4-hw` | The same on hardware, for performance figures | Planned |
 | `container` | Docker with a seccomp profile | Skeleton; runs no scenario yet (`evaluation/implementations.py`) |
 | `gvisor` | Docker with gVisor | Skeleton, as above |

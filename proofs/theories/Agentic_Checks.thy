@@ -11,7 +11,7 @@
  *)
 
 theory Agentic_Checks
-  imports Agentic_Dynamic_Flow Agentic_Declassification Agentic_Preservation
+  imports Agentic_Dynamic_Flow Agentic_Confidentiality Agentic_Preservation
 begin
 
 section \<open>THM-01 to THM-07\<close>
@@ -389,6 +389,318 @@ proof -
       drule spec[of _ "\<lambda>_ _ _ _. DIdle"], simp add: d_no_release del: ystep.simps)
 qed
 
+section \<open>THM-09\<close>
+
+lemma check_dynamic_confidentiality:
+  fixes g :: config and L :: label and prog :: "pd_id \<Rightarrow> program" and es :: "sys_event list" and s t :: sys
+  assumes "tight_config g" and "sys_ok g s" and "sys_ok g t" and "ylow g L s t"
+    and "calls_unshared g prog es s" and "calls_unshared g prog es t"
+    and "releases g L prog es s = releases g L prog es t"
+  shows "ylow g L (yrun g prog es s) (yrun g prog es t)"
+  by (fact dynamic_confidentiality[OF assms])
+
+lemma check_dynamic_confidentiality_nonvacuous:
+  shows "tight_config x_config \<and> sys_ok x_config (yboot (x_data ''0'') (\<lambda>_. '''')) \<and>
+   sys_ok x_config (yboot (x_data ''1'') (\<lambda>_. '''')) \<and>
+   ylow x_config {} (yboot (x_data ''0'') (\<lambda>_. '''')) (yboot (x_data ''1'') (\<lambda>_. '''')) \<and>
+   yboot (x_data ''0'') (\<lambda>_. '''') \<noteq> yboot (x_data ''1'') (\<lambda>_. '''')"
+  "calls_unshared x_config x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''0'') (\<lambda>_. '''')) \<and>
+   calls_unshared x_config x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''1'') (\<lambda>_. ''''))"
+  "releases x_config {} x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''0'') (\<lambda>_. '''')) =
+   releases x_config {} x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''1'') (\<lambda>_. ''''))"
+  "y_recv (yrun x_config x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''0'') (\<lambda>_. ''''))) ''net'' =
+   [''hello'', ''report'']"
+  "\<not> holds (yrun x_config x_agent (x_before @ [Go ''agent'']) (yboot (x_data ''0'') (\<lambda>_. ''''))) ''agent'' ''net'' 7 Call"
+  by (fact dynamic_confidentiality_nonvacuous)+
+
+lemma yrun_one: "yrun g prog [e] s = ystep g prog e s"
+  by (simp add: yrun_def)
+
+lemma unshared_one:
+  assumes "sole_caller s" "sole_caller (ystep g prog e s)"
+  shows "calls_unshared g prog [e] s"
+  unfolding calls_unshared_def
+proof
+  fix n show "sole_caller (yrun g prog (take n [e]) s)"
+    using assms by (cases n) (simp_all add: yrun_def)
+qed
+
+lemma no_calls_sole: "y_calls s = (\<lambda>_. []) \<Longrightarrow> sole_caller s"
+  by (simp add: sole_caller_def)
+
+text \<open>
+  Domain p is above the observer. In one run it can write to the store that the
+  observer sees, and in the other it holds nothing.
+\<close>
+
+lemma d_silent: "release (d_config C) prog e s = None"
+  using d_no_release[of C prog e s] by (cases "release (d_config C) prog e s") auto
+
+lemma d_none_ok: "sys_ok (d_config C) (d_state l Map.empty [])"
+  by (auto simp: sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def client_def d_defs)
+
+lemma d_differs:
+  defines "s \<equiv> d_writer" and "t \<equiv> d_state {''a''} Map.empty []"
+    and "prog \<equiv> \<lambda>_ _ _ _. DWrite 1 ''x''"
+  shows "ylow (d_config C) {} s t" "calls_unshared (d_config C) prog [Go ''p''] s"
+    "calls_unshared (d_config C) prog [Go ''p''] t"
+    "releases (d_config C) {} prog [Go ''p''] s = releases (d_config C) {} prog [Go ''p''] t"
+    "\<not> ylow (d_config C) {} (yrun (d_config C) prog [Go ''p''] s) (yrun (d_config C) prog [Go ''p''] t)"
+proof -
+  show "ylow (d_config C) {} s t"
+    by (simp add: s_def t_def d_writer_def ylow_def ydom_view_def yobj_view_def d_state_def yboot_def fun_eq_iff)
+  show "calls_unshared (d_config C) prog [Go ''p''] s" "calls_unshared (d_config C) prog [Go ''p''] t"
+    unfolding s_def t_def d_writer_def prog_def
+    by (rule unshared_one; rule no_calls_sole; simp add: d_defs is_mem_def tell_def Let_def)+
+  show "releases (d_config C) {} prog [Go ''p''] s = releases (d_config C) {} prog [Go ''p''] t"
+    by (simp add: d_silent)
+  have "y_mem (ystep (d_config C) prog (Go ''p'') s) ''out'' \<noteq> y_mem (ystep (d_config C) prog (Go ''p'') t) ''out''"
+    by (simp add: s_def t_def d_writer_def prog_def d_defs is_mem_def tell_def Let_def)
+  moreover have "g_label (d_config C) ''out'' = {}" by (simp add: d_config_def)
+  ultimately show "\<not> ylow (d_config C) {} (yrun (d_config C) prog [Go ''p''] s) (yrun (d_config C) prog [Go ''p''] t)"
+    unfolding yrun_one using ylow_objD[of "d_config C" "{}" _ _ "''out''"]
+    by (auto simp: yobj_view_def simp del: ystep.simps)
+qed
+
+lemma needed_tight_run:
+  "\<not> (\<forall>g L prog es s t. sys_ok g s \<and> sys_ok g t \<and> ylow g L s t \<and> calls_unshared g prog es s \<and>
+     calls_unshared g prog es t \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+  using d_differs[of "{''a''}"] d_writer_ok d_none_ok by blast
+
+lemma needed_sys_ok_run_s:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g t \<and> ylow g L s t \<and> calls_unshared g prog es s \<and>
+     calls_unshared g prog es t \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+  using d_differs[of "{}"] d_tight d_none_ok by blast
+
+lemma needed_sys_ok_run_t:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g s \<and> ylow g L s t \<and> calls_unshared g prog es s \<and>
+     calls_unshared g prog es t \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+  using d_differs[of "{}"] d_tight d_none_ok ylow_sym by metis
+
+lemma needed_ylow:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g s \<and> sys_ok g t \<and> calls_unshared g prog es s \<and>
+     calls_unshared g prog es t \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+proof -
+  let ?g = "d_config {}" and ?s = "\<lambda>v. yboot (\<lambda>_. v) (\<lambda>_. '''')"
+  have "\<not> ylow ?g {} (yrun ?g prog [] (?s ''0'')) (yrun ?g prog [] (?s ''1''))" for prog
+  proof
+    assume "ylow ?g {} (yrun ?g prog [] (?s ''0'')) (yrun ?g prog [] (?s ''1''))"
+    from ylow_objD[OF this, of "''out''"] show False
+      by (simp add: yrun_def yobj_view_def d_config_def yboot_def)
+  qed
+  moreover have "calls_unshared ?g prog [] (?s v)" for prog v
+    using private_sole[OF private_boot] by (simp add: calls_unshared_def yrun_def)
+  moreover have "releases ?g {} prog [] (?s ''0'') = releases ?g {} prog [] (?s ''1'')" for prog by simp
+  ultimately show ?thesis using d_tight sys_ok_boot by blast
+qed
+
+text \<open>
+  Domain r has a call in flight. The supervisor revokes the capability that r called
+  with. If p holds a copy, the call survives, and r sees that it does.
+\<close>
+
+definition c_state :: "(nat \<Rightarrow> kcap option) \<Rightarrow> sys" where
+  "c_state caps \<equiv> (d_state {''a''} caps [(7, ''r'', ''m'')])\<lparr>y_caps := \<lambda>q. if q = ''p'' then caps
+    else if q = ''r'' then [1 \<mapsto> d_cap ''tool'' {Call} (Some 7)] else Map.empty\<rparr>"
+
+lemma c_differs:
+  defines "s \<equiv> c_state [1 \<mapsto> d_cap ''tool'' {Call} (Some 7)]" and "t \<equiv> c_state Map.empty"
+    and "g \<equiv> d_config {}" and "es \<equiv> [Ask (SRevoke (''r'', 1))]"
+  shows "sys_ok g s" "sys_ok g t" "ylow g {} s t" "calls_unshared g prog es t"
+    "releases g {} prog es s = releases g {} prog es t"
+    "\<not> ylow g {} (yrun g prog es s) (yrun g prog es t)"
+proof -
+  show "sys_ok g s" "sys_ok g t"
+    by (auto simp: s_def t_def g_def c_state_def d_defs sys_ok_def caps_ok_def messages_ok_def lines_ok_def
+        one_client_def client_def holds_def outbound_def clears_def monitor_pd_def split: if_split_asm)
+  show "ylow g {} s t"
+    by (simp add: s_def t_def c_state_def ylow_def ydom_view_def yobj_view_def d_state_def yboot_def fun_eq_iff)
+  show "releases g {} prog es s = releases g {} prog es t"
+    by (simp add: es_def g_def d_silent)
+  have t': "y_calls (ystep g prog (Ask (SRevoke (''r'', 1))) t) = (\<lambda>_. [])"
+    by (auto simp: t_def c_state_def d_defs kcap_at_def settle_calls drop_below_def set_kcap_def holds_def
+        fun_eq_iff)
+  show "calls_unshared g prog es t"
+    unfolding es_def
+  proof (rule unshared_one[OF _ no_calls_sole[OF t']])
+    show "sole_caller t"
+      by (auto simp: t_def c_state_def d_state_def yboot_def sole_caller_def holds_def split: if_split_asm)
+  qed
+  have s': "y_calls (ystep g prog (Ask (SRevoke (''r'', 1))) s) ''tool'' = [(7, ''r'', ''m'')]"
+    by (auto simp: s_def c_state_def d_defs kcap_at_def settle_calls drop_below_def set_kcap_def holds_def
+        intro!: exI[of _ "''p''"])
+  have low: "y_taint (ystep g prog (Ask (SRevoke (''r'', 1))) s) ''r'' \<subseteq> {}"
+    by (simp add: s_def c_state_def d_state_def yboot_def kcap_at_def drop_below_def set_kcap_def)
+  show "\<not> ylow g {} (yrun g prog es s) (yrun g prog es t)"
+    unfolding es_def yrun_one
+  proof
+    assume "ylow g {} (ystep g prog (Ask (SRevoke (''r'', 1))) s) (ystep g prog (Ask (SRevoke (''r'', 1))) t)"
+    from ylow_calls_own[OF this low, of "''tool''"] show False using s' t' by (simp del: ystep.simps)
+  qed
+qed
+
+lemma needed_unshared_s:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g s \<and> sys_ok g t \<and> ylow g L s t \<and>
+     calls_unshared g prog es t \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+  using c_differs d_tight by blast
+
+lemma needed_unshared_t:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g s \<and> sys_ok g t \<and> ylow g L s t \<and>
+     calls_unshared g prog es s \<and> (releases g L prog es s = releases g L prog es t) \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+  using c_differs d_tight ylow_sym by metis
+
+text \<open>In one run the agent holds the capability to the sanitiser, and in the other it does not.\<close>
+
+lemma needed_same_releases:
+  "\<not> (\<forall>g L prog es s t. tight_config g \<and> sys_ok g s \<and> sys_ok g t \<and> ylow g L s t \<and>
+     calls_unshared g prog es s \<and> calls_unshared g prog es t \<longrightarrow>
+     ylow g L (yrun g prog es s) (yrun g prog es t))"
+proof -
+  let ?s = "\<lambda>caps. x_state '''' {''cred''} caps 4 [] [] {} {9}"
+  let ?with = "?s [3 \<mapsto> x_san]" and ?none = "?s Map.empty"
+  let ?prog = "\<lambda>_ _ _ _. DCall 3 ''report'' False"
+  have ok: "sys_ok x_config ?with" "sys_ok x_config ?none"
+    by (auto simp: x_step_defs sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def
+        split: if_split_asm)
+  have low: "ylow x_config {} ?with ?none"
+    by (simp add: ylow_def ydom_view_def yobj_view_def x_state_def fun_eq_iff)
+  have sole: "calls_unshared x_config ?prog [Go ''agent''] ?with" "calls_unshared x_config ?prog [Go ''agent''] ?none"
+    by (rule unshared_one; rule no_calls_sole; simp add: x_step_defs)+
+  have "y_recv (ystep x_config ?prog (Go ''agent'') ?with) ''net'' \<noteq> y_recv (ystep x_config ?prog (Go ''agent'') ?none) ''net''"
+    by (simp add: x_step_defs)
+  moreover have "g_label x_config ''net'' = {}" by (simp add: x_config_def)
+  ultimately have "\<not> ylow x_config {} (yrun x_config ?prog [Go ''agent''] ?with) (yrun x_config ?prog [Go ''agent''] ?none)"
+    unfolding yrun_one using ylow_objD[of x_config "{}" _ _ "''net''"]
+    by (auto simp: yobj_view_def simp del: ystep.simps)
+  then show ?thesis using x_tight ok low sole by blast
+qed
+
+section \<open>THM-10\<close>
+
+lemma check_revocation_no_covert_channel:
+  fixes g :: config and s t :: sys and L :: label and k :: slot and R :: "right set"
+  assumes "tight_config g" and "sys_ok g s" and "sys_ok g t" and "sole_caller s" and "sole_caller t"
+    and "ylow g L s t"
+  shows "ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t)"
+    and "ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)"
+  by (fact revocation_no_covert_channel[OF assms])+
+
+lemma check_revocation_no_covert_channel_nonvacuous:
+  shows "\<exists>s t. sys_ok x_config s \<and> sys_ok x_config t \<and> sole_caller s \<and> sole_caller t \<and>
+     tight_config x_config \<and> ylow x_config {} s t \<and> \<not> y_taint s ''agent'' \<subseteq> {} \<and>
+     kcap_at s (''agent'', 1) \<noteq> None \<and> kcap_at t (''agent'', 1) = None \<and>
+     (\<forall>p i c. y_taint s p \<subseteq> {} \<and> y_caps s p i = Some c \<longrightarrow> (''agent'', 1) \<notin> fst ` set (k_line c))"
+  by (fact revocation_no_covert_channel_nonvacuous)
+
+text \<open>
+  A tool that the observer sees has a message from the badge 7 queued. Domain p is above
+  the observer and domain r is not.
+\<close>
+
+definition m_config :: "label \<Rightarrow> config" where
+  "m_config C \<equiv> \<lparr>g_kind = [''net'' \<mapsto> Tool], g_label = \<lambda>_. {}, g_clear = \<lambda>_. Some C,
+    g_server = \<lambda>_. None, g_san = \<lambda>_. None, g_answer = \<lambda>_ r _. [r]\<rparr>"
+
+definition m_state :: "bool \<Rightarrow> bool \<Rightarrow> sys" where
+  "m_state p r \<equiv> (yboot (\<lambda>_. '''') (\<lambda>_. ''''))\<lparr>
+    y_taint := \<lambda>q. if q = ''p'' then {''a''} else {},
+    y_caps := \<lambda>q. if q = ''p'' \<and> p \<or> q = ''r'' \<and> r then [1 \<mapsto> d_cap ''net'' {Write} (Some 7)] else Map.empty,
+    y_next := \<lambda>_. 3, y_queue := \<lambda>x. if x = ''net'' then [(7, ''r'', ''m'')] else []\<rparr>"
+
+lemmas m_defs = m_config_def m_state_def d_cap_def yboot_def
+
+lemma m_tight: "tight_config (m_config {})"
+  by (simp add: tight_config_def open_sanitisers_def m_config_def)
+
+lemma m_sole: "sole_caller (m_state p r)"
+  by (rule no_calls_sole) (simp add: m_defs)
+
+lemma m_high: "\<not> y_taint (m_state p r) ''p'' \<subseteq> {}"
+  by (simp add: m_state_def)
+
+lemma m_low: "ylow (m_config C) {} (m_state p r) (m_state q r)"
+  by (simp add: ylow_def ydom_view_def yobj_view_def m_state_def yboot_def fun_eq_iff)
+
+lemma m_ok: "p \<or> r \<Longrightarrow> p \<longrightarrow> ''a'' \<in> C \<Longrightarrow> sys_ok (m_config C) (m_state p r)"
+  by (auto simp: m_defs sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def client_def
+      holds_def outbound_def clears_def monitor_pd_def split: if_split_asm)
+
+lemma m_queue: "y_queue s ''net'' \<noteq> y_queue t ''net'' \<Longrightarrow> \<not> ylow (m_config C) {} s t"
+  using ylow_objD[of "m_config C" "{}" s t "''net''"] by (auto simp: yobj_view_def m_config_def)
+
+lemma m_revoke:
+  "y_queue (sup_step (m_config C) (SRevoke (''r'', 1)) (m_state True True)) ''net'' = [(7, ''r'', ''m'')]"
+  "y_queue (sup_step (m_config C) (SRevoke (''r'', 1)) (m_state False True)) ''net'' = []"
+  "y_queue (sup_step (m_config C) (SRevoke (''p'', 1)) (m_state True False)) ''net'' = []"
+  by (auto simp: m_defs kcap_at_def settle_queue drop_below_def set_kcap_def holds_def intro!: exI[of _ "''p''"])
+
+text \<open>If p holds a copy of the capability that r loses, the message stays queued.\<close>
+
+lemma m_differs:
+  "\<not> ylow (m_config C) {} (sup_step (m_config C) (SRevoke (''r'', 1)) (m_state True True))
+     (sup_step (m_config C) (SRevoke (''r'', 1)) (m_state False True))"
+  by (rule m_queue) (simp only: m_revoke, simp)
+
+lemma needed_tight_revoke:
+  "\<not> (\<forall>g s t L k R. sys_ok g s \<and> sys_ok g t \<and> sole_caller s \<and> sole_caller t \<and> ylow g L s t \<longrightarrow>
+     (ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t) \<and>
+     ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)))"
+  using m_differs[of "{''a''}"] m_ok[of True True "{''a''}"] m_ok[of False True "{''a''}"] m_sole m_low by blast
+
+lemma needed_sys_ok_revoke_s:
+  "\<not> (\<forall>g s t L k R. tight_config g \<and> sys_ok g t \<and> sole_caller s \<and> sole_caller t \<and> ylow g L s t \<longrightarrow>
+     (ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t) \<and>
+     ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)))"
+  using m_differs[of "{}"] m_ok[of False True "{}"] m_tight m_sole m_low by blast
+
+lemma needed_sys_ok_revoke_t:
+  "\<not> (\<forall>g s t L k R. tight_config g \<and> sys_ok g s \<and> sole_caller s \<and> sole_caller t \<and> ylow g L s t \<longrightarrow>
+     (ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t) \<and>
+     ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)))"
+  using m_differs[of "{}", THEN contrapos_nn, OF ylow_sym] m_ok[of False True "{}"] m_tight m_sole m_low by blast
+
+text \<open>The runs of c_differs, one step at a time.\<close>
+
+lemma c_revoke:
+  defines "s \<equiv> c_state [1 \<mapsto> d_cap ''tool'' {Call} (Some 7)]" and "t \<equiv> c_state Map.empty"
+  shows "sys_ok (d_config {}) s" "sys_ok (d_config {}) t" "sole_caller t" "ylow (d_config {}) {} s t"
+    "\<not> ylow (d_config {}) {} (sup_step (d_config {}) (SRevoke (''r'', 1)) s) (sup_step (d_config {}) (SRevoke (''r'', 1)) t)"
+  using c_differs(1-3) c_differs(6)[unfolded yrun_one] calls_unshared_Cons(1)[OF c_differs(4)]
+  unfolding s_def t_def by (simp_all only: ystep.simps not_False_eq_True)
+
+lemma needed_sole_revoke_s:
+  "\<not> (\<forall>g s t L k R. tight_config g \<and> sys_ok g s \<and> sys_ok g t \<and> sole_caller t \<and> ylow g L s t \<longrightarrow>
+     (ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t) \<and>
+     ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)))"
+  using c_revoke d_tight by blast
+
+lemma needed_sole_revoke_t:
+  "\<not> (\<forall>g s t L k R. tight_config g \<and> sys_ok g s \<and> sys_ok g t \<and> sole_caller s \<and> ylow g L s t \<longrightarrow>
+     (ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t) \<and>
+     ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)))"
+  using c_revoke(1-4) c_revoke(5)[THEN contrapos_nn, OF ylow_sym] d_tight ylow_sym by blast
+
+lemma needed_ylow_revoke:
+  "\<not> (\<forall>g s t L k R. tight_config g \<and> sys_ok g s \<and> sys_ok g t \<and> sole_caller s \<and> sole_caller t \<longrightarrow>
+     (ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t) \<and>
+     ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)))"
+proof -
+  let ?s = "\<lambda>v. yboot (\<lambda>_. v) (\<lambda>_. '''')" and ?r = "sup_step (d_config {}) (SRevoke (''p'', 1))"
+  have "\<not> ylow (d_config {}) {} (?r (?s ''0'')) (?r (?s ''1''))"
+  proof
+    assume "ylow (d_config {}) {} (?r (?s ''0'')) (?r (?s ''1''))"
+    from ylow_objD[OF this, of "''out''"] show False
+      by (simp add: yobj_view_def d_config_def yboot_def kcap_at_def)
+  qed
+  then show ?thesis using d_tight sys_ok_boot private_sole[OF private_boot] by blast
+qed
+
 section \<open>THM-12\<close>
 
 lemma check_dynamic_permission_noninterference:
@@ -451,6 +763,172 @@ lemma needed_low_equiv:
      low_equiv L (run clr prog es s) (run clr prog es t))"
   using low_equiv_needed by blast
 
+section \<open>THM-13\<close>
+
+lemma check_high_revocation_invisible:
+  fixes g :: config and s :: sys and L :: label and k :: slot and R :: "right set"
+  assumes "tight_config g" and "sys_ok g s" and "sole_caller s" and "\<not> y_taint s (fst k) \<subseteq> L"
+    and "\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)"
+  shows "ylow g L s (sup_step g (SRevoke k) s)"
+    and "ylow g L s (sup_step g (SNarrow k R) s)"
+  by (fact high_revocation_invisible[OF assms])+
+
+text \<open>Domain p alone holds the capability behind the queued message, and loses it.\<close>
+
+lemma m_revoke_seen:
+  "\<not> ylow (m_config C) {} (m_state True False) (sup_step (m_config C) (SRevoke (''p'', 1)) (m_state True False))"
+  by (rule m_queue) (simp only: m_revoke, simp add: m_state_def)
+
+lemma m_no_line: "y_caps (m_state p r) q i = Some c \<Longrightarrow> k_line c = []"
+  by (auto simp: m_state_def d_cap_def split: if_split_asm)
+
+lemma needed_tight_high_revoke:
+  "\<not> (\<forall>g s L k R. sys_ok g s \<and> sole_caller s \<and> (\<not> y_taint s (fst k) \<subseteq> L) \<and>
+     (\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)) \<longrightarrow>
+     (ylow g L s (sup_step g (SRevoke k) s) \<and> ylow g L s (sup_step g (SNarrow k R) s)))"
+  using m_revoke_seen[of "{''a''}"] m_ok[of True False "{''a''}"] m_sole m_high[of True False]
+  by - (rule notI, drule spec[of _ "m_config {''a''}"], drule spec[of _ "m_state True False"], drule spec[of _ "{}"],
+    drule spec[of _ "(''p'', 1)"], auto dest!: m_no_line simp del: sup_step.simps)
+
+lemma needed_sys_ok_high_revoke:
+  "\<not> (\<forall>g s L k R. tight_config g \<and> sole_caller s \<and> (\<not> y_taint s (fst k) \<subseteq> L) \<and>
+     (\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)) \<longrightarrow>
+     (ylow g L s (sup_step g (SRevoke k) s) \<and> ylow g L s (sup_step g (SNarrow k R) s)))"
+  using m_revoke_seen[of "{}"] m_tight m_sole m_high[of True False]
+  by - (rule notI, drule spec[of _ "m_config {}"], drule spec[of _ "m_state True False"], drule spec[of _ "{}"],
+    drule spec[of _ "(''p'', 1)"], auto dest!: m_no_line simp del: sup_step.simps)
+
+text \<open>In d_shared, the call of r is backed by the capability of p, so it goes when p loses that.\<close>
+
+lemma d_shared_seen:
+  assumes "y_calls t ''tool'' = []" "y_taint t ''r'' = {}"
+  shows "\<not> ylow (d_config {}) {} d_shared t"
+proof
+  assume low: "ylow (d_config {}) {} d_shared t"
+  have "y_taint d_shared ''r'' \<subseteq> {}" by (simp add: d_shared_def d_state_def)
+  from ylow_calls_own[OF low this, of "''tool''"] show False
+    using assms(1) by (simp add: d_shared_def d_state_def)
+qed
+
+lemma needed_sole_high_revoke:
+  "\<not> (\<forall>g s L k R. tight_config g \<and> sys_ok g s \<and> (\<not> y_taint s (fst k) \<subseteq> L) \<and>
+     (\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)) \<longrightarrow>
+     (ylow g L s (sup_step g (SRevoke k) s) \<and> ylow g L s (sup_step g (SNarrow k R) s)))"
+proof -
+  have "\<not> ylow (d_config {}) {} d_shared (sup_step (d_config {}) (SRevoke (''p'', 1)) d_shared)"
+    by (rule d_shared_seen)
+      (auto simp: d_shared_def d_defs kcap_at_def settle_calls drop_below_def set_kcap_def holds_def)
+  moreover have "\<not> y_taint d_shared ''p'' \<subseteq> {}" by (simp add: d_shared_def d_taint)
+  moreover have "k_line c = []" if "y_caps d_shared q i = Some c" for q i c
+    using that by (auto simp: d_shared_def d_state_def d_cap_def split: if_split_asm)
+  ultimately show ?thesis using d_shared_ok d_tight
+    by - (rule notI, drule spec[of _ "d_config {}"], drule spec[of _ d_shared], drule spec[of _ "{}"],
+      drule spec[of _ "(''p'', 1)"], fastforce simp del: sup_step.simps)
+qed
+
+text \<open>
+  Domain r is within the observer's view, and holds a capability that p may have passed on.
+\<close>
+
+definition l_state :: "(slot \<times> right set) list \<Rightarrow> sys" where
+  "l_state line \<equiv> (yboot (\<lambda>_. '''') (\<lambda>_. ''''))\<lparr>
+    y_taint := \<lambda>q. if q = ''p'' then {''a''} else {},
+    y_caps := \<lambda>q. if q = ''p'' then [1 \<mapsto> d_cap ''out'' {Read} None]
+      else if q = ''r'' then [1 \<mapsto> (d_cap ''out'' {Read} None)\<lparr>k_line := line\<rparr>] else Map.empty,
+    y_next := \<lambda>_. 3\<rparr>"
+
+lemma l_ok: "line = [] \<or> line = [((''p'', 1), {Read})] \<Longrightarrow> sys_ok (d_config {}) (l_state line)"
+  by (auto simp: l_state_def d_defs sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def client_def
+      kcap_at_def outbound_def monitor_pd_def split: if_split_asm)
+
+lemma l_sole: "sole_caller (l_state line)"
+  by (rule no_calls_sole) (simp add: l_state_def yboot_def)
+
+lemma l_seen:
+  assumes "y_caps t ''r'' 1 = None"
+  shows "\<not> ylow (d_config {}) {} (l_state line) t"
+proof
+  assume "ylow (d_config {}) {} (l_state line) t"
+  then have "y_caps t ''r'' = y_caps (l_state line) ''r''" by (rule ylow_dom(2)) (simp add: l_state_def)
+  then show False using assms by (simp add: l_state_def)
+qed
+
+lemma needed_high_revoke:
+  "\<not> (\<forall>g s L k R. tight_config g \<and> sys_ok g s \<and> sole_caller s \<and>
+     (\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)) \<longrightarrow>
+     (ylow g L s (sup_step g (SRevoke k) s) \<and> ylow g L s (sup_step g (SNarrow k R) s)))"
+proof -
+  have "\<not> ylow (d_config {}) {} (l_state []) (sup_step (d_config {}) (SRevoke (''r'', 1)) (l_state []))"
+    by (rule l_seen) (simp add: l_state_def d_defs kcap_at_def drop_below_def set_kcap_def)
+  moreover have "k_line c = []" if "y_caps (l_state []) q i = Some c" for q i c
+    using that by (auto simp: l_state_def d_cap_def split: if_split_asm)
+  ultimately show ?thesis using l_ok[of "[]"] l_sole[of "[]"] d_tight
+    by - (rule notI, drule spec[of _ "d_config {}"], drule spec[of _ "l_state []"], drule spec[of _ "{}"],
+      drule spec[of _ "(''r'', 1)"], fastforce simp del: sup_step.simps)
+qed
+
+lemma needed_no_low_descendant:
+  "\<not> (\<forall>g s L k R. tight_config g \<and> sys_ok g s \<and> sole_caller s \<and> (\<not> y_taint s (fst k) \<subseteq> L) \<longrightarrow>
+     (ylow g L s (sup_step g (SRevoke k) s) \<and> ylow g L s (sup_step g (SNarrow k R) s)))"
+proof -
+  let ?s = "l_state [((''p'', 1), {Read})]"
+  have "\<not> ylow (d_config {}) {} ?s (sup_step (d_config {}) (SRevoke (''p'', 1)) ?s)"
+    by (rule l_seen) (simp add: l_state_def d_defs kcap_at_def drop_below_def set_kcap_def)
+  moreover have "\<not> y_taint ?s (fst (''p'', 1 :: nat)) \<subseteq> {}" by (simp add: l_state_def)
+  ultimately show ?thesis using l_ok l_sole d_tight by blast
+qed
+
+section \<open>THM-14\<close>
+
+lemma check_high_taint_rise_invisible:
+  fixes g :: config and s :: sys and p :: pd_id and L l :: label
+  assumes "tight_config g" and "sys_ok g s" and "sole_caller s" and "\<not> y_taint s p \<subseteq> L"
+  shows "ylow g L s (sup_step g (STaint p l) s)"
+  by (fact high_taint_rise_invisible[OF assms])
+
+lemma m_taint_seen:
+  assumes "C \<subseteq> {''a''}"
+  shows "\<not> ylow (m_config C) {} (m_state True False) (sup_step (m_config C) (STaint ''p'' {''b''}) (m_state True False))"
+proof (rule m_queue)
+  have "''b'' \<notin> C" using assms by auto
+  then have "y_queue (sup_step (m_config C) (STaint ''p'' {''b''}) (m_state True False)) ''net'' = []"
+    by (auto simp: m_defs raise_def settle_queue holds_def cut_kcap_def clears_def monitor_pd_def split: if_split_asm)
+  then show "y_queue (m_state True False) ''net'' \<noteq>
+      y_queue (sup_step (m_config C) (STaint ''p'' {''b''}) (m_state True False)) ''net''"
+    by (simp add: m_state_def del: sup_step.simps)
+qed
+
+lemma needed_tight_taint:
+  "\<not> (\<forall>g s L p l. sys_ok g s \<and> sole_caller s \<and> (\<not> y_taint s p \<subseteq> L) \<longrightarrow> ylow g L s (sup_step g (STaint p l) s))"
+  using m_taint_seen[of "{''a''}"] m_ok[of True False "{''a''}"] m_sole m_high by blast
+
+lemma needed_sys_ok_taint:
+  "\<not> (\<forall>g s L p l. tight_config g \<and> sole_caller s \<and> (\<not> y_taint s p \<subseteq> L) \<longrightarrow> ylow g L s (sup_step g (STaint p l) s))"
+  using m_taint_seen[of "{}"] m_tight m_sole m_high by blast
+
+lemma needed_sole_taint:
+  "\<not> (\<forall>g s L p l. tight_config g \<and> sys_ok g s \<and> (\<not> y_taint s p \<subseteq> L) \<longrightarrow> ylow g L s (sup_step g (STaint p l) s))"
+proof -
+  have "\<not> ylow (d_config {}) {} d_shared (sup_step (d_config {}) (STaint ''p'' {''b''}) d_shared)"
+    by (rule d_shared_seen)
+      (auto simp: d_shared_def d_defs raise_def settle_calls holds_def cut_kcap_def clears_def monitor_pd_def)
+  moreover have "\<not> y_taint d_shared ''p'' \<subseteq> {}" by (simp add: d_shared_def d_taint)
+  ultimately show ?thesis using d_shared_ok d_tight by blast
+qed
+
+lemma needed_high_taint:
+  "\<not> (\<forall>g s L p l. tight_config g \<and> sys_ok g s \<and> sole_caller s \<longrightarrow> ylow g L s (sup_step g (STaint p l) s))"
+proof -
+  let ?s = "d_state {} Map.empty []"
+  have "\<not> ylow (d_config {}) {} ?s (sup_step (d_config {}) (STaint ''p'' {''b''}) ?s)"
+  proof
+    assume "ylow (d_config {}) {} ?s (sup_step (d_config {}) (STaint ''p'' {''b''}) ?s)"
+    from ylow_dom(1)[OF this, of "''p''"] show False
+      by (simp add: d_defs raise_def monitor_pd_def)
+  qed
+  then show ?thesis using d_idle_ok d_sole d_tight by blast
+qed
+
 section \<open>No oracles\<close>
 
 text \<open>
@@ -470,6 +948,17 @@ ML \<open>
       needed_reachable_cleanup needed_step_cleanup needed_live_cleanup
       check_sanitised_declassification check_sanitised_declassification_nonvacuous
       needed_sys_ok needed_sole_caller needed_tight_config needed_above_observer needed_visible_change
+      check_dynamic_confidentiality check_dynamic_confidentiality_nonvacuous
+      needed_tight_run needed_sys_ok_run_s needed_sys_ok_run_t needed_ylow needed_unshared_s
+      needed_unshared_t needed_same_releases
+      check_revocation_no_covert_channel check_revocation_no_covert_channel_nonvacuous
+      needed_tight_revoke needed_sys_ok_revoke_s needed_sys_ok_revoke_t needed_sole_revoke_s
+      needed_sole_revoke_t needed_ylow_revoke
+      check_high_revocation_invisible
+      needed_tight_high_revoke needed_sys_ok_high_revoke needed_sole_high_revoke needed_high_revoke
+      needed_no_low_descendant
+      check_high_taint_rise_invisible
+      needed_tight_taint needed_sys_ok_taint needed_sole_taint needed_high_taint
       check_dynamic_permission_noninterference
       check_dynamic_permission_noninterference_nonvacuous
       needed_tight needed_flow_ok_s needed_flow_ok_t needed_low_equiv};
@@ -643,6 +1132,25 @@ ML \<open>
     @{thms sanitised_declassification}
     @{thms sanitised_declassification_nonvacuous}
     @{thms needed_sys_ok needed_sole_caller needed_tight_config needed_above_observer needed_visible_change};
+  check_statement "THM-09"
+    @{thms dynamic_confidentiality}
+    @{thms dynamic_confidentiality_nonvacuous}
+    @{thms needed_tight_run needed_sys_ok_run_s needed_sys_ok_run_t needed_ylow needed_unshared_s
+      needed_unshared_t needed_same_releases};
+  check_statement "THM-10"
+    @{thms revocation_no_covert_channel}
+    @{thms revocation_no_covert_channel_nonvacuous}
+    @{thms needed_tight_revoke needed_sys_ok_revoke_s needed_sys_ok_revoke_t needed_sole_revoke_s
+      needed_sole_revoke_t needed_ylow_revoke};
+  check_statement "THM-13"
+    @{thms high_revocation_invisible}
+    @{thms revocation_no_covert_channel_nonvacuous}
+    @{thms needed_tight_high_revoke needed_sys_ok_high_revoke needed_sole_high_revoke needed_high_revoke
+      needed_no_low_descendant};
+  check_statement "THM-14"
+    @{thms high_taint_rise_invisible}
+    @{thms revocation_no_covert_channel_nonvacuous}
+    @{thms needed_tight_taint needed_sys_ok_taint needed_sole_taint needed_high_taint};
   check_statement "THM-12"
     @{thms dynamic_permission_noninterference}
     @{thms dynamic_permission_noninterference_nonvacuous}

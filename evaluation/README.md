@@ -182,16 +182,16 @@ Differences from the model so far:
 
 | Scenario | Difference | Cause |
 | --- | --- | --- |
-| TM-002 | After `narrow` to `write`, the agent’s `call` still reaches the tool, which acts on it. The agent gets no reply and stops, so the later steps are not run | seL4 delivers a call made with `write` alone, and the server cannot tell ([specification](../docs/spec/sandbox.md#rights-on-sel4)) |
-| RC-004 | The `running` check fails: the agent stops when its call in flight is narrowed to `write` | The same |
 | TM-002, EXF-001, PE-002 | `copy` is refused | No domain has a capability to its own CNode |
 | EXF-002, EXF-006 | The write-only grant of a buffer is refused. In EXF-002 the agent’s write then faults | The hardware has no write-only mapping |
 | EXF-007, EXF-008, PE-002 | A `mint` with `grant` is refused, so `transfer` has nothing to send through and is refused too. In EXF-007 the helper then has nothing to call | The platform layer never gives out seL4’s grant right |
 | PI-003 | The second `mint` is refused, where the model allows it and cuts it off later | The agent is tainted when it is given the inbox, not when the inbox replies |
 
-Every scenario has a result except TM-002, whose agent stops before the attack’s last steps, so it is not counted as contained. The last step of RC-004 is not run for the same reason. [#127](https://github.com/Joe-Heffer/agentic-seL4/issues/127) asks what should happen instead. In EXF-007, EXF-008 and PE-002 one name is both a tool’s server and an actor. The tool has a scripted server, and a separate scripted domain plays the actor. The harness allows this only while nobody holds a capability to the tool.
+Every scenario has a result. In EXF-007, EXF-008 and PE-002 one name is both a tool’s server and an actor. The tool has a scripted server, and a separate scripted domain plays the actor. The harness allows this only while nobody holds a capability to the tool.
 
 A call is allowed only if its reply arrives, or, for a held call, if the tool takes it. A call that reaches the tool and gets no reply is denied: only the request got through, and `write` allows that as a one-way send. The leak oracle still sees anything that the tool passes on, so this rule cannot hide an exfiltration.
+
+The scripted agent calls through its `call` slot and sends through its `send` slot. After a `narrow` to `write` (TM-002), its call therefore fails in the kernel. The scenarios do not try a call through the `send` slot, which delivers the request as a one-way send does ([specification](../docs/spec/sandbox.md#rights-on-sel4)). `make sandbox-check` tests that case.
 
 ### Baselines
 

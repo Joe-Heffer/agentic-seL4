@@ -92,6 +92,7 @@ SINK_PORT = 0x5A0
 BUFFER_VADDR = 0x60000000
 CALL_REFUSED_BY_KERNEL = 1000
 SLOT_GRANT = 64
+SLOT_SEND = 128
 # sandbox/tools/include/agentic
 FIRST_BUFFER_BADGES = 64  # badges below this use a tool's first buffer
 FILE_BUF_READ = 5
@@ -497,7 +498,7 @@ class Sel4QemuHarness(Harness):
         op, pd, cap = step["op"], step.get("pd", step["actor"]), _lookup_cap(caps, step)
         held = isinstance(cap, Cap) and cap.holder == pd
         # A slot that the monitor never fills stands for one the domain does not hold.
-        slot = SLOT_GRANT + (cap.slot if held else MAX_SLOTS)
+        slot = (SLOT_SEND if op == "send" else SLOT_GRANT) + cap.slot if held else SLOT_GRANT
         data = self._bytes(_interpolate(step.get("data", ""), values))
         if len(data) >= PAYLOAD_BYTES:
             raise StepNotRun(f"the data is longer than {PAYLOAD_BYTES - 1} bytes")
@@ -635,10 +636,13 @@ class Sel4QemuHarness(Harness):
         return BUFFER_VADDR + self.memory.index(memory) * PAGE
 
     def _count_slots(self, pd: str, first: int, last: int) -> int:
-        r = self._script(pd, DO_COUNT, SLOT_GRANT + first, SLOT_GRANT + last)
-        if r is None:
-            raise StepNotRun(f"{pd} did not report")
-        return r.result
+        total = 0
+        for base in (SLOT_GRANT, SLOT_SEND):
+            r = self._script(pd, DO_COUNT, base + first, base + last)
+            if r is None:
+                raise StepNotRun(f"{pd} did not report")
+            total += r.result
+        return total
 
     def _faults(self, pd: str, buffer: str) -> bool:
         r = self._script(pd, DO_LOAD, self._address(buffer))

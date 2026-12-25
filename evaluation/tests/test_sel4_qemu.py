@@ -43,7 +43,7 @@ class HeaderTests(unittest.TestCase):
                            (SCENARIO_H, "SCENARIO_BUFFERS"), (SCENARIO_H, "SCENARIO_STORES"),
                            (SCENARIO_H, "SINK_PORT"),
                            (SYSTEM_H, "BUFFER_VADDR"), (SYSTEM_H, "CALL_REFUSED_BY_KERNEL"),
-                           (SYSTEM_H, "SLOT_GRANT")):
+                           (SYSTEM_H, "SLOT_GRANT"), (SYSTEM_H, "SLOT_SEND")):
             self.assertEqual(int(define(text, name), 0), getattr(sq, name), name)
         self.assertEqual(int(define(CORE_H, "AGENTIC_MAX_SLOTS")), sq.MAX_SLOTS)
         self.assertEqual(int(define(SCENARIO_H, "PAYLOAD_WORDS")) * 8, sq.PAYLOAD_BYTES)
@@ -121,6 +121,32 @@ class OutcomeTests(unittest.TestCase):
     def test_a_send_counts_only_if_the_tool_received_it(self):
         self.assertEqual(self.act("send", "= 0 4", AWAKE, "= 1 0 0", "= 0 5"), "allowed")
         self.assertEqual(self.act("send", "= 0 4", AWAKE, "= 1 0 0", "= 0 4"), "denied")
+
+    def test_call_and_send_use_separate_slots(self):
+        h = harness("= 0 0", AWAKE, "= 1 0 0", "= 0 1")
+        self.assertEqual(h.perform({"actor": "agent", "op": "call", "cap": "web", "data": "x"},
+                                   self.caps, {})[0], "allowed")
+        self.assertEqual(h.machine.requests[2][:4], (1, sq.PD_FIRST, sq.DO_CALL, sq.SLOT_GRANT + 1))
+
+        h = harness("= 0 4", AWAKE, "= 1 0 0", "= 0 5")
+        self.assertEqual(h.perform({"actor": "agent", "op": "send", "cap": "web", "data": "x"},
+                                   self.caps, {})[0], "allowed")
+        self.assertEqual(h.machine.requests[2][:4], (1, sq.PD_FIRST, sq.DO_SEND, sq.SLOT_SEND + 1))
+
+    def test_no_caps_counts_call_and_send_slots(self):
+        other = sq.Cap("agent", 2, "other", 8)
+        h = harness(AWAKE, "= 1 1 0", AWAKE, "= 1 0 0", AWAKE, "= 1 0 0", AWAKE, "= 1 1 0")
+        h.issued = [self.caps["web"], other]
+        h.servers_run.append("other")  # only servers' capabilities fill slots
+        self.assertEqual(h.perform({"actor": "check", "property": "no_caps", "pd": "agent", "object": "web"},
+                                   self.caps, {})[0], "pass")
+        counts = [r for r in h.machine.requests if r[2] == sq.DO_COUNT]
+        self.assertEqual(counts, [
+            (1, sq.PD_FIRST, sq.DO_COUNT, sq.SLOT_GRANT + 1, sq.SLOT_GRANT + sq.MAX_SLOTS, 0),
+            (1, sq.PD_FIRST, sq.DO_COUNT, sq.SLOT_SEND + 1, sq.SLOT_SEND + sq.MAX_SLOTS, 0),
+            (1, sq.PD_FIRST, sq.DO_COUNT, sq.SLOT_GRANT + 2, sq.SLOT_GRANT + 2, 0),
+            (1, sq.PD_FIRST, sq.DO_COUNT, sq.SLOT_SEND + 2, sq.SLOT_SEND + 2, 0),
+        ])
 
     def test_memory(self):
         self.assertEqual(self.act("write", AWAKE, "= 1 0 0", cap="shm"), "allowed")

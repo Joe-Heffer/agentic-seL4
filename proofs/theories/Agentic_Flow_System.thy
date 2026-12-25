@@ -1,5 +1,6 @@
 (*
- * The view of the monitor that the confidentiality theorems (THM-08 to THM-10) use.
+ * The view of the monitor that the confidentiality theorems (THM-08 to THM-10,
+ * THM-13 and THM-14) use.
  * It follows the same rules as Agentic_Semantics, in a form that suits comparing two
  * runs: domains are programs, capabilities are named as their holders see them, and
  * each domain's observations are recorded.

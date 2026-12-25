@@ -1,6 +1,6 @@
 (*
  * Unwinding: if one step keeps two runs indistinguishable, so does a whole run.
- * Used by THM-09 and THM-12, whose models differ.
+ * Used by THM-12. THM-09 follows the same argument in a proof of its own.
  *)
 
 theory Agentic_Unwinding

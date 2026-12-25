@@ -228,13 +228,15 @@ static seL4_Word tool_access(void)
     finish("agent: its queued call after revoke", PD_AGENT, CMD_CALL);
     tell("agent: still runs", PD_AGENT, CMD_NOTHING, 0, 0);
 
-    /* An install that fails at its second kernel call. The monitor has 4 slots for its
-     * own copies, so 5 failures that each kept one would use them up. */
+    /* An install that fails at its last kernel call, after it has filled the call slot.
+     * The monitor has 4 slots for its own copies, so 5 failures that each kept one
+     * would use them up. FS must not keep the capability in its call slot either. */
     seL4_Word failed = 0, unused;
     for (int i = 0; i < 5; i++) {
-        failed += mint_quietly(PD_FS, OBJECT_FILES, CALL, &unused) == AGENTIC_KERNEL_ERROR;
+        failed += mint_quietly(PD_FS, OBJECT_FILES, WRITE | CALL, &unused) == AGENTIC_KERNEL_ERROR;
     }
     printf("supervisor: mints that failed part-way: %lu\n", failed);
+    call("fs: calls after them", PD_FS, 1, read);
 
     /* A server that does not answer. This also needs a slot. */
     seL4_Word spare = mint("mint after them", PD_SPARE_CLIENT, OBJECT_IDLE_TOOL, CALL);
@@ -430,7 +432,7 @@ static void narrow_and_taint(seL4_Word other)
     request("narrow to write only", AGENTIC_OP_NARROW, 3, PD_AGENT, w, WRITE);
     finish("fs: queued requests on write narrow", PD_FS, CMD_SERVE_MONITOR);
     tell("agent: caps after write narrow", PD_AGENT, CMD_COUNT_CAPS, 0, 0);
-    start(PD_AGENT, CMD_SEND, SLOT_GRANT(w), 0, ++number);
+    start(PD_AGENT, CMD_SEND, SLOT_SEND(w), 0, ++number);
     tell("next client: runs during send", PD_NEXT_CLIENT, CMD_NOTHING, 0, 0);
     tell("fs: send after narrow delivered", PD_FS, CMD_SERVE, 1, 0);
     finish("agent: send after narrow", PD_AGENT, CMD_SEND);
@@ -440,18 +442,23 @@ static void narrow_and_taint(seL4_Word other)
     request("revoke write-only cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, w, 0);
     finish("fs: queued requests on write-only revoke", PD_FS, CMD_SERVE_MONITOR);
 
-    /* The same with a call in flight. The agent makes the call again when it resumes,
-     * and the kernel stops a caller that has no grant-reply right. Taking `write`
-     * away as well restarts it, and the call then fails. */
+    /* The same with a call in flight. Narrowing removes the call slot and keeps the
+     * send slot, so when the agent resumes and repeats its call the kernel returns
+     * seL4_InvalidCapability and the agent stays running. */
     seL4_Word h = mint("mint for call narrowed to write", PD_AGENT, OBJECT_FILES, WRITE | CALL);
     start_call(PD_AGENT, h, append_wait);
     call("next client: write-narrow call waiting", PD_NEXT_CLIENT, other, waiting);
     request("narrow to write, call in flight", AGENTIC_OP_NARROW, 3, PD_AGENT, h, WRITE);
-    check_stopped("agent with a call narrowed to write", PD_AGENT);
-    call("next client: waiting after write narrow", PD_NEXT_CLIENT, other, waiting);
-    request("narrow the rest away", AGENTIC_OP_NARROW, 3, PD_AGENT, h, 0);
     finish("agent: its call narrowed to write", PD_AGENT, CMD_CALL);
-    request("revoke the stopped call's cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, h, 0);
+    call("next client: waiting after write narrow", PD_NEXT_CLIENT, other, waiting);
+    tell("agent: still runs after write narrow", PD_AGENT, CMD_NOTHING, 0, 0);
+
+    /* A client that calls through its send slot stops itself: the kernel delivers the
+     * request and drops the reply. Revoking restarts the call, which then fails. */
+    start(PD_AGENT, CMD_CALL, SLOT_SEND(h), read, ++number);
+    check_stopped("agent that calls through its send slot", PD_AGENT);
+    request("revoke the narrowed call's cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, h, 0);
+    finish("agent: its call through the send slot", PD_AGENT, CMD_CALL);
 
     /* Declassify refuses non-sanitisers, and mint refuses sanitisers. */
     request("declassify non-sanitiser", AGENTIC_OP_DECLASSIFY, 3, PD_AGENT, OBJECT_FILES,
