@@ -105,6 +105,8 @@ text \<open>
     which is stronger.
   \<^item> It fails if the conclusion is an implication, which would hide a hypothesis, or
     if a type variable is restricted to a class that this session defines.
+  \<^item> It fails if any checked theorem, witness or \<open>needed\<close> lemma depends on an oracle,
+    or if a witness or \<open>needed\<close> lemma restricts a type variable to a non-default sort.
   \<^item> It exports where each constant and type that the theorem and witness depend on is
     declared. \<open>scripts/isabelle.sh build\<close> checks that \<open>proofs/statements/\<close> shows them all.
 \<close>
@@ -170,6 +172,16 @@ ML \<open>
         fun hol t = HOLogic.dest_Trueprop t
           handle TERM _ => err ("not a plain HOL proposition: " ^ show t);
         val props = map (contract o Thm.prop_of) thms;
+        val _ = not (null props) orelse err "no theorem given";
+        val _ =
+          (case Thm_Deps.all_oracles (thms @ witness @ needed) of
+            [] => ()
+          | found => err ("depends on oracles: " ^ commas (map (#1 o #1) found)));
+        val default_sort = Sign.defaultS thy;
+        val _ = (witness @ needed) |> List.app (fn th =>
+          Term.add_tvars (Thm.prop_of th) [] |> List.app (fn (_, S) =>
+            if forall (member (op =) default_sort) S then ()
+            else err ("witness or needed lemma restricts a type variable to class(es): " ^ commas S)));
         val hyps = map hol (Logic.strip_imp_prems (hd props));
         val _ =
           forall (fn p => eq_list (op aconv) (map hol (Logic.strip_imp_prems p), hyps)) props

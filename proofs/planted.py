@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "proofs"))
 
 from audit import _TOP_LEVEL_CMD_RE, CHECK_THEORY  # noqa: E402
-from prover.extraction import _LEMMA_KINDS, extract_premises  # noqa: E402
+from prover.extraction import _LEMMA_KINDS, extract_premises, mask_source  # noqa: E402
 
 REGISTER = ROOT / "proofs" / "planted_errors.toml"
 THEORIES = ROOT / "proofs" / "theories"
@@ -65,7 +65,7 @@ def edits_by_file(entry: dict) -> dict[str, list[dict]]:
 
 
 def plant(source: str, entry: dict, edits: list[dict] | None = None) -> str:
-    for edit in edits or [entry]:
+    for edit in edits or entry.get("edit") or [entry]:
         if (count := source.count(edit["find"])) != 1:
             raise PlantError(f"{entry['id']}: text to replace occurs {count} times, wanted 1: {edit['find']!r}")
         source = source.replace(edit["find"], edit["replace"])
@@ -110,12 +110,18 @@ def failed_lemmas(directory: Path, name: str, log: str) -> tuple[set[str], list[
     errors = set(re.findall(rf"\(line (\d+) of \"[^\"]*/{name}/(\w+)\.thy\"\)", log))
     for line, theory in sorted((int(n), t) for n, t in errors):
         source = (directory / name / f"{theory}.thy").read_text(encoding="utf-8")
-        command = [m for m in _TOP_LEVEL_CMD_RE.finditer(source) if source.count("\n", 0, m.start()) < line][-1]
-        if command.group().strip() == "ML" and theory == CHECK_THEORY:
+        masked = mask_source(source)[1]
+        cmds = [m for m in _TOP_LEVEL_CMD_RE.finditer(masked) if masked.count("\n", 0, m.start()) < line]
+        command = cmds[-1] if cmds else None
+        if command is None:
+            elsewhere.append(f"{theory}.thy:{line}")
+            continue
+        cmd_kind = command.group().strip()
+        if cmd_kind == "ML" and theory == CHECK_THEORY:
             checks_failed = True
             continue
         before = [p for p in extract_premises(theory, source, theory) if p.line <= line]
-        if before and before[-1].kind in _LEMMA_KINDS:
+        if cmd_kind in _LEMMA_KINDS and before and before[-1].kind in _LEMMA_KINDS:
             lemmas |= {p.name for p in before if p.line == before[-1].line}
         else:
             elsewhere.append(f"{theory}.thy:{line}")

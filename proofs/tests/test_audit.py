@@ -24,7 +24,8 @@ def _checks(tid: str, *names: str, theory: str = "T") -> str:
     listed = " ".join(f"check_{n}" for n in names)
     witness = f"@{{thms {names[1]}}}" if len(names) > 1 else "[]"
     return (
-        f"theory Agentic_Checks imports {theory} begin\n{lemmas}ML \\<open> val x = @{{thms {listed}}} \\<close>\n"
+        f"theory Agentic_Checks imports {theory} begin\n{lemmas}"
+        f"ML \\<open> val checked = @{{thms {listed}}}; val _ = Thm_Deps.all_oracles checked \\<close>\n"
         f'ML \\<open> check_statement "{tid}" @{{thms {names[0]}}} {witness} [] \\<close>\nend\n'
     )
 
@@ -371,7 +372,7 @@ class MeaningTests(unittest.TestCase):
         "theory Agentic_Checks imports T begin\n"
         'lemma check_main:\n  assumes "small n"\n  shows "n < 9"\n  by (fact main[OF assms])\n'
         'lemma small_needed: "\\<not> (\\<forall>n. n < 9)" by (metis less_irrefl)\n'
-        "ML \\<open> val x = @{thms check_main small_needed} \\<close>\n"
+        "ML \\<open> val checked = @{thms check_main small_needed}; val _ = Thm_Deps.all_oracles checked \\<close>\n"
         'ML \\<open> check_statement "THM-01" @{thms main} [] @{thms small_needed} \\<close>\n'
         "end\n"
     )
@@ -447,12 +448,34 @@ class MeaningTests(unittest.TestCase):
         self.assertError("has no lemma check_main")
 
     def test_restatement_must_use_the_original(self):
-        self.edit("Agentic_Checks.thy", "by (fact main[OF assms])", "using assms by (simp add: small_def)")
+        for bad in (
+            "using assms by (simp add: small_def)",
+            "apply simp by (fact main[OF assms])",
+            "by (fact main[OF assms], simp)",
+        ):
+            with self.subTest(bad):
+                self.edit("Agentic_Checks.thy", "by (fact main[OF assms])", bad)
+                self.assertError("must be proved by (fact main")
+                self.edit("Agentic_Checks.thy", bad, "by (fact main[OF assms])")
+        self.edit("Agentic_Checks.thy", "by (fact main[OF assms])", 'by simp\ncorollary decoy: "True" by (fact main[OF assms])')
         self.assertError("must be proved by (fact main")
 
     def test_restatement_must_be_in_the_oracle_check(self):
         self.edit("Agentic_Checks.thy", "@{thms check_main small_needed}", "@{thms small_needed} (* check_main *)")
         self.assertError("check_main is missing from the oracle check")
+        self.edit("Agentic_Checks.thy", "@{thms small_needed} (* check_main *)", "@{thms check_main}")
+        self.assertError("small_needed is missing from the oracle check")
+        self.edit("Agentic_Checks.thy", "@{thms check_main}", "@{thms check_main small_needed}")
+        self.edit("Agentic_Checks.thy", "val _ = Thm_Deps.all_oracles checked", "val _ = checked")
+        self.assertError("check_main is missing from the oracle check")
+
+    def test_denied_handles_typed_binders_and_rejects_extra_conjuncts(self):
+        def decl(prop: str) -> statements.Declaration:
+            return statements.Declaration("h", "lemma", "T", f'lemma h: "{prop}"', "", (0, 0))
+
+        self.assertEqual(statements.denied(decl(r"\<not> (\<forall>(n::nat). n < 9)")), "n < 9")
+        self.assertEqual(statements.denied(decl(r"\<not> (\<forall>(n::nat) m. n < m)")), "n < m")
+        self.assertIsNone(statements.denied(decl(r"\<not> (\<forall>x. True) \<and> (\<forall>n. n < 9)")))
 
     def test_every_hypothesis_needs_a_counterexample(self):
         self.theorem["hypotheses"] = {}

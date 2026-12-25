@@ -140,7 +140,7 @@ An agent can edit the restatement and regenerate the snapshot, or edit the check
 For each hypothesis of a proved theorem, `Agentic_Checks.thy` has a `needed_<hypothesis>` lemma: the negation of the theorem without that hypothesis. For `THM-12` these follow from `label_upgrade_leaks`, `flow_ok_needed` and `low_equiv_needed`. Adding a hypothesis therefore means proving that the theorem fails without it. This is checked twice:
 
 * The audit builds the expected text from the statement and compares it with the lemma. It reads `assumes` in full, including unquoted terms and cartouches, and accepts only `fixes`, `assumes` and `shows`. It rejects any implication in the conclusion, and a theorem stated in a locale.
-* `check_statement`, in `Agentic_Checks.thy`, makes the same comparison on the statement as Isabelle parsed it. It also rejects a type variable restricted to a class that the session defines, because the class would hide an assumption.
+* `check_statement`, in `Agentic_Checks.thy`, makes the same comparison on the statement as Isabelle parsed it. It also checks that none of the theorem, witness or `needed_` lemmas depends on an oracle, rejects a type variable restricted to a class that the session defines (which would hide an assumption in the theorem), and rejects non-default type-class constraints on `witness` and `needed_` lemmas (since an uninhabited or contradictory sort could prove them from `False`).
 
 A hypothesis can still be hidden in a definition, or in a conclusion such as `P \<or> Q`. The snapshot shows both, but nothing asks for a counterexample.
 

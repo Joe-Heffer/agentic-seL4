@@ -214,10 +214,10 @@ class Theories:
             defines = kind in _CONST_KINDS or kind in _LOCALE_KINDS
             if not (ambient or defines):
                 continue
-            last = seg.start + len(seg.clean[seg.start : seg.end].rstrip())
-            lines = (line, line + seg.clean.count("\n", seg.start, last))
             if not kind.startswith(("ML", "setup", "local_setup")):
                 seg.cut(_PROOF_RE)
+            last = seg.start + len(seg.clean[seg.start : seg.end].rstrip())
+            lines = (line, line + seg.clean.count("\n", seg.start, last))
             decl = _describe(command, theory, (index, seg.start), lines, ambient)
             if defines and not (decl.constants or decl.types):
                 self.errors.append(f"{where}:{line}: cannot tell what this {kind} declares")
@@ -473,10 +473,23 @@ def without(hypotheses: list[str], conclusions: list[str], i: int) -> str:
 
 def denied(lemma: Declaration) -> str | None:
     """P, for a lemma that says "\\<not> (\\<forall>x y. P)" and nothing else."""
-    prop = re.fullmatch(r'\s*\w+\s+[\w\']+\s*:\s*("[^"]*")\s*', mask_source(lemma.text)[1])
-    text = _tidy(_unquote(lemma.text[prop.start(1) : prop.end(1)])) if prop else ""
-    m = re.fullmatch(r"\\<not> ?\((?:\\<forall>[\w' ]+\. ?)?(.*)\)", text)
-    return m.group(1) if m else None
+    clean, mask = mask_source(lemma.text)
+    prop = re.fullmatch(r'\s*\w+\s+[\w\']+\s*:\s*("[^"]*")\s*', mask)
+    text = _tidy(_unquote(clean[prop.start(1) : prop.end(1)])) if prop else ""
+    m = re.fullmatch(r"\\<not> ?\((.*)\)", text)
+    if not m:
+        return None
+    inner = m.group(1)
+    # Reject \<not> (P) \<and> (Q), where the opening and closing parentheses do not pair.
+    depth = 0
+    for ch in inner:
+        depth += (ch == "(") - (ch == ")")
+        if depth < 0:
+            return None
+    if depth != 0:
+        return None
+    body = re.fullmatch(r"(?:\\<forall>(?:\s*(?:[\w']+|\([\w' ]+::[^.)]+\)))+\. ?)?(.*)", inner)
+    return body.group(1) if body else None
 
 
 def _parts(theories: Theories, thm: dict) -> tuple[list[Declaration], list[Declaration], list[Declaration]] | None:

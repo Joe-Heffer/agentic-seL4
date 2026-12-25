@@ -96,11 +96,26 @@ class PlantedTests(unittest.TestCase):
         self.assertEqual(found, ({"check_statement"}, []))
         self.assertEqual(planted.failed_lemmas(self.dir, "two", failure + _error(4)), ({"d_one"}, []))
 
+    def test_error_in_non_lemma_command_is_not_blamed_on_previous_lemma(self):
+        src = THEORY.replace("end\n", "ML \\<open> fail \\<close>\nend\n")
+        (self.dir / "two" / "T.thy").write_text(src, encoding="utf-8")
+        self.assertEqual(planted.failed_lemmas(self.dir, "two", _error(7)), (set(), ["T.thy:7"]))
+
+    def test_error_before_first_command_does_not_crash(self):
+        (self.dir / "two" / "T.thy").write_text("(* bad header *)\n" + THEORY, encoding="utf-8")
+        self.assertEqual(planted.failed_lemmas(self.dir, "two", _error(1)), (set(), ["T.thy:1"]))
+
     def test_an_edit_can_name_its_own_file(self):
         first = {"find": "a", "replace": "b"}
         second = {"file": "U.thy", "find": "c", "replace": "d"}
         entry = {"id": "x", "file": "T.thy", "edit": [first, second]}
         self.assertEqual(planted.edits_by_file(entry), {"T.thy": [first], "U.thy": [second]})
+
+    def test_plant_applies_multiple_edits_from_entry(self):
+        entry = {"id": "multi", "edit": [{"find": "equiv> 1", "replace": "equiv> 2"}, {"find": "d = 1", "replace": "d = 2"}]}
+        changed = planted.plant(THEORY, entry)
+        self.assertIn("equiv> 2", changed)
+        self.assertIn("d = 2", changed)
 
     def test_workflow_runs_when_the_code_it_uses_changes(self):
         workflow = (planted.ROOT / ".github" / "workflows" / "isabelle.yml").read_text(encoding="utf-8")

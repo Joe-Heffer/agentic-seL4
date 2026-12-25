@@ -560,24 +560,38 @@ def audit_meaning(plan: dict, root: Path) -> list[str]:
     # Imported here because the prover package imports this module.
     if str(ROOT / "proofs") not in sys.path:
         sys.path.insert(0, str(ROOT / "proofs"))
-    from prover.extraction import mask_source
+    from prover.extraction import _LEMMA_KINDS, _lemma_names, scan_commands
     from statements import StatementError, Theories, denied, parse_statement, stale, without
 
     theories_dir = root / "proofs" / "theories"
     theories = Theories(theories_dir)
     errors = list(theories.errors)
     check_path = theories_dir / f"{CHECK_THEORY}.thy"
+    check_proofs: dict[str, str] = {}
     if check_path.is_file():
         raw = check_path.read_text(encoding="utf-8")
-        check_source = mask_source(raw)[0]
         check_ml = "\n".join(_strip_sml_comments(ml) for _, ml in _scan_isabelle_lex(raw)[2])
+        for cmd in scan_commands(raw):
+            if cmd.kind in _LEMMA_KINDS:
+                full_end = cmd.segment.end
+                names = _lemma_names(cmd.segment)
+                proof = cmd.segment.clean[cmd.segment.end : full_end].strip()
+                for lemma_name in names:
+                    check_proofs[lemma_name] = proof
     else:
-        check_source = check_ml = ""
+        check_ml = ""
     if CHECK_THEORY not in theories.built:
         errors.append(f"proofs/theories/{CHECK_THEORY}.thy is not built by proofs/theories/ROOT")
 
+    oracle_checked_names: set[str] = set()
+    if re.search(r"\bThm_Deps\.all_oracles\s+checked\b", check_ml):
+        for m in re.finditer(r"\bval\s+checked\s*=\s*@\{thms\b([^}]*)\}", check_ml):
+            oracle_checked_names.update(m.group(1).split())
+    for m in re.finditer(r"\bThm_Deps\.all_oracles\s+@\{thms\b([^}]*)\}", check_ml):
+        oracle_checked_names.update(m.group(1).split())
+
     def oracle_checked(name: str) -> bool:
-        return bool(re.search(rf"@\{{thms\b[^}}]*(?<![\w']){re.escape(name)}(?![\w'])[^}}]*\}}", check_ml))
+        return name in oracle_checked_names
 
     for thm in proved:
         tid, name, theory = thm.get("id", "<unknown>"), thm.get("name", "<unknown>"), thm.get("theory", "")
@@ -595,10 +609,9 @@ def audit_meaning(plan: dict, root: Path) -> list[str]:
             check = f"check_{original}"
             if theories.lemma(CHECK_THEORY, check) is None:
                 errors.append(f"{label}: {CHECK_THEORY}.thy has no lemma {check}")
-            elif not re.search(
-                rf"\b{re.escape(check)}\b(?:(?!\b(?:lemma|theorem)\b).)*?\bby \(fact {re.escape(original)}(?![\w'])",
-                check_source,
-                re.DOTALL,
+            elif not re.fullmatch(
+                rf"by\s*\(\s*fact\s+{re.escape(original)}(?:\[[^\]]*\])?\s*\)\+?",
+                check_proofs.get(check, ""),
             ):
                 errors.append(f"{label}: {check} must be proved by (fact {original}...)")
             elif not oracle_checked(check):
