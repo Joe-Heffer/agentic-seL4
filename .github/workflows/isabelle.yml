@@ -94,4 +94,11 @@ jobs:
       - name: Compare the semantics with the reference model
         env:
           ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
-        run: scripts/isabelle.sh crosscheck
+        run: |
+          set -o pipefail
+          scripts/isabelle.sh crosscheck | tee crosscheck.log
+          {
+            echo "### Semantics cross-check"
+            echo ""
+            echo "* $(tail -n 1 crosscheck.log)"
+          } >> "$GITHUB_STEP_SUMMARY"

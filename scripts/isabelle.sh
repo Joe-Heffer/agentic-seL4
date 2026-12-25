@@ -89,6 +89,7 @@ cmd_skeleton() {
 # shellcheck disable=SC2016 # expanded by the inner shell
 CROSSCHECK_RUN='set -eu
 isabelle="$1" theories="$2" work="$3" session="$4"
+trap '\''chmod -R a+rwX "$work/ml" "$work/results" 2>/dev/null || true'\'' EXIT
 # The planted session first: it builds the image of its parent, which the other needs.
 for s in "${session}_Planted" "$session"; do
     "$isabelle" export -d "$theories" -d "$work/planted" -x "*:code/*" -O "$work/ml" "$s"
@@ -102,8 +103,7 @@ run_one() {
 }
 export -f run_one
 export isabelle work
-printf "%s\0" "$work"/ml/*/ | xargs -0 -n 1 -P "$(nproc)" bash -c "run_one \"\${1%/}\"" _
-chmod -R a+rwX "$work"/ml/* "$work"/results/*'
+printf "%s\0" "$work"/ml/*/ | xargs -0 -n 1 -P "$(nproc 2>/dev/null || echo 1)" bash -c "run_one \"\${1%/}\"" _'
 
 cmd_crosscheck() {
     if [ "$#" -ne 0 ]; then
@@ -113,7 +113,7 @@ cmd_crosscheck() {
     CROSSCHECK_TMP="$(mktemp -d)"
     trap 'rm -rf "$CROSSCHECK_TMP"' EXIT
     mkdir "$CROSSCHECK_TMP/ml" "$CROSSCHECK_TMP/results"
-    python3 "$ROOT/proofs/crosscheck_scenarios.py" prepare "$CROSSCHECK_TMP"
+    python3 "$ROOT/proofs/crosscheck_scenarios.py" prepare "$CROSSCHECK_TMP" --session "$ISABELLE_SESSION"
     # The container runs as another user.
     chmod -R a+rwX "$CROSSCHECK_TMP"
 

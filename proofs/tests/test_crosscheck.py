@@ -207,6 +207,24 @@ class Planted(unittest.TestCase):
             (results / "broken.jsonl").write_text(lines[0], encoding="utf-8")
             self.assertEqual(self.run_quietly(tmp), 2)
 
+    def test_control_characters_escaped_in_sml_and_json(self) -> None:
+        self.assertEqual(xc.sml_escape("\x00\x07\x7f"), '"\\000\\007\\127"')
+        self.assertIn("\\u00", xc._SML_PRELUDE)
+
+    def test_model_value_rejects_bool(self) -> None:
+        with self.assertRaises(TypeError):
+            xc._model_value(True)
+        self.assertEqual(xc._model_value(0), {"count": 0})
+
+    def test_write_planted_custom_session(self) -> None:
+        planted = xc.load_planted()
+        with tempfile.TemporaryDirectory() as tmp:
+            xc.write_planted(planted[:1], Path(tmp), session="Custom_Session")
+            sem = (Path(tmp) / f"Semantics_{planted[0]['id']}.thy").read_text(encoding="utf-8")
+            root = (Path(tmp) / "ROOT").read_text(encoding="utf-8")
+            self.assertIn("imports Custom_Session.Agentic_Model", sem)
+            self.assertIn("session Custom_Session_Planted = Custom_Session +", root)
+
     def run_quietly(self, work: str) -> int:
         import contextlib
         import io

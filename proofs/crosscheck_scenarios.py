@@ -154,6 +154,8 @@ fun sml_char (M.Chara (b0, b1, b2, b3, b4, b5, b6, b7)) =
 fun isa_str s = List.map isa_char (String.explode s);
 fun sml_str cs = String.implode (List.map sml_char cs);
 
+fun hex_digit n = String.sub ("0123456789abcdef", n);
+
 fun json_escape s =
   let
     fun esc c =
@@ -163,7 +165,12 @@ fun json_escape s =
       | #"\n" => "\\n"
       | #"\r" => "\\r"
       | #"\t" => "\\t"
-      | _ => String.str c
+      | _ =>
+          let val n = Char.ord c in
+            if n < 32 then
+              "\\u00" ^ String.str (hex_digit (n div 16)) ^ String.str (hex_digit (n mod 16))
+            else String.str c
+          end
   in
     "\"" ^ String.concat (List.map esc (String.explode s)) ^ "\""
   end;
@@ -607,7 +614,7 @@ def _model_value(value: Any) -> dict[str, Any] | None:
         return {"text": value}
     if isinstance(value, frozenset):
         return {"labels": sorted(value)}
-    if isinstance(value, int):
+    if isinstance(value, int) and not isinstance(value, bool):
         return {"count": value}
     raise TypeError(f"unexpected result from the reference model: {value!r}")
 
@@ -771,7 +778,7 @@ def _replace_once(text: str, find: str, replace: str, what: str) -> str:
     return text.replace(find, replace)
 
 
-def write_planted(planted: list[dict[str, str]], out: Path) -> None:
+def write_planted(planted: list[dict[str, str]], out: Path, session: str = "Agentic_seL4") -> None:
     """Write a session with a copy of the semantics and export for each error."""
     semantics = (THEORY_DIR / "Agentic_Semantics.thy").read_text(encoding="utf-8")
     export = (THEORY_DIR / "Agentic_Export.thy").read_text(encoding="utf-8")
@@ -781,14 +788,14 @@ def write_planted(planted: list[dict[str, str]], out: Path) -> None:
         sem_name, exp_name = f"Semantics_{p['id']}", f"Export_{p['id']}"
         text = _replace_once(semantics, p["find"], p["replace"], p["id"])
         text = _replace_once(text, "theory Agentic_Semantics\n  imports Agentic_Model\n",
-                             f"theory {sem_name}\n  imports Agentic_seL4.Agentic_Model\n", p["id"])
+                             f"theory {sem_name}\n  imports {session}.Agentic_Model\n", p["id"])
         (out / f"{sem_name}.thy").write_text(text, encoding="utf-8")
         text = _replace_once(export, "theory Agentic_Export\n  imports Agentic_Semantics\n",
                              f"theory {exp_name}\n  imports {sem_name}\n", p["id"])
         (out / f"{exp_name}.thy").write_text(text, encoding="utf-8")
         theories.append(f"    {exp_name}\n")
     (out / "ROOT").write_text(
-        "session Agentic_seL4_Planted = Agentic_seL4 +\n  options [timeout = 600]\n  theories\n"
+        f"session {session}_Planted = {session} +\n  options [timeout = 600]\n  theories\n"
         + "".join(theories), encoding="utf-8")
 
 
@@ -802,13 +809,18 @@ def all_scenarios() -> list[dict[str, Any]]:
     cases = run_scenarios.load_all(sorted(CASE_DIR.glob("*.toml")))
     if not suite or not cases:
         raise ValueError("no scenarios found")
-    return suite + cases + crosscheck_generate.scenarios()
+    combined = suite + cases + crosscheck_generate.scenarios()
+    ids = [sc["id"] for sc in combined]
+    dupes = sorted({sid for sid in ids if ids.count(sid) > 1})
+    if dupes:
+        raise ValueError(f"duplicate scenario ids: {dupes}")
+    return combined
 
 
-def prepare(work: Path) -> int:
+def prepare(work: Path, session: str = "Agentic_seL4") -> int:
     scenarios, planted = all_scenarios(), load_planted()
     (work / "driver.sml").write_text(generate_sml(scenarios), encoding="utf-8")
-    write_planted(planted, work / "planted")
+    write_planted(planted, work / "planted", session=session)
     print(f"crosscheck: {len(scenarios)} scenarios and {len(planted)} planted errors to run")
     return 0
 
@@ -821,9 +833,10 @@ def compare(work: Path) -> int:
     expected = run_python_reference(scenarios)
     diffs = compare_results(expected, results(FAITHFUL))
     suite = [sc["id"] for sc in scenarios if not sc["id"].startswith(crosscheck_generate.PREFIX)]
+    suite_set = set(suite)
     for sid in suite:
         print(f"{'FAIL' if sid in diffs else 'ok  '} {sid:<8} {len(expected[sid]['steps']) - 1:>2} step(s)")
-    generated = [sid for sid in expected if sid not in suite]
+    generated = [sid for sid in expected if sid not in suite_set]
     print(f"{'FAIL' if diffs.keys() & set(generated) else 'ok  '} "
           f"{len(generated)} generated scenario(s), {sum(sid in diffs for sid in generated)} differ")
     for sid, lines in diffs.items():
@@ -840,7 +853,7 @@ def compare(work: Path) -> int:
             raise ValueError(f"planted error {p['id']}: did not run every scenario")
         caught = [sid for sid in compare_results(expected, actual) if sid not in diffs]
         missed += not caught
-        named = [sid for sid in caught if sid in suite]
+        named = [sid for sid in caught if sid in suite_set]
         print(f"{'ok  ' if caught else 'FAIL'} {p['id']:<28} "
               f"{', '.join(named) or 'no named scenario'}; {len(caught) - len(named)} generated")
 
@@ -853,9 +866,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("command", choices=("prepare", "compare"))
     ap.add_argument("dir", type=Path, help="scratch directory")
+    ap.add_argument("--session", default="Agentic_seL4", help="Isabelle session name")
     args = ap.parse_args(argv)
     try:
-        return {"prepare": prepare, "compare": compare}[args.command](args.dir)
+        if args.command == "prepare":
+            return prepare(args.dir, session=args.session)
+        return compare(args.dir)
     except (OSError, ValueError, run_scenarios.ScenarioError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
