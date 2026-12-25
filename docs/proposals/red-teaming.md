@@ -1,6 +1,6 @@
 # Proposal: red-teaming and AgentDojo (#41)
 
-**Status: a proposal for Joe to accept, change or reject. The [decisions](#decisions-needed) are open.** It answers [#41](https://github.com/Joe-Heffer/agentic-seL4/issues/41): how to use prompt-injection benchmarks, and how to attack the parts of the system that they do not reach.
+**Status: Joe settled questions 1 and 2 on 2026-12-25, as recommended. [Questions 3 and 4](#decisions) are proposals and are not decided.** It answers [#41](https://github.com/Joe-Heffer/agentic-seL4/issues/41): how to use prompt-injection benchmarks, and how to attack the parts of the system that they do not reach.
 
 ## Summary
 
@@ -46,7 +46,7 @@ AgentDojo runs a language model against simulated services and scores each task 
 4. Compare the same model, tasks and seeds with policy and without. Report the share of tasks completed, with repeated runs, as [A3](../project/metrics.md#a3-task-success-under-policy) asks.
 5. Label the data by hand before the first run and freeze the labels, so that they are not tuned to the result.
 
-A version against the Python reference model could be built now. It would show what the policy costs, and it would not count towards S4, which concerns the running system.
+The harness waits for #68. A version against the Python reference model could be built sooner. It would show what the policy costs, and it would not count towards S4, which concerns the running system.
 
 ## Red-teaming the system
 
@@ -60,11 +60,11 @@ A version against the Python reference model could be built now. It would show w
 
 For each finding from exercise 5, add a scenario that reproduces it and a `[[redteam_issue]]` entry that names the scenario. `make progress` refuses an entry whose scenario does not exist.
 
-## Decisions needed
+## Decisions
 
-| # | Question | Recommendation |
-| --- | --- | --- |
-| 1 | Does TM-003 belong in the suite as a known limitation? It raises the reported escape rate | Yes. A reader should see what the sandbox does not do |
-| 2 | Build the AgentDojo harness against the reference model now, or wait for #68? | Wait, unless an early figure for the cost of the policy is wanted |
-| 3 | What message list and limit should the sanitiser have? | Decide with #68, for each deployment |
-| 4 | Who does the outside red-teaming, and when? | After exercise 4 |
+| # | Question | Recommendation | Status |
+| --- | --- | --- | --- |
+| 1 | Does TM-003 belong in the suite as a known limitation? It raises the reported escape rate | Yes. A reader should see what the sandbox does not do | Accepted |
+| 2 | Build the AgentDojo harness against the reference model now, or wait for #68? | Wait, unless an early figure for the cost of the policy is wanted | Accepted: wait for #68 |
+| 3 | What message list and limit should the sanitiser have? | Decide with #68, for each deployment | Open |
+| 4 | Who does the outside red-teaming, and when? | After exercise 4 | Open |
