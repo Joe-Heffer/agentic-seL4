@@ -9,7 +9,7 @@ Workflow for running live prover evaluations (`AI1`–`AI6`) and seL4 performanc
 
 ## Hard rejections (never allow)
 
-* **Never report mock results** (`--mock`, `PROVER_MOCK=1`, `BUILD_MOCK=1`) as evidence of prover performance. Mock runs are pipeline smoke tests only.
+* **Never report mock results** (`--mock`, `PROVER_MOCK=1`, `BUILD_MOCK=1`) as evidence of prover performance. Mock runs are pipeline smoke tests only. Snakemake adds the `mock-baseline` model from `hpc/workflow/config.yaml` to every sweep, even with your own `--configfile`: leave its rows of `comparison.md` out of anything you report.
 * **Never report QEMU timings as `P1` or `P2` results.** `P1` and `P2` require real hardware (`sel4-hw`, using the seL4 cycle counter for `P1`, with inference time reported separately for `P2`).
 * **Never store or process restricted or sensitive data, prompts, or secrets on Stanage.** Stanage filestores are not encrypted at rest.
 
@@ -17,26 +17,57 @@ Workflow for running live prover evaluations (`AI1`–`AI6`) and seL4 performanc
 
 ### 1. Choose the execution environment
 
-* **Local run:** small prover runs (`python3 -m proofs.prover eval ...`, see `proofs/prover/README.md`) or single-machine hardware benchmarks (`sel4-hw`).
-* **Stanage HPC:** multi-model/multi-suite prover sweeps via Snakemake (`hpc/README.md`) or standalone Slurm + Apptainer jobs (`hpc/stanage/README.md`).
+* **Local run:** small prover runs with `python3 -m proofs.prover eval` ([options](../../../proofs/prover/README.md)). A live run needs a running Isabelle server ([set-up](../../../proofs/docker/README.md)).
+* **Stanage HPC:** multi-model or multi-suite prover sweeps via Snakemake ([`hpc/README.md`](../../../hpc/README.md)), or standalone Slurm + Apptainer jobs ([`hpc/stanage/README.md`](../../../hpc/stanage/README.md)).
+* **seL4 benchmarks:** `P1` and `P2` cannot be run yet, because the hardware target and the measuring programs do not exist (issue #70). Stop and tell the person who asked. [`benchmarks/README.md`](../../../benchmarks/README.md) gives the procedure to follow once they do.
 
-### 2. Agree cost and compute budget before starting
+### 2. Check the benchmark before paying for a run
 
-* Before starting any paid API run or large compute/GPU sweep, confirm the model, attempt/dollar/wall-clock caps, and Slurm resource request with a human.
+* `benchmarks/proving/dev_suite.toml` is not held out. Its results are never evidence for `AI2`.
+* Do not record an `AI2` figure yet. The held-out benchmark and its contamination-check protocol do not exist (issue #32), so do not invent a protocol: stop and ask.
+* Once #32 supplies both, run and document its check before the run starts, and confirm that `benchmarks/proving/holdout.toml` lists the held-out facts ([rules](../../../docs/spec/proofs.md#premise-search-and-held-out-facts)).
 
-### 3. Check benchmark contamination (AI2)
+### 3. Agree cost and compute budget before starting
 
-* Before reporting `pass@k` on a held-out seL4 or AFP benchmark, run and document the contamination checks required by metric `AI2` (`docs/spec/proofs.md`, `docs/project/metrics.md`).
+Confirm the model, the worst-case cost and the Slurm resource request with a human before any paid API run or large compute/GPU sweep.
 
-### 4. Preserve the run manifest and provenance
+* **Pass the current token prices on every paid run:** `--llm-input-cost` and `--llm-output-cost` (USD per 1M tokens), `LLM_INPUT_COST` and `LLM_OUTPUT_COST` for the CPU job, or `input_cost` and `output_cost` in the Snakemake config. They default to 0, which records every call as free, so the dollar cap never triggers and `AI6` is wrong.
+* **Work out the worst case:** the caps are fixed in `default_ablation_configs()` (`proofs/prover/evaluate.py`), not set by options. They allow $0.50 and 60 seconds for each obligation in each of three configurations, and are checked only between waves of calls, so a run can exceed them. The nine obligations of the dev suite allow about $13.50 plus any overshoot.
+* **Nothing limits the whole run.** Ask the human to set a spending limit with the provider as well. If the worst case is more than they agreed, do not start.
 
-* Keep `run_manifest.json` (and `summary.json`, `*.attempts.jsonl`, `runs.sqlite` for prover runs) alongside the results.
-* Verify that every run records: git commit SHA and dirty state, exact model/checkpoint ID, hardware (CPU/GPU type or target board), and full configuration (suite, budget, backend, worker count).
+### 4. Record the run’s provenance
 
-### 5. Record results and report all outcomes
+No single file holds everything, and local runs write no manifest. **Before starting**, write a `notes.md` to keep with the results, containing:
 
-* **Report failed and partial runs as well as successful ones** (including failure-taxonomy breakdowns for `AI4` and Slurm `seff` efficiency where applicable).
-* Add headline figures as `[[measurement]]` entries in `project/plan.toml` (`metric`, `value`, unquoted `date`, `backend`, and `source` pointing to the results file).
+* the full commit (`git rev-parse HEAD`) and uncommitted changes (`git status --porcelain`);
+* the exact model ID, and the checkpoint revision for open weights;
+* the hardware (CPU and GPU type), suite, backend, worker count (`NUM_WORKERS`) and token prices;
+* the full command, without any key.
+
+Keep it with the files that the run writes:
+
+| File | Holds |
+| --- | --- |
+| `summary.json` | Suite, short commit, results and failure taxonomy |
+| `*.attempts.jsonl` | Each attempt, with the model that answered |
+| `runs.sqlite` | Budget and configuration, and every attempt as it finishes |
+| `run_manifest.json` (Stanage scripts only) | Full commit, dirty state, host, version pins and Slurm variables |
+
+### 5. Report all outcomes
+
+* **Report failed and partial runs as well as successful ones**, with the failure taxonomy for `AI4` and Slurm `seff` efficiency where applicable.
+* A failed run usually has no `summary.json` or `run_manifest.json`. Keep `notes.md` and whatever exists of `runs.sqlite`, `*.attempts.jsonl`, `worker-*.log`, `vllm.log` and the Slurm or Snakemake log, and state how many obligations finished in each configuration.
+
+### 6. Record the results
+
+* Check which models answered. If `mock-worker` or `mock-sketcher` appears, the results are not evidence:
+
+```sh
+grep -oh '"model": "[^"]*"' <results-dir>/*.attempts.jsonl | sort | uniq -c
+```
+
+* Copy the results into the repository and commit them, because `workspace/` is git-ignored and Stanage fastdata is not backed up. Prover runs go in `benchmarks/results/proving/<run>/`. `P1` and `P2` results go in `benchmarks/results/YYYY-MM-DD-<what>.json` and must pass `python3 benchmarks/sandbox/results.py`.
+* Add headline figures as `[[measurement]]` entries in `project/plan.toml` (`metric`, `value`, unquoted `date`, `backend`, and `source` giving the committed file’s path). Name the suite in `value`.
 * Regenerate the progress report and run the fast suite:
 
 ```sh
