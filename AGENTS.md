@@ -25,7 +25,6 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `sandbox/tests/` | Host tests of the C code against the reference model |
 | `evaluation/` | Agent-escape TOML scenarios (`scenarios/`), runner (`run_scenarios.py`), model backends (`backends.py`) and skeletons of the system backends (`implementations.py`) |
 | `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
-| `docs/project/roadmap.md` | Every part of the project, its state and what it still needs |
 | `benchmarks/sandbox/` | Plan and checker for P1/P2 performance results |
 | `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness, and the held-out facts (`holdout.toml`) |
 | `proofs/refinement/` | Unchecked start of the refinement proof for `core.c` (`THM-11`) |
@@ -34,6 +33,14 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `fetch-proof-sources.sh`, `install-linters.sh`, and `test.sh` |
 | `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
 | `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
+
+## Planning
+
+Plans live in the [GitHub project](https://github.com/users/Joe-Heffer/projects/1) and its issues, not in this repository. Do not add roadmaps, task lists or milestones here.
+
+* Order of work is recorded with “blocked by” links between issues, and larger pieces of work with sub-issues.
+* `needs: decision` marks an issue that a person must settle. Do not guess the answer.
+* `project/plan.toml` holds what the checks measure: objectives, criteria, metrics, and the status of operations, tools and theorems.
 
 ## Agent skills
 
@@ -149,5 +156,6 @@ CI (`.github/workflows/lint.yml`) runs `shellcheck`, `actionlint`, `scripts/test
 ## Before finishing a task
 
 * Run `make test` and confirm every check passes.
+* Tick the tasks you finished in the GitHub issue.
 * If `project/plan.toml`, `sandbox/model/`, `evaluation/scenarios/`, or `proofs/` changed, run `make progress` and include the updated `docs/project/progress.md`.
 * If Markdown files were added or edited, verify they conform to `.markdownlint-cli2.yaml` (especially `*` list markers and blank lines around headings, lists, tables, and code fences).

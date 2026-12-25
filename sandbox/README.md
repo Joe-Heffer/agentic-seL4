@@ -17,7 +17,7 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `network/` | Network domain | As `tools/` |
 | `tests/` | Host tests of the C code against the model | Working |
 
-[The roadmap](../docs/project/roadmap.md) lists what each part still needs.
+The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) lists what each part still needs.
 
 ## The sandbox image
 

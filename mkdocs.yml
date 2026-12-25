@@ -125,7 +125,7 @@ nav:
   - Project:
       - docs/project/index.md
       - Objectives and criteria: docs/project/objectives.md
-      - Roadmap: docs/project/roadmap.md
+      - Plan (GitHub project): https://github.com/users/Joe-Heffer/projects/1
       - Metrics: docs/project/metrics.md
       - Progress report: docs/project/progress.md
       - Agent activity log: agentlog/index.md

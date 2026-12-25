@@ -50,7 +50,6 @@ DOC_SOURCES: dict[str, str] = {
     "docs/project/README.md": "docs/project/index.md",
     "docs/project/objectives.md": "docs/project/objectives.md",
     "docs/project/metrics.md": "docs/project/metrics.md",
-    "docs/project/roadmap.md": "docs/project/roadmap.md",
     "docs/project/progress.md": "docs/project/progress.md",
     "sandbox/README.md": "sandbox/index.md",
     "evaluation/README.md": "evaluation/index.md",

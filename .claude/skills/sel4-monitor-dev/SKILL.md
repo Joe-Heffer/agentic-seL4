@@ -42,4 +42,4 @@ When behaviour in QEMU changes, update `sandbox/system/check_texts.py`. Break th
 
 ## Record progress
 
-Set an operation’s `sel4` status, or a tool’s `status`, to `done` in `project/plan.toml` only when a scenario passes on `sel4-qemu`. Update [`docs/project/roadmap.md`](../../../docs/project/roadmap.md), then run `make progress` and `make test`.
+Set an operation’s `sel4` status, or a tool’s `status`, to `done` in `project/plan.toml` only when a scenario passes on `sel4-qemu`. Tick the finished tasks in the GitHub issue, then run `make progress` and `make test`.
