@@ -26,7 +26,7 @@ flowchart TD
 * **`isabelle_tools.py`**: parses Isabelle messages into goals, counterexamples and Sledgehammer suggestions, finds open proof sites (including `sorry`/`oops` placeholders), filters suggestions that depend on unproved lemmas, and inserts the tool commands into a theory. Any code that runs these tools should use it.
 * **`check.py` & `server.py`**: the `check` command for one snippet, and the server and session it reuses between runs.
 * **`watch.py`**: the `watch` command, which keeps the imports of a theory in saved heaps and finds the line of a stuck command.
-* **`llm_backend.py`**: `OpenAICompatibleBackend` (stdlib `urllib.request`) and `ScriptedLLMBackend` for deterministic ablations.
+* **`llm_backend.py`**: `OpenAICompatibleBackend` (stdlib `urllib.request`, with an optional spending limit for the run) and `ScriptedLLMBackend` for deterministic ablations.
 * **`orchestrator.py`**: optional Sketcher pass (with live Nitpick guard) followed by wave-based parallel Best-of-N workers (with automatic Sledgehammer hints on unclosed subgoals and deterministic structured retry diagnostics fed into subsequent waves) under explicit attempt, dollar and wall-clock budgets; gates every accepted proof through [`proofs/audit.py`](../audit.py); records all runs, attempts (including `subgoals` and `sledgehammer_hints`) and human interventions in SQLite (`RunStore`); emits valid TOML provenance files (`write_provenance`, metric `AI5`); and produces structured escalation payloads when human intervention is needed (metric `AI3`).
 * **`evaluate.py` & `cli.py`**: loads frozen TOML benchmark suites (e.g. [`benchmarks/proving/dev_suite.toml`](../../benchmarks/proving/dev_suite.toml)), runs controlled ablations (with `--tool-timeout`, `--no-nitpick`, `--no-sledgehammer` and `--no-feedback`), computes `pass@1`, `pass@4`, failure-taxonomy counts, cost per accepted proof (`AI6`), timing breakdown, tactic diversity, sketch validity and subgoal closure rates, and formats a Markdown report.
 
@@ -55,6 +55,41 @@ Run the default 3-way ablation offline against the frozen dev suite:
 ```sh
 python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
 ```
+
+### Running with a live model
+
+Agree the spending limit with a maintainer before each paid run. `dev_suite.toml` is not held out, so its results are not evidence for `AI2`.
+
+1. **Store the key.** In a Claude Code cloud session, save the provider’s key as a network secret for its host on the cloud environment. The proxy adds it to each request, so the variable that the client reads holds only a placeholder. Elsewhere, export the real key in the shell that starts the run. Never commit it or put it in a setup script. Use a key with its own spending limit.
+2. **Start Isabelle.** Build and start the [worker pool](../docker/README.md). Cloud sessions must [start the Docker daemon](../../docs/running-sel4.md#claude-code-cloud-sessions) first.
+3. **Run the suite.** This is the set-up used for the first live run, with Claude Opus 5.6 through OpenRouter. Check the current prices first.
+
+   ```sh
+   export OPENROUTER_API_KEY=proxy-injected  # placeholder: cloud sessions only
+   python3 -m proofs.prover eval \
+     --suite benchmarks/proving/dev_suite.toml \
+     --isabelle-port 9991 --isabelle-port 9992 \
+     --isabelle-password "$ISABELLE_SERVER_PASSWORD" \
+     --isabelle-session Agentic_seL4 \
+     --isabelle-session-dir /opt/agentic-sel4/theories \
+     --scratch-dir "$AGENTIC_SCRATCH_DIR" --container-scratch-dir /scratch \
+     --llm-base-url https://openrouter.ai/api/v1 \
+     --llm-model anthropic/claude-opus-5.6 \
+     --llm-api-key-env OPENROUTER_API_KEY \
+     --llm-input-cost 4 --llm-output-cost 20 \
+     --llm-max-tokens 8000 --llm-no-sampling \
+     --llm-extra-body '{"provider":{"order":["anthropic"],"allow_fallbacks":false}}' \
+     --max-run-cost 5 \
+     --output benchmarks/results/proving/<run>
+   ```
+
+Options that matter for a paid run:
+
+* `--max-run-cost` limits the whole run. Before each call the client reserves the most that call could cost, and it ends the run if the total could pass the limit. The results so far are kept, and `stopped` in `summary.json` gives the reason. It needs both prices and `--llm-max-tokens`. Without it, only the limits for each obligation apply.
+* `--llm-no-sampling` leaves out `temperature` and `seed`. Current Claude models reject other than default temperatures, and OpenRouter accepts both settings for them without listing either as supported. Runs without them cannot be repeated exactly, and parallel attempts differ only in their strategy prompt.
+* `--llm-extra-body` adds JSON to each request. Here it stops OpenRouter from sending requests to another host.
+
+The client retries when the provider is busy. A timeout or an unusable reply counts as a failed attempt; if its cost is unknown, the full reserved amount is charged to the limit. A rejected request, such as one with a bad key, ends the run with an error.
 
 Write `summary.json`, per-attempt JSONL traces and the SQLite run store to a directory:
 
