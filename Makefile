@@ -4,7 +4,7 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean check-citations
 
 help:
 	@$(SEL4) help
@@ -64,6 +64,10 @@ scenarios:
 # Multi-backend safeguarding scorecard, coverage audit and policy gates.
 evaluate:
 	@python3 evaluation/evaluate.py --all-backends --check-gates --strict-expect
+
+# Compare docs/related-work.md with publishers’ records (needs the network).
+check-citations:
+	@python3 scripts/citations.py --online
 
 # Regenerate docs/project/progress.md from project/plan.toml.
 progress:

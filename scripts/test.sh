@@ -121,7 +121,7 @@ expect "unreadable SEL4_CA_BUNDLE is rejected" 1 docker_args SEL4_CA_BUNDLE="$FA
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-planted|statements|agents|docs|docs-serve' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-planted|statements|agents|docs|docs-serve|check-citations' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -300,6 +300,8 @@ expect "proof style check passes" 0 \
     python3 "$ROOT/proofs/lint.py"
 expect "every planted model error is caught" 0 \
     python3 "$ROOT/proofs/planted.py" model
+expect "reference list is well formed" 0 \
+    python3 "$ROOT/scripts/citations.py"
 expect "docs site builder unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/scripts" -p "test_*.py"
 expect "docs site staging and link check pass" 0 \
