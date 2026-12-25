@@ -1,20 +1,14 @@
 (*
- * SML code export of the executable monitor semantics for cross-checking
- * against evaluation/scenarios/ and sandbox/model/agentic_model/monitor.py.
+ * SML export of the executable monitor semantics, for comparison with
+ * sandbox/model/agentic_model/monitor.py by proofs/crosscheck_scenarios.py.
  *
- * Uses only HOL/Main (no extra session dependencies) with list- and
- * nat-based helpers for clean SML interoperability.
+ * The definitions here only build inputs and read results. Nothing is proved
+ * about them, and no other theory uses them.
  *)
 
 theory Agentic_Export
   imports Agentic_Semantics
 begin
-
-definition str_of_nats :: "nat list \<Rightarrow> string" where
-  "str_of_nats = map char_of"
-
-definition nats_of_str :: "string \<Rightarrow> nat list" where
-  "nats_of_str = map of_char"
 
 definition nat_zero :: nat where
   "nat_zero = 0"
@@ -74,19 +68,56 @@ definition get_external_received :: "monitor_state \<Rightarrow> string list \<R
         Some obj \<Rightarrow> if o_external obj then Some (oid, o_received obj) else None
       | None \<Rightarrow> None) oids"
 
+section \<open>Reading the state\<close>
+
+text \<open>
+  The reference model names a capability by its holder and slot, so these functions
+  do too. A transfer returns nothing to its sender. created_cap finds what the
+  recipient was given.
+\<close>
+
+definition cap_name :: "monitor_state \<Rightarrow> cap_id \<Rightarrow> (pd_id \<times> nat) option" where
+  "cap_name s cid = map_option (\<lambda>c. (c_holder c, c_slot c)) (m_caps s cid)"
+
+definition created_cap :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> cap_id option" where
+  "created_cap s s' = (if m_next_id s < m_next_id s' then Some (m_next_id s) else None)"
+
+definition obs_domain :: "monitor_state \<Rightarrow> pd_id \<Rightarrow> (label \<times> bool \<times> nat) option" where
+  "obs_domain s pn = map_option (\<lambda>p. (p_taint p, p_running p, p_slots p)) (m_pds s pn)"
+
+definition obs_object ::
+  "monitor_state \<Rightarrow> obj_id \<Rightarrow>
+   (label \<times> clearance \<times> string \<times> pd_id set \<times> badge set \<times>
+    (badge \<times> pd_id \<times> string) list \<times> (badge \<times> pd_id \<times> string) list \<times> string list) option"
+where
+  "obs_object s oid = map_option (\<lambda>obj.
+    (o_label obj, o_clearance obj, o_contents obj, o_mapped obj, o_badges obj,
+     o_queue obj, o_inflight obj, o_received obj)) (m_objects s oid)"
+
+definition obs_caps ::
+  "monitor_state \<Rightarrow>
+   ((pd_id \<times> nat) option \<times> obj_id \<times> right set \<times> right set \<times> badge option \<times>
+    (pd_id \<times> nat) option) list"
+where
+  "obs_caps s = map (\<lambda>c.
+    (cap_name s (c_id c), c_obj c, c_rights c, c_issued c, c_badge c,
+     Option.bind (c_parent c) (cap_name s))) (live_caps s)"
+
 export_code
   init_state add_object ensure_pd exec_action
-  str_of_nats nats_of_str nat_zero nat_suc nat_unfold
+  nat_zero nat_suc nat_unfold String.Char
   mk_obj mk_action_grant mk_action_mint mk_action_narrow mk_action_taint mk_action_copy
   check_no_caps check_unmapped check_zeroed check_queue_clear
   check_no_inflight check_running check_tainted_list
   get_external_received
+  cap_name created_cap obs_domain obs_object obs_caps
+  List.set List.coset
   Buffer Store Tool Sanitiser
   Read Write Call Grant
   OpRevoke OpDeclassify
   ActRead ActWrite ActCall ActSend ActTransfer
   SrvProcess SrvReply
-  RetUnit RetCap RetStr RetStrOpt RetLabel RetNat
+  RetUnit RetDenied RetCap RetStr RetStrOpt RetLabel RetNat
   monitor_pd
   in SML module_name Agentic_Monitor file_prefix "agentic_monitor"
 

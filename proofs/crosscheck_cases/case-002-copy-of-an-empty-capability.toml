@@ -1,0 +1,36 @@
+id = "CASE-002"
+title = "A capability with no rights left is not copied"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+Narrowing to nothing leaves an empty capability in the holder’s slot. A copy
+that names no rights takes those of its source, so it asks for none.
+"""
+
+[[object]]
+name = "news"
+kind = "store"
+contents = "headlines"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "news"
+rights = ["read"]
+as = "news"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "narrow"
+cap = "news"
+rights = []
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "copy"
+cap = "news"
+as = "spare"
+expect = "denied"
