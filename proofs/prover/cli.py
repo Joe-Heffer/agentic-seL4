@@ -7,7 +7,7 @@ import json
 import os
 import sys
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from .check import SKELETON_DIR, THEORIES_DIR, SnippetError, check_proof, format_report, load_snippet
@@ -124,6 +124,16 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             timeout_s=args.llm_timeout,
         )
 
+    configs = [
+        replace(
+            cfg,
+            use_nitpick=not args.no_nitpick,
+            use_sledgehammer=not args.no_sledgehammer,
+            use_feedback=not args.no_feedback,
+            budget=replace(cfg.budget, tool_timeout_s=args.tool_timeout),
+        )
+        for cfg in default_ablation_configs()
+    ]
     output_dir = Path(args.output) if args.output else None
     with AgentLog.start(
         kind="prover",
@@ -134,7 +144,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         print(f"agent log: {log.agent_id}", file=sys.stderr)
         summary = run_ablation_suite(
             suite_path=suite_path,
-            configs=default_ablation_configs(),
+            configs=configs,
             isabelle=isabelle,
             llm=llm,
             premises=premises,
@@ -405,6 +415,10 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--llm-input-cost", type=float, default=0.0, help="input token cost per 1M tokens (USD)")
     p_eval.add_argument("--llm-output-cost", type=float, default=0.0, help="output token cost per 1M tokens (USD)")
     p_eval.add_argument("--llm-timeout", type=float, default=120.0, help="HTTP timeout per LLM request in seconds")
+    p_eval.add_argument("--tool-timeout", type=_positive(int), default=10, help="time limit for each Nitpick or Sledgehammer call in seconds (default: 10)")
+    p_eval.add_argument("--no-nitpick", action="store_true", help="disable automatic Nitpick checks on Sketcher claims")
+    p_eval.add_argument("--no-sledgehammer", action="store_true", help="disable automatic Sledgehammer hints on unclosed subgoals")
+    p_eval.add_argument("--no-feedback", action="store_true", help="disable feeding prior attempt diagnostics into retry prompts")
     p_eval.set_defaults(func=_cmd_eval)
 
     p_rep = sub.add_parser("report", help="format a saved summary.json as Markdown")

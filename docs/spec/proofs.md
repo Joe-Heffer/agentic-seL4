@@ -13,6 +13,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * `Agentic_Preservation.thy` proves that I1 to I7 hold in every state the monitor can reach (`THM-01` to `THM-07`). It rests on `Agentic_Core_Invariant.thy` and `Agentic_Actions.thy`. See [Capability invariants](#capability-invariants-thm-01-to-thm-07).
 * `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
+* `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
 * [`skeleton/`](../../proofs/theories/skeleton/) states the remaining theorems, with `sorry` where a proof is missing. See [Proof skeleton](#proof-skeleton).
 * `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
@@ -26,14 +27,17 @@ flowchart LR
     Pres --> Bridge["Agentic_Flow_View.thy,<br/>Agentic_Flow_Bridge.thy<br/>(every run of the semantics<br/>is a run of the flow system)"]
     Dyn --> Flow["Agentic_Flow_System.thy"]
     Flow --> Bridge
-    Bridge --> Skel["skeleton/<br/>(THM-08 to THM-11)"]
+    Flow --> Decl["Agentic_Declassification.thy<br/>(THM-08 &amp; witness)"]
+    Decl --> Audit
+    Decl --> Skel
+    Bridge --> Skel["skeleton/<br/>(THM-09 to THM-11)"]
     Pres --> Audit
     Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
     HOL --> Unw["Agentic_Unwinding.thy"]
     Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
-    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "planned: THM-08" .-> Skel
+    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "planned" .-> Decl
     L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Skel
 ```
 
@@ -177,6 +181,36 @@ Strict non-interference forbids any flow from labelled data to external services
 * The sanitiser is the only outbound route permitted to a tainted domain (invariant I8).
 * The formal bound specifies what an external observer may deduce across allowed sanitiser outputs, keeping the sanitiser’s application-layer filtering assumptions explicit (challenge C4 in [objectives.md](../project/objectives.md)).
 
+`THM-08` is proved in `Agentic_Declassification.thy`. It is about one step of a domain whose taint is above the observer’s label. If the observer sees any change, the domain sent a message through a sanitiser whose filter accepted it, and the change is the arrival of that message and nothing else. It assumes:
+
+* the invariant of the flow system (`sys_ok`), which every run from boot keeps
+* `sole_caller`, for the reason given in [Shared call capabilities](#shared-call-capabilities)
+* a configuration in which no object other than a sanitiser accepts data above its own label (`tight_config`)
+
+`Agentic_Checks.thy` has a counterexample for each assumption. The theorem does not say that the filter is wise, only that nothing gets past it. Whole runs, and comparing two secrets, are left to `THM-09`. The proof does not use the AFP framework. Stating the bound as an instance of it remains to be done.
+
+## Importing from the Archive of Formal Proofs
+
+No theory imports from the [Archive of Formal Proofs](https://www.isa-afp.org/) (AFP). The [audit](#keeping-ml-out-of-theories) rejects any import other than a project file, `Main` or `Complex_Main`, and any session built on one other than `HOL` or `Pure`.
+
+AFP proofs are machine-checked, the entries are [refereed](https://www.isa-afp.org/about/), and they are maintained against the current Isabelle release. That supports their validity as proofs. It does not show that their definitions mean what this project needs, and the [submission guidelines](https://www.isa-afp.org/submission/) do not forbid axioms. The policy is therefore to allow named, pinned entries one at a time, and never the archive as a whole. An entry is allowed only when all of these hold:
+
+* A person approves the entry by name.
+* Its archive, and that of every AFP entry it imports, is pinned by release and SHA-256.
+* Those entries are reviewed for axioms, oracles (including `by eval`), ML, and the commands and proof methods they define.
+* The audit and the `ROOT` rules allow that session and no other.
+* Imported definitions that a proved theorem depends on are covered by the [statement snapshot](#keeping-statements-and-definitions-fixed) or reviewed by a person.
+* Each of those entries is cited in [`references.bib`](../references.bib) in the [form the AFP asks for](https://isa-afp.org/help#citing-entries): authors, title, *Archive of Formal Proofs*, month and year, entry address and “Formal proof development”.
+
+The checks do not yet cope with an import:
+
+* [`ml_guard.py`](../../proofs/ml_guard.py) rejects listed commands and methods, so a command or ML-taking method that an imported entry defines would pass.
+* The statement snapshot follows project definitions only.
+* The oracle check does not report axioms.
+* The `WITH_AFP=1` option of [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile) downloads the whole archive without a checksum.
+
+Premise search downloads and reads AFP sources without running them, and this policy does not restrict it. `THM-08` is planned to use [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html). The proof in `Agentic_Declassification.thy` does not import it.
+
 ## Refinement, Microkit and upstream l4v (C6, C7)
 
 * **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. An implementation is compared with `Agentic_Semantics.thy` alone. The abstract monitor policy theorems (`THM-01` to `THM-10`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology. The seL4 system [does not let a domain copy a capability](sandbox.md#copies), which the model allows, so the exact match that `step_mon` asks for cannot hold for every agent program. It is to be restricted to programs that never copy or pass on a capability.
@@ -261,6 +295,20 @@ AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** 
 * Every theorem marked `proved_by = "ai-assisted"` or `proved_by = "ai-auto"` must link to a validated TOML record under [`proofs/provenance/`](../../proofs/provenance/) containing `theorem`, `model`, `prompt`, `tool_version` and `date` (metric **AI5**).
 * Evaluation on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs (**AI2**) must document checks for training-data contamination.
 * Human effort (**AI3**), rejection/misleading-attempt rate (**AI4**) and compute cost (**AI6**) are recorded as manual `[[measurement]]` entries so AI speed-ups are backed by evidence rather than anecdote.
+
+### Feedback loops
+
+`IsabelleServerBackend` enables `show_states=true` by default and reuses the shared helpers in `isabelle_tools.py` to run an optional second pass in the same Isabelle session (under a `_tools/` subdirectory, after purging the first pass). `MockIsabelleBackend` mirrors this two-pass behaviour offline.
+
+* **Sketcher Nitpick guard:** `Orchestrator` passes `run_nitpick=True` for Sketcher attempts when `use_nitpick` is enabled. Because an interactive Isabelle server accepts `sorry` with `ok=true`, open `sorry` sites are still checked by Nitpick; a confirmed counterexample rejects the sketch and marks the attempt failed. It is reported with the goal it refutes, because a false step does not make the lemma false.
+* **Worker Sledgehammer hints:** `Orchestrator` passes `run_sledgehammer=True` for worker attempts when `use_sledgehammer` is enabled. Suggestions that reference an unproved lemma in the same snippet are filtered out before merging. Hints from different open proofs take turns, so that the few shown in a prompt cover each of them.
+* **Bounded graceful fallback:** tool calls run on at most `max_tool_sites` open proofs (default 3) with a per-tool timeout (`tool_timeout_s`, default 10 s). If the second pass times out or drops the connection, the backend cancels the task, stops the session, and preserves the first pass’s errors and subgoals. `CheckResult.tools_error` and the agent log record why, so that a sketch Nitpick did not finish checking can be told apart from one with no counterexample.
+* **Structured retry prompts:** failed attempts record their `subgoals` and `sledgehammer_hints` in `AttemptRecord`, the SQLite `RunStore` (migrating older `attempts` tables in place), JSONL exports, and `needs_human` escalation payloads. When `use_feedback` is enabled, subsequent worker waves receive deterministic formatted diagnostics covering failure category, proof snippet, errors, remaining subgoals, Nitpick counterexamples, and Sledgehammer hints. The latest counterexample stays in the prompt when newer failures would push it out.
+
+Two limits apply when results are used as evidence:
+
+* **Dependent attempts:** `pass@k` assumes independent attempts. With `use_feedback`, a later wave depends on the earlier ones, so use `--no-feedback` where that estimate matters.
+* **Held-out facts:** Sledgehammer can name any fact in the session, and its hints are not checked against `holdout.toml`. Use `--no-sledgehammer` for a held-out benchmark unless its session leaves those facts out.
 
 ### Monitoring prover runs
 

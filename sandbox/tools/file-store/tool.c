@@ -7,8 +7,6 @@
  * through it. Untrusted.
  */
 
-#include <string.h>
-
 #include <agentic/file_store.h>
 #include <agentic/tool.h>
 

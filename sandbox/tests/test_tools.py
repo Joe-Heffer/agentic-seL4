@@ -29,7 +29,7 @@ SAN_SEND, SAN_SEND_TEXT, SAN_REMAINING = 1, 2, 3
 SAN_MAX_MESSAGES = 8
 
 # credential-store ops
-CRED_GET, CRED_GET_WAIT, CRED_RELEASE, CRED_WAITING = 1, 2, 3, 4
+CRED_GET, CRED_HOLD, CRED_WAITING = 1, 2, 3
 CRED_LABEL = 1
 CRED_LEN = 20
 
@@ -294,22 +294,30 @@ class CredentialStoreTests(unittest.TestCase):
                          (OK, CRED_LEN, CRED_LABEL, 0))
         self.assertEqual(self.cs.read_buf(1, CRED_LEN), b"AKIA1234567890ABCDEF")
 
-        for number, arg in enumerate((CRED_GET | 2 << 8, CRED_GET_WAIT | 2 << 8, 0, 99), start=2):
+        for number, arg in enumerate((CRED_GET | 2 << 8, CRED_HOLD | 2 << 8, 0, 99), start=2):
             self.assertEqual(self.cs.request(1, arg, number), (REFUSED, 0), arg)
         self.assertEqual(self.cs.request(128, CRED_GET | 0 << 8, 1), (REFUSED, 0))
 
-    def test_held_release_and_abort(self):
-        self.assertEqual(self.cs.request(1, CRED_GET_WAIT | 0 << 8, 1)[0], HELD)
-        self.assertEqual(self.cs.request(64, CRED_GET_WAIT | 1 << 8, 1)[0], HELD)
-        self.assertEqual(self.cs.request(2, CRED_WAITING, 1), (OK, 2))
+    def test_a_held_call_ends_only_with_an_abort(self):
+        self.assertEqual(self.cs.request(1, CRED_HOLD | 0 << 8, 1)[0], HELD)
+        self.assertEqual(self.cs.request(64, CRED_WAITING, 1)[0], OK)
+        self.assertEqual(self.cs.read_buf(1, 2), b"\x01\x00")
+        self.assertEqual(self.cs.answers(), [])
         self.assertTrue(self.cs.clean_up(ABORT, 1))
-        self.assertEqual(self.cs.request(2, CRED_WAITING, 2), (OK, 1))
+        self.assertEqual(self.cs.request(64, CRED_WAITING, 2)[0], OK)
+        self.assertEqual(self.cs.read_buf(1, 2), b"\x00\x00")
         self.assertEqual(self.cs.read_buf(0, CRED_LEN), b"\x00" * CRED_LEN)
 
-        self.assertEqual(self.cs.request(2, CRED_RELEASE, 3), (OK, 1))
-        self.assertEqual(self.cs.answers_full(), [(64, OK, CRED_LEN, CRED_LABEL, 0)])
-        self.assertEqual(self.cs.read_buf(1, CRED_LEN), b"AKIA1234567890ABCDEF")
-        self.assertEqual(self.cs.read_buf(0, CRED_LEN), b"\x00" * CRED_LEN)
+    def test_no_reply_depends_on_another_client(self):
+        """A tainted client can hold a call, and an untainted one can see its own replies."""
+        def replies(number):
+            return [self.cs.request_full(64, arg, number + i)
+                    for i, arg in enumerate((CRED_GET, CRED_WAITING, 4, 99))]
+
+        before = replies(1)
+        self.assertEqual(self.cs.request(1, CRED_HOLD, 1)[0], HELD)
+        self.assertEqual(replies(5), before)
+        self.assertEqual(self.cs.answers(), [])
 
 
 @unittest.skipIf(CC is None, "no C compiler")
@@ -332,6 +340,12 @@ class CodeExecTests(unittest.TestCase):
             (b"s=0;i=1;while(i<=5){s=s+i;i=i+1};s", 15, b"15"),
             (b"-5+!0", -4, b"-4"),
             (b"a", 0, b"0"),  # fresh state across runs
+            (b"a=1\nb=a+1\n\nb*5\n", 10, b"10"),
+            (b"a=5\n-2", -2, b"-2"),
+            (b"if (1) {\n  a = 1\n}\nb = 2\na + b", 3, b"3"),
+            (b"if (0) {\n  a = 1\n}\nelse {\n  a = 4\n}\na", 4, b"4"),
+            (b"i=0\nwhile (i < 3) {\n  i = i + 1\n}\ni", 3, b"3"),
+            (b"9223372036854775807", 2**63 - 1, b"9223372036854775807"),
         )
         for num, (code, val, text) in enumerate(cases, start=1):
             self.assertEqual(self.run_code(1, code, num), (OK, len(text), 0, val & (2**64 - 1)))
@@ -344,6 +358,8 @@ class CodeExecTests(unittest.TestCase):
             b"1+",
             b"(" * 20 + b"1" + b")" * 20,
             b"a=1 b=2",
+            b"9223372036854775808",
+            b"18446744073709551617",
         ), start=1):
             self.assertEqual(self.run_code(1, code, num)[0], REFUSED, code)
         self.assertEqual(self.run_code(1, b"1/0", 10)[0], FAILED)

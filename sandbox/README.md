@@ -38,7 +38,7 @@ The root task creates the domains, then becomes the monitor. The supervisor carr
 8. A tool server that does not answer makes the clean-up fail, and the client stays stopped. The same server can answer the next clean-up.
 9. `file-store` transfers workspace files through separate per-client buffers; revoking one client’s buffer wipes it while leaving the other client’s buffer intact.
 10. `code-exec` runs a bounded imperative program in its own domain, refuses an infinite loop via step fuel, aborts an in-flight call on revocation, and wipes its input/output buffer on revoke.
-11. `credential-store` writes labelled secrets only to its `LABEL_CREDENTIALS` per-client buffer (never in reply registers); granting that buffer taints the client and automatically cuts off `code-exec`, and revoking aborts held calls and faults later reads.
+11. `credential-store` writes labelled secrets only to its `LABEL_CREDENTIALS` per-client buffer (never in reply registers); granting that buffer taints the client and automatically cuts off `code-exec`, and revoking aborts held calls and faults later reads. What a client can learn about other clients’ calls also comes only through a labelled buffer.
 12. Persistent stores (`AGENTIC_KIND_STORE`) refuse write-only grants, allow concurrent readers without eviction or wipe on revoke, support narrowing and taint cut-off (keeping read), and fault after revocation while keeping contents.
 13. Narrowing a tool capability refuses to add or restore rights, aborts an in-flight call when `call` is removed, and keeps one-way `send` working when narrowed to `write`. An agent with a call in flight when its capability is narrowed to `write` stops until `write` is removed too.
 14. Tainting the agent cuts off an in-flight tool call, refuses a fresh `mint`, stays monotonic, and does not let `narrow` restore rights. `declassify` refuses non-sanitisers, `mint` refuses sanitisers, and the tainted agent can still reach the sanitiser, which copies text once from the shared buffer, forwards safe summaries to the sink page, refuses secret patterns without touching the sink, and tracks per-badge message quota.
@@ -52,7 +52,7 @@ The second part is about a buffer, after scenario [RC-001](../evaluation/scenari
 5. The next client is granted the buffer, which takes it from the previous client, wipes it, taints the next client, and automatically cuts off its tool capability.
 6. Raising the next client’s taint above the buffer’s label removes write access and leaves read access intact.
 
-The sequence is fixed in the image, so it is not a result from the `sel4-qemu` backend.
+The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/README.md#results-on-sel4) runs the scenario files themselves, with the same monitor and loader (`system/src/loader.c`) and its own scripted domains. It does not support stores yet.
 
 ```mermaid
 flowchart LR

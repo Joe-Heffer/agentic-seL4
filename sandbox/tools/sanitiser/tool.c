@@ -10,8 +10,6 @@
  * Trusted for confidentiality, and counted in metric P3.
  */
 
-#include <string.h>
-
 #include <agentic/sanitiser.h>
 #include <agentic/tool.h>
 

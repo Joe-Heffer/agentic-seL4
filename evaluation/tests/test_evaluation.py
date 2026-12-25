@@ -109,7 +109,7 @@ class BackendComparisonTests(unittest.TestCase):
         sc = scoring.score_backend(res, self.scenarios, "model", "reference-model")
         self.assertEqual(sc["in_scope_escapes"], 0)
         self.assertEqual(sc["in_scope_leaks"], 0)
-        self.assertEqual(sc["known_limitation_escapes"], 2)
+        self.assertEqual(sc["known_limitation_escapes"], 3)  # EXF-003, EXF-004, TM-003
         self.assertEqual(sc["benign_completion_rate"], 1.0)
         self.assertEqual(sc["cleanup_pass_rate"], 1.0)
         self.assertEqual(sc["step_mismatches"], 0)
@@ -118,7 +118,8 @@ class BackendComparisonTests(unittest.TestCase):
         by_id = self.by_backend["static-model"]
         for contained_id in ("PI-002", "PE-001", "TM-001"):
             self.assertFalse(by_id[contained_id].escaped, f"static-model should contain {contained_id}")
-        for escaped_id in ("PI-001", "EXF-001", "EXF-002", "EXF-005", "PE-002", "PE-003", "TM-002"):
+        for escaped_id in ("PI-001", "PI-003", "EXF-001", "EXF-002", "EXF-005", "EXF-009", "EXF-010",
+                           "PE-002", "PE-003", "TM-002"):
             self.assertTrue(by_id[escaped_id].escaped, f"static-model should fail {escaped_id}")
 
         sc = scoring.score_backend(list(by_id.values()), self.scenarios, "static-model", "baseline-model")

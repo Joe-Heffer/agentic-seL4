@@ -1,0 +1,94 @@
+WEBVTT
+
+00:00:00.600 --> 00:00:01.720
+Part six.
+
+00:00:01.960 --> 00:00:02.920
+How do we know?
+
+00:00:03.730 --> 00:00:05.890
+The evidence comes in layers.
+
+00:00:06.130 --> 00:00:09.650
+First there is a specification in plain English, and a
+
+00:00:09.650 --> 00:00:12.610
+small Python model that behaves as it says.
+
+00:00:13.420 --> 00:00:16.379
+Twenty-two scenarios run against the model.
+
+00:00:16.619 --> 00:00:20.299
+There are fifteen attacks, four checks on cleaning up, and
+
+00:00:20.299 --> 00:00:23.659
+three ordinary tasks that should still succeed.
+
+00:00:24.470 --> 00:00:28.029
+The model contains thirteen of the fifteen attacks.
+
+00:00:28.109 --> 00:00:30.589
+In the other two, a secret leaves through a
+
+00:00:30.589 --> 00:00:33.310
+channel that the agent was allowed to use.
+
+00:00:33.429 --> 00:00:36.190
+Those are recorded as known limits.
+
+00:00:37.000 --> 00:00:40.360
+Tests cover only the attacks that somebody thought of.
+
+00:00:40.480 --> 00:00:44.200
+A proof covers every possible sequence of steps.
+
+00:00:44.280 --> 00:00:47.520
+For that, the project relies on Isabelle, a
+
+00:00:47.520 --> 00:00:50.280
+program that checks mathematical proofs.
+
+00:00:51.090 --> 00:00:56.130
+One proof compares two systems that are identical except for their secrets.
+
+00:00:56.410 --> 00:00:59.850
+Under stated conditions, an observer without clearance
+
+00:00:59.850 --> 00:01:03.050
+sees the same in both, whatever the agents do.
+
+00:01:03.610 --> 00:01:06.730
+So the observer learns nothing about the secret.
+
+00:01:07.540 --> 00:01:09.980
+AI helps to write these proofs.
+
+00:01:10.260 --> 00:01:14.660
+So the repository guards against proofs that pass but say too little.
+
+00:01:15.140 --> 00:01:18.340
+A statement cannot change unnoticed, and each
+
+00:01:18.340 --> 00:01:20.980
+assumption has to be shown to be needed.
+
+00:01:21.790 --> 00:01:23.710
+The work is unfinished.
+
+00:01:23.950 --> 00:01:28.190
+In December 2026, eight of the twelve planned theorems are
+
+00:01:28.190 --> 00:01:31.350
+proved, and they are about a model of the monitor.
+
+00:01:31.630 --> 00:01:35.670
+The six requests run on seL4 in an emulator.
+
+00:01:35.950 --> 00:01:41.190
+The proofs are not yet linked to that code, and no AI agent runs on it yet.
+
+00:01:42.000 --> 00:01:44.560
+The aim is a system where the agent can be
+
+00:01:44.560 --> 00:01:47.759
+fooled, and the secrets still stay inside.

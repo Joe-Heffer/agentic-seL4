@@ -32,6 +32,8 @@ The research that this project’s design builds on or resembles, and what the p
 | Treating prompt injection as successful | Indirect prompt injection, Greshake et al. [11] | The whole agent domain is assumed compromised |
 | Information-flow control for agents | CaMeL [12] and Fides [13] | Those systems track flows in the layer around the model. This project confines the whole agent with kernel-enforced capabilities, at the coarser grain of a protection domain |
 | Agent-escape scenarios | AgentDojo [14] and InjecAgent [15], credited per scenario in `inspired_by` | Scenarios test containment after compromise, not whether an injection succeeds |
+| Running the scenarios on the seL4 monitor and comparing each step with the model | SibylFS [32], which tests real file systems against a model; differential testing [37] | Differences are recorded and reviewed, and a new one fails CI. Leaks are read outside the guest, not from the system under test |
+| Disguising a secret to get it past a sanitiser (`sanitiser_stress.py`) | garak [51] probes language models for security weaknesses. We checked its publication record only | The target is a message filter outside the model, and each disguise comes with its decoder, so an escape is checked |
 
 ## Formal proving
 
@@ -43,7 +45,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Carrying confidentiality from the flow system to the semantics (`Agentic_Flow_Bridge.thy`) | Non-interference for kernels [19] and information-flow enforcement [20] carry an abstract result down to the seL4 kernel by refinement | Both sides are abstract models of the monitor and the match is exact. The step to C code is not proved |
 | Policies that change at run time | Eggert and van der Meyden [21] | A machine-checked proof about this monitor’s requests. Their definitions of security are not used |
 | The leak through a raised label (`label_upgrade_leaks`) | Austin and Flanagan [22] study the related problem of leaks through dynamically updated labels | The `tight` condition rules out label raises by configuration |
-| Bounds on what a sanitiser releases (planned, `THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | The skeleton bounds what may be learnt by the list of released messages. Not yet connected to the AFP framework |
+| Bounds on what a sanitiser releases (`THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | `THM-08` bounds what one step may show by the message released, and `THM-09` (not yet proved) bounds a run by the list of them. Not yet connected to the AFP framework |
 | Confidentiality up to what was released (stated, `THM-09`) | Gradual release [29] | Releases are compared event by event, in a system whose permissions change |
 | Running the formal semantics on the scenarios and comparing with the reference model | Isabelle’s code generator [31]; SibylFS [32]; differential testing [37] | Compares the whole state after each step on hand-written and generated scenarios. Both sides are models of the same monitor |
 | Searching for leaks with pairs of random runs (`leak_search.py`) | Testing noninterference with random programs, Hritcu et al. [50]. We checked the publication record only | The subject is the monitor’s Python model, and random supervisor requests take the place of random programs. The search is steered towards states where a leak was found |
@@ -85,7 +87,7 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 20. T. Murray et al. seL4: from general purpose to a proof of information flow enforcement. *IEEE Symposium on Security and Privacy*, 2013. [doi:10.1109/SP.2013.35](https://doi.org/10.1109/SP.2013.35)
 21. S. Eggert and R. van der Meyden. Dynamic intransitive noninterference revisited. *Formal Aspects of Computing*, 2017. [doi:10.1007/s00165-017-0430-6](https://doi.org/10.1007/s00165-017-0430-6)
 22. T. H. Austin and C. Flanagan. Efficient purely-dynamic information flow analysis. *PLAS*, 2009. [doi:10.1145/1554339.1554353](https://doi.org/10.1145/1554339.1554353)
-23. A. Popescu, P. Lammich and T. Bauereiss. Bounded-deducibility security. *Archive of Formal Proofs*, 2014. [AFP entry](https://www.isa-afp.org/entries/Bounded_Deducibility_Security.html)
+23. A. Popescu, P. Lammich and T. Bauereiss. Bounded-Deducibility Security. *Archive of Formal Proofs*, April 2014; Formal proof development. [https://isa-afp.org/entries/Bounded_Deducibility_Security.html](https://isa-afp.org/entries/Bounded_Deducibility_Security.html)
 24. S. Kanav, P. Lammich and A. Popescu. A conference management system with verified document confidentiality. *Computer Aided Verification*, 2014. [doi:10.1007/978-3-319-08867-9_11](https://doi.org/10.1007/978-3-319-08867-9_11)
 25. J. C. Blanchette and T. Nipkow. Nitpick: a counterexample generator for higher-order logic based on a relational model finder. *Interactive Theorem Proving*, 2010. [doi:10.1007/978-3-642-14052-5_11](https://doi.org/10.1007/978-3-642-14052-5_11)
 26. E. First et al. Baldur: whole-proof generation and repair with large language models. 2023. [arXiv:2303.04910](https://arxiv.org/abs/2303.04910)
@@ -113,6 +115,7 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 48. L. Sha, R. Rajkumar and J. P. Lehoczky. Priority inheritance protocols: an approach to real-time synchronization. *IEEE Transactions on Computers*, 1990. [doi:10.1109/12.57058](https://doi.org/10.1109/12.57058)
 49. leanprover. lean4checker. 2023. [Repository](https://github.com/leanprover/lean4checker)
 50. C. Hritcu et al. Testing noninterference, quickly. *ICFP*, 2013. [doi:10.1145/2500365.2500574](https://doi.org/10.1145/2500365.2500574)
+51. L. Derczynski et al. garak: A Framework for Security Probing Large Language Models. 2024. [arXiv:2406.11036](https://arxiv.org/abs/2406.11036)
 
 <!-- references:end -->
 
@@ -120,6 +123,7 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 
 * Look for earlier work before designing a feature, and reuse its terms and results where they fit.
 * Add the entry to the end of [`references.bib`](references.bib), with a DOI, arXiv identifier (`eprint`) or `url`. Run `make references`, then cite it by its number in the table. Entries are numbered in file order.
+* Cite an AFP entry in the [form the AFP asks for](https://isa-afp.org/help#citing-entries): give its month, `note = {Formal proof development}`, and the entry address as both `url` and `urltext`.
 * Cite only sources you have looked up. Check the title, authors and identifier against the publisher, Crossref, arXiv or the AFP, never from memory.
 * Run `make check-citations`. It compares the title, first author and year of each entry with the record at Crossref or arXiv, and the title with the AFP. It names the entries it cannot compare; check those by hand. It does not show that a source says what the table says it does, so read the source before describing it.
 * Say what differs here. If you find no earlier work, write “No specific source identified yet”; do not claim that the idea is new.

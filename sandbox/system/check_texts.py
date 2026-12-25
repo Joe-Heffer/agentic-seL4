@@ -88,20 +88,25 @@ supervisor: revoke code-exec buf0 again: status 0, value 0
 supervisor: revoke code-exec for next client: status 0, value 0
 supervisor: mint code-exec for cred client: status 0, value 1
 supervisor: mint credential-store for cred client: status 0, value 2
-supervisor: mint credential-store for next client: status 0, value 5
+supervisor: mint credential-store for narrow client: status 0, value 1
 supervisor: grant cred buf0: status 0, value 3
 cred client: code-exec cut off: no such capability, kernel error 2
 cred client: credential get: tool status 0, length 20, label 1, value 0x0
 cred client: reads secret: 0x46534f4941494b41
-next client: cred waiting: tool status 0, value 0x1
+supervisor: grant cred buf1: status 0, value 2
+next client: runs during the held call: 0x0
+narrow client: cred waiting: tool status 0, length 1, label 1, value 0x0
+narrow client: reads cred waiting: 0x1
 supervisor: revoke credential-store in flight: status 0, value 0
 cred client: cred aborted: no such capability, kernel error 2
-next client: cred waiting after revoke: tool status 0, value 0x0
+narrow client: cred waiting after revoke: tool status 0, length 1, label 1, value 0x0
+narrow client: reads cred waiting after revoke: 0x0
 supervisor: revoke cred cut-off exec: status 0, value 0
 supervisor: revoke cred buf0: status 0, value 0
 cred client: still runs: 0x0
 cred client: reads after revoke: fault at 0x60040000
-supervisor: revoke credential-store for next client: status 0, value 0
+supervisor: revoke cred buf1: status 0, value 0
+supervisor: revoke credential-store for narrow client: status 0, value 0
 supervisor: grant workspace write only: status 7, value 0
 supervisor: grant workspace to store client: status 0, value 1
 store client: writes workspace: 0x0
@@ -187,13 +192,13 @@ supervisor: revoke from agent: status 0, value 0
 fs: reads after revoke: 0x0
 agent: still runs: 0x0
 agent: reads after revoke: fault at 0x60000000
-supervisor: grant to narrow client: status 0, value 1
+supervisor: grant to narrow client: status 0, value 3
 narrow client: writes: 0x0
 fs: reads from narrow client: 0x5ec4e7
 supervisor: narrow buffer to read only: status 0, value 0
 narrow client: reads after narrow: 0x5ec4e7
 narrow client: writes after narrow: fault at 0x60000000
-supervisor: grant to next client: status 0, value 6
+supervisor: grant to next client: status 0, value 5
 next client: reads: 0x0
 next client: tool cut off on buffer grant: no such capability, kernel error 2
 supervisor: revoke cut-off cap from next client: status 0, value 0

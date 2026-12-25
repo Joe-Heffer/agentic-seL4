@@ -5,6 +5,10 @@
  * shared buffer (never in reply registers), so reading always requires a
  * labelled buffer grant that taints the reader immediately. Trusted for secret
  * isolation and labelling, and counted in metric P3.
+ *
+ * Tainted and untainted clients can both call this server, so nothing in a reply may
+ * depend on what another client did. The number of held calls does, so it goes through
+ * the labelled buffer too, and no client can end another's held call.
  */
 
 #include <agentic/credential_store.h>
@@ -17,50 +21,20 @@ static const char credentials[][AGENTIC_CRED_LEN + 1u] = {
 static const size_t credential_count = sizeof credentials / sizeof credentials[0];
 
 static bool held_active[AGENTIC_TOOL_CLIENTS];
-static uint64_t held_id[AGENTIC_TOOL_CLIENTS];
-
-static bool write_credential(uint64_t badge, uint64_t id)
+/* Put labelled data in the caller's buffer, and say so in the reply. */
+static void deliver(uint64_t badge, const uint8_t *data, size_t len,
+                    struct agentic_tool_reply *reply)
 {
-    uint8_t *buf = agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT);
+    volatile uint8_t *dst = agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT);
 
-    if (buf == NULL || id >= credential_count) {
-        return false;
+    if (dst == NULL) {
+        reply->status = AGENTIC_TOOL_REFUSED;
+        return;
     }
-    volatile uint8_t *dst = buf;
-    for (size_t i = 0; i < AGENTIC_CRED_LEN; i++) {
-        dst[i] = (uint8_t)credentials[id][i];
+    for (size_t i = 0; i < 32u; i++) {
+        dst[i] = i < len ? data[i] : 0;
     }
-    for (size_t i = AGENTIC_CRED_LEN; i < 32u; i++) {
-        dst[i] = 0;
-    }
-    return true;
-}
-
-static void handle_release(struct agentic_tool_reply *reply)
-{
-    uint64_t released = 0;
-
-    for (uint64_t b = 0; b < AGENTIC_TOOL_CLIENTS; b++) {
-        if (held_active[b] && agentic_tool_holds(b)) {
-            uint64_t id = held_id[b];
-            held_active[b] = false;
-            held_id[b] = 0;
-            if (write_credential(b, id)) {
-                struct agentic_tool_reply r = {AGENTIC_TOOL_OK, AGENTIC_CRED_LEN,
-                                               AGENTIC_CRED_LABEL, 0};
-                agentic_tool_answer(b, r);
-                released++;
-            } else {
-                struct agentic_tool_reply r = {AGENTIC_TOOL_FAILED, 0, 0, 0};
-                agentic_tool_answer(b, r);
-            }
-        } else {
-            held_active[b] = false;
-            held_id[b] = 0;
-        }
-    }
-    reply->status = AGENTIC_TOOL_OK;
-    reply->value = released;
+    *reply = (struct agentic_tool_reply){AGENTIC_TOOL_OK, len, AGENTIC_CRED_LABEL, 0};
 }
 
 static void handle(uint64_t badge, uint64_t arg, struct agentic_tool_reply *reply)
@@ -68,36 +42,18 @@ static void handle(uint64_t badge, uint64_t arg, struct agentic_tool_reply *repl
     uint64_t op = arg & ((1u << AGENTIC_CRED_OP_BITS) - 1u);
     uint64_t id = arg >> AGENTIC_CRED_OP_BITS;
 
-    if (op == AGENTIC_CRED_GET) {
-        if (!write_credential(badge, id)) {
-            reply->status = AGENTIC_TOOL_REFUSED;
-            return;
-        }
-        reply->status = AGENTIC_TOOL_OK;
-        reply->length = AGENTIC_CRED_LEN;
-        reply->label = AGENTIC_CRED_LABEL;
-        reply->value = 0;
-    } else if (op == AGENTIC_CRED_GET_WAIT) {
-        if (id >= credential_count || agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT) == NULL) {
-            reply->status = AGENTIC_TOOL_REFUSED;
-            return;
-        }
+    reply->status = AGENTIC_TOOL_REFUSED;
+    if (op == AGENTIC_CRED_GET && id < credential_count) {
+        deliver(badge, (const uint8_t *)credentials[id], AGENTIC_CRED_LEN, reply);
+    } else if (op == AGENTIC_CRED_HOLD && id < credential_count) {
         held_active[badge] = true;
-        held_id[badge] = id;
         reply->status = AGENTIC_TOOL_HELD;
-    } else if (op == AGENTIC_CRED_RELEASE) {
-        handle_release(reply);
     } else if (op == AGENTIC_CRED_WAITING) {
-        uint64_t count = 0;
+        uint8_t count = 0; /* a held call blocks its client, so far fewer than 256 */
         for (uint64_t b = 0; b < AGENTIC_TOOL_CLIENTS; b++) {
-            if (held_active[b] && agentic_tool_holds(b)) {
-                count++;
-            }
+            count += held_active[b];
         }
-        reply->status = AGENTIC_TOOL_OK;
-        reply->value = count;
-    } else {
-        reply->status = AGENTIC_TOOL_REFUSED;
+        deliver(badge, &count, sizeof count, reply);
     }
 }
 
@@ -109,10 +65,7 @@ static bool drain(uint64_t badge)
 
 static bool abort_client(uint64_t badge)
 {
-    if (badge < AGENTIC_TOOL_CLIENTS) {
-        held_active[badge] = false;
-        held_id[badge] = 0;
-    }
+    held_active[badge] = false;
     return true;
 }
 

@@ -1,0 +1,57 @@
+/*
+ * What a root task uses to create the system before it becomes the monitor. Any
+ * failure stops the system, since no domain has started.
+ */
+
+#ifndef AGENTIC_LOADER_H
+#define AGENTIC_LOADER_H
+
+#include <sel4/sel4.h>
+
+#include <agentic/core.h>
+#include <agentic/serve.h>
+
+#define PRIORITY_SUPERVISOR (AGENTIC_PRIORITY_TOOL + 1)
+#define PRIORITY_AGENT (AGENTIC_PRIORITY_TOOL - 1)
+
+/* Set up the allocators. Call this first. */
+void agentic_load_init(void);
+
+/* An empty slot in the root task's CSpace, and a new endpoint in one. */
+seL4_CPtr agentic_load_slot(void);
+seL4_CPtr agentic_load_endpoint(void);
+
+/* `extra_bits` is the size of a second CNode that the domain's addresses reach. */
+void agentic_load_domain(agentic_pd_id_t pd, const char *name, const char *image, uint8_t priority,
+                         seL4_CPtr fault, int extra_bits);
+void agentic_load_give(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr cap, seL4_CapRights_t rights,
+                       seL4_Word badge);
+void agentic_load_accept_grants(agentic_pd_id_t pd);
+
+/* Create a tool's endpoint, for a server that exists already, or with a new server.
+ * Each returns the endpoint. */
+seL4_CPtr agentic_load_tool(agentic_object_id_t object, agentic_pd_id_t server);
+seL4_CPtr agentic_load_tool_server(agentic_pd_id_t pd, agentic_object_id_t object,
+                                   const char *name, const char *image, seL4_CPtr reports);
+
+/* A buffer that the domains in the bit mask can be granted. Its server has it from
+ * the start. */
+void agentic_load_buffer(agentic_object_id_t object, agentic_pd_id_t server, uint32_t domains,
+                         seL4_Word vaddr);
+
+/* A buffer that a tool server uses for the clients whose badges select it. Call this
+ * once for each of the server's buffers, in the order of agentic_tool_buffer. */
+void agentic_load_tool_buffer(agentic_object_id_t object, agentic_pd_id_t server, uint32_t domains,
+                              seL4_Word vaddr);
+
+/* A store that the domains in the bit mask can be granted. It has no server. */
+void agentic_load_store(agentic_object_id_t object, uint32_t domains, seL4_Word vaddr,
+                        seL4_Word first_word);
+
+/* A page that a tool server writes and another domain reads, both from the start. */
+void agentic_load_sink(agentic_pd_id_t server, agentic_pd_id_t reader);
+
+seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd);
+void agentic_load_start(agentic_pd_id_t pd, bool tool);
+
+#endif /* AGENTIC_LOADER_H */

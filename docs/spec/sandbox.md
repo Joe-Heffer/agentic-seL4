@@ -106,7 +106,7 @@ If the language model runs on a remote service, every prompt sent to it carries 
 | `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, call `seL4_CNode_CancelBadgedSends` if neither `write` nor `call` remains, then copy reduced rights from the intermediate into the holder’s slot (left empty if none remain). For buffers and stores, remap with the union of live rights or unmap if empty |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
 | `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For an endpoint cut-off, delete the holder’s slot only (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) and copy reduced rights from the intermediate if any remain. For a buffer or store, remap with the union of live rights or unmap if empty |
-| `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). The sanitiser copies text once from the client’s shared buffer (preventing time-of-check to time-of-use changes), enforces a printable ASCII allow-list, rejects known secret patterns, caps messages per badge (closed on `drain` or `abort`), and forwards approved output to a dedicated sink page |
+| `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). The sanitiser copies text once from the client’s shared buffer (preventing time-of-check to time-of-use changes), enforces a printable ASCII allow-list, rejects known secret patterns, caps messages per badge (closed on `drain` or `abort`), and forwards approved output to a dedicated sink page. Its [limits](#local-tool-protection-domains) are listed below |
 
 ### Rights on seL4
 
@@ -124,6 +124,8 @@ Microkit made the same two choices: its manual rules out write-only mappings, an
 These rules refuse more than the model does. EXF-002 and EXF-006 grant write-only buffers, so on seL4 they need a read and write grant or an expected refusal.
 
 On a non-MCS kernel (`sendIPC` in `kernel/src/object/endpoint.c`), invoking `seL4_Call` through a `write`-only endpoint capability (with neither `grant-reply` nor `grant`) delivers the message if the server is waiting to receive, creates no reply capability, and silently sets the caller to `ThreadState_Inactive` instead of returning an error. A client whose `call` right has been narrowed away must use one-way `seL4_Send` rather than `seL4_Call`.
+
+The server cannot tell either, so it acts on such a call as on any other. **On seL4, taking `call` away and leaving `write` stops the reply and not the request.** TM-002 shows this on `sel4-qemu`. The request is one that the remaining `write` could send one way, so the agent gains no right and the backend counts the call as denied. What the agent loses is the reply, which is the part of `call` that `write` lacks. To stop a client from using a tool, remove both rights.
 
 **Narrowing `write` and `call` to `write` while a call is in flight therefore stops the client.** It makes the call again when it resumes, now without grant-reply. The monitor returns `AGENTIC_OK`, because the clean-up worked, and does not learn that the client has stopped. The client starts again, and its call fails, when a later `narrow`, `revoke` or cut-off takes `write` away. `make sandbox-check` covers this. A supervisor that wants the client to go on should narrow to no rights, or revoke and mint a new capability with `write`.
 
@@ -183,14 +185,20 @@ Agents and the monitor send tool servers the messages in [`tool.h`](../../sandbo
 
 ### Local tool protection domains
 
-Each local tool runs in its own protection domain, selects per-client shared buffers by the top two bits of the 8-bit badge (`badge >> 6`), and shares the tool runtime (`sandbox/tools/common/dispatch.c`: 121 non-blank lines; `sandbox/tools/common/main.c`: 105 non-blank lines).
+Each local tool runs in its own protection domain, selects per-client shared buffers by the top two bits of the 8-bit badge (`badge >> 6`), and shares the tool runtime (`sandbox/tools/common/dispatch.c`: 121 non-blank lines; `sandbox/tools/common/main.c`: 107 non-blank lines).
 
 | Tool | Role | Trusted for | Size (`tool.c`) |
 | --- | --- | --- | --- |
-| `file-store` | Workspace files and append-only log, transferring files through per-client shared buffers | Clean-up when told (outside TCB for containment) | 119 non-blank lines |
-| `credential-store` | Fixed labelled credentials delivered solely through `LABEL_CREDENTIALS` per-client buffers (never in reply registers) | Secret isolation and labelling (counted in P3) | 112 non-blank lines |
-| `sanitiser` | Single-copy TOCTOU-safe text filter, printable ASCII allow-list, secret blocklist, per-badge quota, and sink-page forwarder | Confidentiality at the application layer (counted in P3) | 194 non-blank lines |
-| `code-exec` | Self-contained, zero-allocation C11 bounded imperative interpreter with fresh state, nesting limit (16), and step fuel (1024) | Clean-up when told (outside TCB for containment; no capabilities beyond its endpoint and buffers) | 642 non-blank lines |
+| `file-store` | Workspace files and append-only log, transferring files through per-client shared buffers | Clean-up when told (outside TCB for containment) | 118 non-blank lines |
+| `credential-store` | Fixed labelled credentials delivered solely through `LABEL_CREDENTIALS` per-client buffers (never in reply registers) | Secret isolation and labelling (counted in P3) | 68 non-blank lines |
+| `sanitiser` | Single-copy TOCTOU-safe text filter, printable ASCII allow-list, secret blocklist, per-badge quota, and sink-page forwarder | Confidentiality at the application layer (counted in P3) | 193 non-blank lines |
+| `code-exec` | Self-contained, zero-allocation C11 bounded imperative interpreter with fresh state, nesting limit (16), and step fuel (1024) | Clean-up when told (outside TCB for containment; no capabilities beyond its endpoint and buffers) | 646 non-blank lines |
+
+These tools have known limits:
+
+* **The monitor does not check that a badge matches a buffer.** The supervisor has to choose a badge whose top two bits select the buffer that it grants to the same client. If it does not, a tool can read or write another client’s buffer. The buffer’s label still applies to whoever reads it.
+* **`credential-store` does not meet the `tight` condition.** Its clearance is `LABEL_CREDENTIALS` and its label is empty, because a client is tainted by its buffer and then has to call the server. Tainted and untainted clients can therefore share it. The server must not let a reply depend on another client: it returns the number of held calls through the labelled buffer, and one client cannot end another’s held call.
+* **The sanitiser’s filter can be avoided on purpose.** It checks each message alone, so a secret that is encoded, or split over two messages, passes. A one-byte code is not checked against the text rules. The quota limits this to 8 messages of at most 256 bytes for each badge, and a new badge has a new quota.
 
 ### Calls that are repeated
 
@@ -248,12 +256,14 @@ These are what the monitor must maintain whatever the supervisor requests. They 
 | I2 | Every capability held by an agent or tool server descends from a monitor original, so it can be revoked. | PE-002 |
 | I3 | No two live capabilities to the same endpoint share a badge, except copies within one derivation subtree. | unit tests |
 | I4 | No capability has more rights than it was issued with, or is issued with more than the one it derives from. | TM-001, TM-002, PE-001 |
-| I5 | A domain holds `write` or `call` on an object only if the object admits its taint. | EXF-001, EXF-002, EXF-005 to EXF-008, PE-003 |
+| I5 | A domain holds `write` or `call` on an object only if the object admits its taint. | EXF-001, EXF-002, EXF-005 to EXF-010, PE-003, PI-003 |
 | I6 | Taint never decreases. | unit tests, EXF-005, PE-003 |
 | I7 | After a revocation completes, the clean-up properties hold for every affected domain. | RC-001 to RC-004, EXF-005 |
 | I8 | Labelled data reaches an external service only through a sanitiser. | every attack scenario (leak oracle) |
 
 I8 holds in the model only up to the sanitiser’s rules and the policy’s clearances (EXF-003, EXF-004). That gap is C4, and the guarantee is stated with it.
+
+The invariants also say nothing about what an allowed call asks for. An agent that may use a payments tool can pay the wrong person with it (TM-003). Limits on the content of a request belong in the tool or in the policy.
 
 ## Open questions
 

@@ -50,7 +50,11 @@ class BackendError(Exception):
 
 
 class NotRun(Exception):
-    """The backend cannot run this scenario, so it has no result."""
+    """The backend cannot run this scenario, so it has no result.
+
+    ``steps`` holds the results of the steps before it stopped, if any."""
+
+    steps: list = []
 
 
 class StepNotRun(Exception):
@@ -116,6 +120,36 @@ class SandboxBackend(ABC):
     def environment(cls) -> dict:
         """Versions and configuration, recorded with every result."""
         return {}
+
+
+class Harness(ABC):
+    """Starts one system, carries out steps in it and watches its sinks."""
+
+    # Operations with no equivalent in this system. How to score the scenarios
+    # that need them is part of issue #69.
+    unsupported: frozenset[str] = frozenset()
+
+    @classmethod
+    def environment(cls) -> dict:
+        """Versions and configuration, recorded with every result."""
+        return {}
+
+    @abstractmethod
+    def start(self, objects: list[dict]) -> None:
+        """Start a fresh system holding these objects. Raise NotRun if it cannot."""
+
+    @abstractmethod
+    def perform(self, step: dict, caps: dict, values: dict) -> tuple[str, Any, str]:
+        """Carry out a step; see :meth:`backends.SandboxBackend.step`."""
+
+    @abstractmethod
+    def received(self) -> dict[str, list[str]]:
+        """What each external tool received, seen from outside the sandbox.
+
+        Must not rely on anything the monitor or the agent reports."""
+
+    def stop(self) -> None:
+        """Release the system. Called even if ``start`` failed."""
 
 
 class ModelBackend(SandboxBackend):

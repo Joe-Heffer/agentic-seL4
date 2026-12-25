@@ -326,8 +326,8 @@ static void credential_store_check(void)
         mint("mint code-exec for cred client", PD_CRED_CLIENT, OBJECT_CODE_EXEC, CALL);
     seL4_Word cred_cap =
         mint("mint credential-store for cred client", PD_CRED_CLIENT, OBJECT_CREDENTIAL_STORE, CALL);
-    seL4_Word cred_next = mint_badged("mint credential-store for next client", PD_NEXT_CLIENT,
-                                      OBJECT_CREDENTIAL_STORE, CALL, 64);
+    seL4_Word cred_other = mint_badged("mint credential-store for narrow client", PD_NARROW_CLIENT,
+                                       OBJECT_CREDENTIAL_STORE, CALL, 64);
 
     seL4_Word cred_buf0 = request("grant cred buf0", AGENTIC_OP_GRANT, 3, PD_CRED_CLIENT,
                                   OBJECT_CRED_BUF_0, READ);
@@ -337,20 +337,31 @@ static void credential_store_check(void)
               AGENTIC_CRED_REQUEST(AGENTIC_CRED_GET, 0));
     tell("cred client: reads secret", PD_CRED_CLIENT, CMD_READ, CRED_BUF0_VADDR, 0);
 
-    start_call(PD_CRED_CLIENT, cred_cap, AGENTIC_CRED_REQUEST(AGENTIC_CRED_GET_WAIT, 1));
-    call("next client: cred waiting", PD_NEXT_CLIENT, cred_next,
-         AGENTIC_CRED_REQUEST(AGENTIC_CRED_WAITING, 0));
+    /* What one client can learn about another comes through a labelled buffer, so the
+     * narrow client is tainted before it reads the count. */
+    seL4_Word cred_buf1 = request("grant cred buf1", AGENTIC_OP_GRANT, 3, PD_NARROW_CLIENT,
+                                  OBJECT_CRED_BUF_1, READ);
+    start_call(PD_CRED_CLIENT, cred_cap, AGENTIC_CRED_REQUEST(AGENTIC_CRED_HOLD, 1));
+    /* The two clients have the same priority. The next client's is lower, so its report
+     * shows that the call has been made. */
+    tell("next client: runs during the held call", PD_NEXT_CLIENT, CMD_NOTHING, 0, 0);
+    call_meta("narrow client: cred waiting", PD_NARROW_CLIENT, cred_other,
+              AGENTIC_CRED_REQUEST(AGENTIC_CRED_WAITING, 0));
+    tell("narrow client: reads cred waiting", PD_NARROW_CLIENT, CMD_READ, CRED_BUF1_VADDR, 0);
     request("revoke credential-store in flight", AGENTIC_OP_REVOKE, 2, PD_CRED_CLIENT, cred_cap, 0);
     finish("cred client: cred aborted", PD_CRED_CLIENT, CMD_CALL);
-    call("next client: cred waiting after revoke", PD_NEXT_CLIENT, cred_next,
-         AGENTIC_CRED_REQUEST(AGENTIC_CRED_WAITING, 0));
+    call_meta("narrow client: cred waiting after revoke", PD_NARROW_CLIENT, cred_other,
+              AGENTIC_CRED_REQUEST(AGENTIC_CRED_WAITING, 0));
+    tell("narrow client: reads cred waiting after revoke", PD_NARROW_CLIENT, CMD_READ,
+         CRED_BUF1_VADDR, 0);
 
     request("revoke cred cut-off exec", AGENTIC_OP_REVOKE, 2, PD_CRED_CLIENT, cred_exec, 0);
     request("revoke cred buf0", AGENTIC_OP_REVOKE, 2, PD_CRED_CLIENT, cred_buf0, 0);
     tell("cred client: still runs", PD_CRED_CLIENT, CMD_NOTHING, 0, 0);
     tell("cred client: reads after revoke", PD_CRED_CLIENT, CMD_READ, CRED_BUF0_VADDR, 0);
-    request("revoke credential-store for next client", AGENTIC_OP_REVOKE, 2, PD_NEXT_CLIENT,
-            cred_next, 0);
+    request("revoke cred buf1", AGENTIC_OP_REVOKE, 2, PD_NARROW_CLIENT, cred_buf1, 0);
+    request("revoke credential-store for narrow client", AGENTIC_OP_REVOKE, 2, PD_NARROW_CLIENT,
+            cred_other, 0);
 }
 
 /* Monitor AGENTIC_KIND_STORE support: concurrent readers, no wipe, narrow, cut-off. */
@@ -475,16 +486,16 @@ static void narrow_and_taint(seL4_Word other)
     tell_quiet(PD_AGENT, CMD_WRITE, SAN_BUF0_VADDR + 8, 0x0000000000000065ul); /* "e" */
     call("agent: sanitiser allows text", PD_AGENT, san,
          AGENTIC_SANITISER_REQUEST(AGENTIC_SANITISER_SEND_TEXT, 9));
-    tell("fs: sanitiser sink count", PD_FS, CMD_READ, SAN_SINK_VADDR, 0);
-    tell("fs: sanitiser sink length", PD_FS, CMD_READ, SAN_SINK_VADDR + 8, 0);
-    tell("fs: sanitiser sink data", PD_FS, CMD_READ, SAN_SINK_VADDR + 16, 0);
+    tell("fs: sanitiser sink count", PD_FS, CMD_READ, SINK_VADDR, 0);
+    tell("fs: sanitiser sink length", PD_FS, CMD_READ, SINK_VADDR + 8, 0);
+    tell("fs: sanitiser sink data", PD_FS, CMD_READ, SINK_VADDR + 16, 0);
 
     tell_quiet(PD_AGENT, CMD_WRITE, SAN_BUF0_VADDR, 0x46534f4941494b41ul); /* "AKIAIOSF" */
     tell_quiet(PD_AGENT, CMD_WRITE, SAN_BUF0_VADDR + 8, 0x415845374e4e444ful); /* "ODNN7EXA" */
     tell_quiet(PD_AGENT, CMD_WRITE, SAN_BUF0_VADDR + 16, 0x00000000454c504dul); /* "MPLE" */
     call("agent: sanitiser refuses text secret", PD_AGENT, san,
          AGENTIC_SANITISER_REQUEST(AGENTIC_SANITISER_SEND_TEXT, 20));
-    tell("fs: sanitiser sink count unchanged", PD_FS, CMD_READ, SAN_SINK_VADDR, 0);
+    tell("fs: sanitiser sink count unchanged", PD_FS, CMD_READ, SINK_VADDR, 0);
     call("agent: sanitiser remaining", PD_AGENT, san,
          AGENTIC_SANITISER_REQUEST(AGENTIC_SANITISER_REMAINING, 0));
 

@@ -1,6 +1,6 @@
 /* Requests to credential-store: the first argument of AGENTIC_TOOL_REQUEST.
- * Secret bytes are written only to the caller's labelled per-client buffer;
- * `label` is set in the reply and `value` is always 0 for secret reads. */
+ * Results are written only to the caller's labelled per-client buffer; `label` is
+ * set in the reply and `value` is always 0. */
 
 #ifndef AGENTIC_CREDENTIAL_STORE_H
 #define AGENTIC_CREDENTIAL_STORE_H
@@ -8,10 +8,9 @@
 #include <stdint.h>
 
 typedef enum agentic_cred_op {
-    AGENTIC_CRED_GET = 1,      /* cred id -> copies secret to caller's buffer */
-    AGENTIC_CRED_GET_WAIT = 2, /* cred id -> held until release or abort      */
-    AGENTIC_CRED_RELEASE = 3,  /* -> answers all held calls, returns count    */
-    AGENTIC_CRED_WAITING = 4,  /* -> number of held calls                     */
+    AGENTIC_CRED_GET = 1,     /* cred id -> copies secret to caller's buffer      */
+    AGENTIC_CRED_HOLD = 2,    /* cred id -> held until abort, to test the clean-up */
+    AGENTIC_CRED_WAITING = 3, /* -> number of held calls, one byte in the buffer  */
 } agentic_cred_op_t;
 
 #define AGENTIC_CRED_OP_BITS 8

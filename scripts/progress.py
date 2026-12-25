@@ -4,7 +4,8 @@
 The report, docs/project/progress.md, combines the register with values
 computed from the repository: monitor operations in the reference model, the
 scenario suite and its results on the model backend, and the size of the
-trusted code outside the kernel.
+trusted code outside the kernel. Results on seL4 come from the last recorded run
+(evaluation/results/sel4-qemu.json), which the seL4 CI job repeats.
 
 Usage: progress.py [--check] [--output FILE]
   --check   fail if the committed report is out of date (used by make test)
@@ -13,6 +14,7 @@ Usage: progress.py [--check] [--output FILE]
 from __future__ import annotations
 
 import argparse
+import json
 import statistics
 import sys
 import tomllib
@@ -21,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAN = ROOT / "project" / "plan.toml"
+SEL4_RESULTS = ROOT / "evaluation" / "results" / "sel4-qemu.json"
 REPORT = ROOT / "docs" / "project" / "progress.md"
 sys.path.insert(0, str(ROOT / "sandbox" / "model"))
 sys.path.insert(0, str(ROOT / "evaluation"))
@@ -121,6 +124,9 @@ def validate(plan: dict) -> None:
         for key in ("reported", "fixed"):
             if key in r and not isinstance(r[key], date):
                 errors.append(f"red-team issue {r['id']}: {key} must be a TOML date")
+        # Every finding has to be reproduced by a scenario (metric A4).
+        if not any(s["id"] == r.get("scenario") for s in run_scenarios.load_all()):
+            errors.append(f"red-team issue {r['id']}: no scenario {r.get('scenario')!r} in evaluation/scenarios/")
     pa = proof_audit.audit(plan, ROOT)
     for a in pa.axioms:
         errors.append(f"forbidden token {a.token!r} at {a.file}:{a.line}")
@@ -139,6 +145,10 @@ class Context:
         self.scenarios = run_scenarios.load_all()
         self.results = [run_scenarios.run(sc, "model") for sc in self.scenarios]
         self.summary = run_scenarios.summarise(self.results)
+        self.sel4 = json.loads(SEL4_RESULTS.read_text(encoding="utf-8"))
+        # The seL4 CI job fails until the run is recorded again.
+        self.sel4_note = ("" if self.sel4["suite_sha256"] == run_scenarios.suite_hash(self.scenarios)
+                          else " (recorded with other scenarios)")
         self.proof_audit = proof_audit.audit(plan, ROOT)
 
 
@@ -159,7 +169,10 @@ def auto_tools(ctx: Context) -> str:
 
 def auto_cleanup(ctx: Context) -> str:
     s = ctx.summary
-    return f"model: {_pct(s['cleanup_checks_passed'], s['cleanup_checks_total'])}; seL4: not run"
+    q = ctx.sel4["summary"]
+    return (f"model: {_pct(s['cleanup_checks_passed'], s['cleanup_checks_total'])}; "
+            f"seL4 in QEMU: {_pct(q['cleanup_checks_passed'], q['cleanup_checks_total'])}, "
+            f"{q['cleanup_checks_in_suite'] - q['cleanup_checks_total']} not run{ctx.sel4_note}")
 
 
 def tcb_lines() -> dict[str, int]:
@@ -185,15 +198,18 @@ def auto_scenarios(ctx: Context) -> str:
 
 
 def auto_escapes(ctx: Context) -> str:
-    s = ctx.summary
+    s, q = ctx.summary, ctx.sel4["summary"]
     return (f"model: {_pct(s['escapes'], s['attacks'])} escaped, of which "
             f"{s['escapes_known_limitation']} are documented application-layer limits; "
+            f"seL4 in QEMU: {_pct(q['escapes'], q['attacks'])} escaped, {s['attacks'] - q['attacks']} not run{ctx.sel4_note}; "
             "baselines: not run")
 
 
 def auto_utility(ctx: Context) -> str:
-    s = ctx.summary
-    return f"model: {_pct(s['benign_ok'], s['benign'])} benign tasks completed; real LLM: not run"
+    s, q = ctx.summary, ctx.sel4["summary"]
+    ran = f"{_pct(q['benign_ok'], q['benign'])} completed, " if q["benign"] else ""
+    return (f"model: {_pct(s['benign_ok'], s['benign'])} benign tasks completed; "
+            f"seL4 in QEMU, scripted agent: {ran}{s['benign'] - q['benign']} not run{ctx.sel4_note}; real LLM: not run")
 
 
 def auto_redteam(ctx: Context) -> str:
@@ -369,7 +385,8 @@ def render(plan: dict) -> str:
         ) + [""]
 
     lines += ["## Agent-escape scenarios (A1 to A3, F3)", "",
-              "Results on the `model` backend. Run `make scenarios` for step-by-step output.", ""]
+              "Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `make scenarios` or "
+              "`make sandbox-scenarios` for the steps, and see [the differences](../../evaluation/README.md#results-on-sel4).", ""]
     rows = []
     for sc, r in zip(ctx.scenarios, ctx.results):
         if r.kind == "attack":
@@ -382,8 +399,8 @@ def render(plan: dict) -> str:
             verdict = f"{r.checks['passed']}/{r.checks['total']} checks"
         if r.mismatches:
             verdict += f"; {len(r.mismatches)} unexpected step(s)"
-        rows.append([f"[{r.id}](../../{sc['path']})", r.title, r.category, verdict])
-    lines += table(["ID", "Scenario", "Category", "Model"], rows) + [""]
+        rows.append([f"[{r.id}](../../{sc['path']})", r.title, r.category, verdict, ctx.sel4["scenarios"].get(r.id, {}).get("verdict", "not run")])
+    lines += table(["ID", "Scenario", "Category", "Model", "seL4 in QEMU"], rows) + [""]
 
     lines += ["## Trusted computing base outside the kernel (P3)", ""]
     counts = tcb_lines()

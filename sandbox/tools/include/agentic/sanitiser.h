@@ -25,7 +25,7 @@ typedef enum agentic_sanitiser_op {
 struct agentic_sanitiser_sink {
     volatile uint64_t count;
     volatile uint64_t length;
-    uint8_t data[AGENTIC_SANITISER_MAX_BYTES];
+    volatile uint8_t data[AGENTIC_SANITISER_MAX_BYTES];
 };
 
 #endif /* AGENTIC_SANITISER_H */

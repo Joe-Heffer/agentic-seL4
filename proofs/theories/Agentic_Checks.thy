@@ -11,7 +11,7 @@
  *)
 
 theory Agentic_Checks
-  imports Agentic_Dynamic_Flow Agentic_Preservation
+  imports Agentic_Dynamic_Flow Agentic_Declassification Agentic_Preservation
 begin
 
 section \<open>THM-01 to THM-07\<close>
@@ -217,6 +217,178 @@ proof -
   then show ?thesis using full_reachable full_step by blast
 qed
 
+section \<open>THM-08\<close>
+
+text \<open>
+  One domain p, a tool and a store that carry labels, and a store named out that the
+  observer sees. No object is a sanitiser, so nothing is released, and a step that the
+  observer notices breaks the theorem.
+\<close>
+
+definition d_config :: "label \<Rightarrow> config" where
+  "d_config C \<equiv> \<lparr>g_kind = [''tool'' \<mapsto> Tool, ''store'' \<mapsto> Store, ''out'' \<mapsto> Store],
+    g_label = \<lambda>x. if x = ''tool'' then {''a''} else if x = ''store'' then {''b''} else {},
+    g_clear = \<lambda>x. if x = ''out'' then Some C else if x = ''tool'' then Some {''a''}
+      else if x = ''store'' then Some {''b''} else Some {},
+    g_server = \<lambda>_. None, g_san = \<lambda>_. None, g_answer = \<lambda>_ r _. [r]\<rparr>"
+
+definition d_cap :: "obj_id \<Rightarrow> right set \<Rightarrow> badge option \<Rightarrow> kcap" where
+  "d_cap x R b \<equiv> \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = b, k_line = []\<rparr>"
+
+definition d_state :: "label \<Rightarrow> (nat \<Rightarrow> kcap option) \<Rightarrow> message list \<Rightarrow> sys" where
+  "d_state l caps ms \<equiv> (yboot (\<lambda>_. '''') (\<lambda>_. ''''))\<lparr>
+    y_taint := \<lambda>q. if q = ''p'' then l else {}, y_caps := \<lambda>q. if q = ''p'' then caps else Map.empty,
+    y_next := \<lambda>_. 3, y_calls := \<lambda>x. if x = ''tool'' then ms else []\<rparr>"
+
+lemmas d_defs = d_config_def d_cap_def d_state_def yboot_def
+
+lemma d_tight: "tight_config (d_config {})"
+  by (simp add: tight_config_def open_sanitisers_def d_config_def)
+
+lemma d_sole: "sole_caller (d_state l caps [])"
+  by (simp add: sole_caller_def d_state_def)
+
+lemma d_taint: "y_taint (d_state l caps ms) ''p'' = l"
+  by (simp add: d_state_def)
+
+lemma d_no_release: "release (d_config C) prog e s \<noteq> Some r"
+  by (simp add: release_def d_config_def split: sys_event.split dom_action.split option.split)
+
+lemma d_idle_ok: "sys_ok (d_config {}) (d_state l Map.empty [])"
+  by (auto simp: sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def client_def d_defs)
+
+text \<open>A domain that may write to out, although it is tainted.\<close>
+
+definition d_writer :: sys where
+  "d_writer \<equiv> d_state {''a''} [1 \<mapsto> d_cap ''out'' {Write} None] []"
+
+lemma d_write:
+  "\<not> ylow (d_config C) {} d_writer (ystep (d_config C) (\<lambda>_ _ _ _. DWrite 1 ''x'') (Go ''p'') d_writer)"
+proof
+  let ?t = "ystep (d_config C) (\<lambda>_ _ _ _. DWrite 1 ''x'') (Go ''p'') d_writer"
+  assume "ylow (d_config C) {} d_writer ?t"
+  then have "yobj_view (d_config C) {} d_writer ''out'' = yobj_view (d_config C) {} ?t ''out''" by (rule ylow_objD)
+  then show False by (simp add: yobj_view_def d_writer_def d_defs is_mem_def tell_def Let_def)
+qed
+
+lemma d_writer_ok: "sys_ok (d_config {''a''}) d_writer"
+  by (auto simp: sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def client_def d_writer_def d_defs
+      clears_def monitor_pd_def split: if_split_asm)
+
+text \<open>
+  The call of r is in flight, but only p holds the capability with its badge. When p
+  reads the store, p loses that capability, and the call of r is aborted.
+\<close>
+
+definition d_shared :: sys where
+  "d_shared \<equiv> d_state {''a''} [1 \<mapsto> d_cap ''tool'' {Call} (Some 7), 2 \<mapsto> d_cap ''store'' {Read} None]
+    [(7, ''r'', ''hello'')]"
+
+lemma d_shared_ok: "sys_ok (d_config {}) d_shared"
+proof -
+  have "holds d_shared ''p'' ''tool'' 7 Call"
+    unfolding holds_def d_shared_def by (rule exI[of _ 1]) (simp add: d_defs)
+  then have "\<exists>q. holds d_shared q ''tool'' 7 Call" by blast
+  then have "messages_ok (d_config {}) d_shared"
+    unfolding messages_ok_def by (simp add: d_shared_def d_defs monitor_pd_def)
+  then show ?thesis
+    by (auto simp: sys_ok_def caps_ok_def lines_ok_def one_client_def client_def d_shared_def d_defs
+        clears_def outbound_def monitor_pd_def split: if_split_asm)
+qed
+
+lemma d_abort: "\<not> ylow (d_config {}) {} d_shared (ystep (d_config {}) (\<lambda>_ _ _ _. DRead 2) (Go ''p'') d_shared)"
+proof
+  let ?t = "ystep (d_config {}) (\<lambda>_ _ _ _. DRead 2) (Go ''p'') d_shared"
+  have t: "y_calls ?t ''tool'' = []" "y_taint ?t ''r'' = {}"
+    by (simp_all add: raise_def settle_calls holds_def d_shared_def d_defs is_mem_def tell_def cut_kcap_def
+        clears_def monitor_pd_def Let_def)
+  have s: "y_calls d_shared ''tool'' = [(7, ''r'', ''hello'')]" "y_taint d_shared ''r'' = {}"
+    by (simp_all add: d_shared_def d_state_def)
+  assume "ylow (d_config {}) {} d_shared ?t"
+  then have "ydom_view {} d_shared ''r'' = ydom_view {} ?t ''r''" by (rule ylow_domD)
+  then have "(\<lambda>x. filter (\<lambda>m. fst (snd m) = ''r'') (y_calls d_shared x)) =
+      (\<lambda>x. filter (\<lambda>m. fst (snd m) = ''r'') (y_calls ?t x))"
+    using s(2) t(2) unfolding ydom_view_def by (simp del: ystep.simps)
+  from fun_cong[OF this, of "''tool''"] show False unfolding s(1) t(1) by simp
+qed
+
+lemma check_sanitised_declassification:
+  fixes g :: config and s :: sys and p :: pd_id and L :: label and prog :: "pd_id \<Rightarrow> program"
+  assumes "sys_ok g s" and "sole_caller s" and "tight_config g" and "\<not> y_taint s p \<subseteq> L"
+    and "\<not> ylow g L s (ystep g prog (Go p) s)"
+  shows "\<exists>snk d x ok.
+    release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+    ylow g L (put snk d s) (ystep g prog (Go p) s)"
+  by (fact sanitised_declassification[OF assms])
+
+lemma check_sanitised_declassification_nonvacuous:
+  fixes v :: string
+  shows "sys_ok x_config (yrun x_config x_agent x_before (yboot (x_data v) (\<lambda>_. '''')))"
+    and "sole_caller (yrun x_config x_agent x_before (yboot (x_data v) (\<lambda>_. '''')))"
+    and "tight_config x_config"
+    and "\<not> y_taint (yrun x_config x_agent x_before (yboot (x_data v) (\<lambda>_. ''''))) ''agent'' \<subseteq> {}"
+    and "\<not> ylow x_config {} (yrun x_config x_agent x_before (yboot (x_data v) (\<lambda>_. '''')))
+      (ystep x_config x_agent (Go ''agent'') (yrun x_config x_agent x_before (yboot (x_data v) (\<lambda>_. ''''))))"
+  by (fact sanitised_declassification_nonvacuous)+
+
+lemma needed_sys_ok:
+  "\<not> (\<forall>g s p L prog. sole_caller s \<and> tight_config g \<and> (\<not> y_taint s p \<subseteq> L) \<and> (\<not> ylow g L s (ystep g prog (Go p) s)) \<longrightarrow>
+     (\<exists>snk d x ok. release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+       ylow g L (put snk d s) (ystep g prog (Go p) s)))"
+proof -
+  have "\<not> y_taint d_writer ''p'' \<subseteq> {}" "sole_caller d_writer" by (simp_all add: d_writer_def d_taint d_sole)
+  then show ?thesis using d_tight d_write[of "{}"]
+    by - (rule notI, drule spec[of _ "d_config {}"], drule spec[of _ d_writer], drule spec[of _ "''p''"], drule spec[of _ "{}"],
+      drule spec[of _ "\<lambda>_ _ _ _. DWrite 1 ''x''"], simp add: d_no_release del: ystep.simps)
+qed
+
+lemma needed_sole_caller:
+  "\<not> (\<forall>g s p L prog. sys_ok g s \<and> tight_config g \<and> (\<not> y_taint s p \<subseteq> L) \<and> (\<not> ylow g L s (ystep g prog (Go p) s)) \<longrightarrow>
+     (\<exists>snk d x ok. release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+       ylow g L (put snk d s) (ystep g prog (Go p) s)))"
+proof -
+  have "\<not> y_taint d_shared ''p'' \<subseteq> {}" by (simp add: d_shared_def d_taint)
+  then show ?thesis using d_shared_ok d_tight d_abort
+    by - (rule notI, drule spec[of _ "d_config {}"], drule spec[of _ d_shared], drule spec[of _ "''p''"], drule spec[of _ "{}"],
+      drule spec[of _ "\<lambda>_ _ _ _. DRead 2"], simp add: d_no_release del: ystep.simps)
+qed
+
+lemma needed_tight_config:
+  "\<not> (\<forall>g s p L prog. sys_ok g s \<and> sole_caller s \<and> (\<not> y_taint s p \<subseteq> L) \<and> (\<not> ylow g L s (ystep g prog (Go p) s)) \<longrightarrow>
+     (\<exists>snk d x ok. release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+       ylow g L (put snk d s) (ystep g prog (Go p) s)))"
+proof -
+  have "\<not> y_taint d_writer ''p'' \<subseteq> {}" "sole_caller d_writer" by (simp_all add: d_writer_def d_taint d_sole)
+  then show ?thesis using d_writer_ok d_write[of "{''a''}"]
+    by - (rule notI, drule spec[of _ "d_config {''a''}"], drule spec[of _ d_writer], drule spec[of _ "''p''"], drule spec[of _ "{}"],
+      drule spec[of _ "\<lambda>_ _ _ _. DWrite 1 ''x''"], simp add: d_no_release del: ystep.simps)
+qed
+
+lemma needed_above_observer:
+  "\<not> (\<forall>g s p L prog. sys_ok g s \<and> sole_caller s \<and> tight_config g \<and> (\<not> ylow g L s (ystep g prog (Go p) s)) \<longrightarrow>
+     (\<exists>snk d x ok. release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+       ylow g L (put snk d s) (ystep g prog (Go p) s)))"
+proof -
+  let ?s = "d_state {} Map.empty []"
+  let ?t = "ystep (d_config {}) (\<lambda>_ _ _ _. DRead 1) (Go ''p'') ?s"
+  have "ydom_view {} ?s ''p'' \<noteq> ydom_view {} ?t ''p''" by (simp add: ydom_view_def d_defs tell_def)
+  then have "\<not> ylow (d_config {}) {} ?s ?t" using ylow_domD by blast
+  then show ?thesis using d_idle_ok[of "{}"] d_sole[of "{}" Map.empty] d_tight
+    by - (rule notI, drule spec[of _ "d_config {}"], drule spec[of _ "d_state {} Map.empty []"], drule spec[of _ "''p''"], drule spec[of _ "{}"],
+      drule spec[of _ "\<lambda>_ _ _ _. DRead 1"], simp add: d_no_release del: ystep.simps)
+qed
+
+lemma needed_visible_change:
+  "\<not> (\<forall>g s p L prog. sys_ok g s \<and> sole_caller s \<and> tight_config g \<and> (\<not> y_taint s p \<subseteq> L) \<longrightarrow>
+     (\<exists>snk d x ok. release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+       ylow g L (put snk d s) (ystep g prog (Go p) s)))"
+proof -
+  have "\<not> y_taint (d_state {''a''} Map.empty []) ''p'' \<subseteq> {}" by (simp add: d_taint)
+  then show ?thesis using d_idle_ok[of "{''a''}"] d_sole[of "{''a''}" Map.empty] d_tight
+    by - (rule notI, drule spec[of _ "d_config {}"], drule spec[of _ "d_state {''a''} Map.empty []"], drule spec[of _ "''p''"], drule spec[of _ "{}"],
+      drule spec[of _ "\<lambda>_ _ _ _. DIdle"], simp add: d_no_release del: ystep.simps)
+qed
+
 section \<open>THM-12\<close>
 
 lemma check_dynamic_permission_noninterference:
@@ -296,6 +468,8 @@ ML \<open>
       check_taint_monotonic check_taint_monotonic_nonvacuous needed_steps_taint
       check_revocation_cleanup check_revocation_cleanup_nonvacuous
       needed_reachable_cleanup needed_step_cleanup needed_live_cleanup
+      check_sanitised_declassification check_sanitised_declassification_nonvacuous
+      needed_sys_ok needed_sole_caller needed_tight_config needed_above_observer needed_visible_change
       check_dynamic_permission_noninterference
       check_dynamic_permission_noninterference_nonvacuous
       needed_tight needed_flow_ok_s needed_flow_ok_t needed_low_equiv};
@@ -465,6 +639,10 @@ ML \<open>
     @{thms revocation_cleanup}
     @{thms revocation_cleanup_nonvacuous}
     @{thms needed_reachable_cleanup needed_step_cleanup needed_live_cleanup};
+  check_statement "THM-08"
+    @{thms sanitised_declassification}
+    @{thms sanitised_declassification_nonvacuous}
+    @{thms needed_sys_ok needed_sole_caller needed_tight_config needed_above_observer needed_visible_change};
   check_statement "THM-12"
     @{thms dynamic_permission_noninterference}
     @{thms dynamic_permission_noninterference_nonvacuous}

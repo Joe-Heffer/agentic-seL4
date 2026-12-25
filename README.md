@@ -100,6 +100,7 @@ Other targets:
 | `docs-site/`, `mkdocs.yml` | GitHub Pages documentation site configuration, landing page, assets and MkDocs hook |
 | `scripts/build_docs.py` | Stages Markdown, rewrites relative links, validates anchors/nav and runs MkDocs |
 | `.github/workflows/` | seL4 smoke test, linting and framework tests, documentation site deployment, Dependabot auto-merge |
+| `videos/` | Six short primer videos: narration, drawings and renderer |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
 
 ## AI usage

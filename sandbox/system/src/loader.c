@@ -1,0 +1,284 @@
+/*
+ * Loader: creates protection domains, tool endpoints, buffers and stores for a root task.
+ * The sandbox image (boot.c) and the scenario image (evaluation/sel4/boot.c) share
+ * it. Each domain's CSpace holds only what agentic_load_give puts there.
+ */
+
+#include <allocman/bootstrap.h>
+#include <allocman/vka.h>
+#include <sel4/sel4.h>
+#include <sel4platsupport/bootinfo.h>
+#include <sel4utils/mapping.h>
+#include <sel4utils/process.h>
+#include <sel4utils/sel4_zf_logif.h>
+#include <sel4utils/vspace.h>
+#include <simple-default/simple-default.h>
+#include <simple/simple.h>
+#include <utils/zf_log.h>
+#include <vka/object.h>
+#include <vspace/vspace.h>
+
+#include <agentic/loader.h>
+#include <agentic/platform.h>
+#include <agentic/serve.h>
+#include <agentic/system.h>
+#include <agentic/tool.h>
+
+#define POOL_SIZE (BIT(seL4_PageBits) * 64)
+#define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 512)
+
+static char pool[POOL_SIZE];
+static sel4utils_alloc_data_t vspace_data;
+static simple_t simple;
+static vka_t vka;
+static vspace_t vspace;
+static sel4utils_process_t processes[AGENTIC_MAX_PDS];
+static vka_object_t cnodes[AGENTIC_MAX_PDS];
+
+/* What a tool server is told about at its start, besides its endpoint. */
+static struct {
+    seL4_Word buffers; /* at TOOL_BUFFERS_VADDR, without gaps */
+    bool sink;         /* at SINK_VADDR */
+} tool_pages[AGENTIC_MAX_PDS];
+
+void agentic_load_init(void)
+{
+    seL4_BootInfo *info = platsupport_get_bootinfo();
+    ZF_LOGF_IF(info == NULL, "no boot info");
+    simple_default_init_bootinfo(&simple, info);
+
+    allocman_t *allocman = bootstrap_use_current_simple(&simple, POOL_SIZE, pool);
+    ZF_LOGF_IF(allocman == NULL, "cannot create the allocator");
+    allocman_make_vka(&vka, allocman);
+
+    int error = sel4utils_bootstrap_vspace_with_bootinfo_leaky(
+        &vspace, &vspace_data, simple_get_pd(&simple), &vka, info);
+    ZF_LOGF_IFERR(error, "cannot set up the address space");
+
+    void *vaddr;
+    reservation_t r = vspace_reserve_range(&vspace, VIRTUAL_POOL_SIZE, seL4_AllRights, 1, &vaddr);
+    ZF_LOGF_IF(r.res == NULL, "cannot reserve memory for the allocator");
+    bootstrap_configure_virtual_pool(allocman, vaddr, VIRTUAL_POOL_SIZE, simple_get_pd(&simple));
+}
+
+seL4_CPtr agentic_load_slot(void)
+{
+    seL4_CPtr slot;
+    ZF_LOGF_IFERR(vka_cspace_alloc(&vka, &slot), "no slots left");
+    return slot;
+}
+
+/* The only function that puts a capability in a domain's CSpace. */
+void agentic_load_give(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr cap, seL4_CapRights_t rights,
+                       seL4_Word badge)
+{
+    int error = seL4_CNode_Mint(cnodes[pd].cptr, slot, CSPACE_BITS, seL4_CapInitThreadCNode,
+                                cap, seL4_WordBits, rights, badge);
+    ZF_LOGF_IFERR(error, "cannot give domain %u a capability", pd);
+}
+
+/* `extra_bits` is the size of a second CNode that the domain's addresses reach. */
+void agentic_load_domain(agentic_pd_id_t pd, const char *name, const char *image, uint8_t priority,
+                         seL4_CPtr fault, int extra_bits)
+{
+    int error = vka_alloc_cnode_object(&vka, CSPACE_BITS, &cnodes[pd]);
+    ZF_LOGF_IFERR(error, "cannot create a CSpace for %s", name);
+
+    /* sel4utils adds capabilities to a CSpace only if it creates it, so give it
+     * ours. The size has to be set first, for the guard. */
+    sel4utils_process_config_t config = process_config_default_simple(&simple, image, priority);
+    config = process_config_create_cnode(config, CSPACE_BITS + extra_bits);
+    config = process_config_cnode(config, cnodes[pd]);
+    config = process_config_fault_cptr(config, fault);
+    error = sel4utils_configure_process_custom(&processes[pd], &vka, &vspace, config);
+    ZF_LOGF_IFERR(error, "cannot create %s", name);
+    NAME_THREAD(processes[pd].thread.tcb.cptr, name);
+    agentic_plat_set_tcb(pd, processes[pd].thread.tcb.cptr);
+}
+
+/* Let the monitor put endpoint capabilities in a domain's CSpace. */
+void agentic_load_accept_grants(agentic_pd_id_t pd)
+{
+    agentic_plat_set_cspace(pd, cnodes[pd].cptr, CSPACE_BITS, SLOT_GRANT(0));
+}
+
+static seL4_CPtr new_frame(void)
+{
+    vka_object_t frame;
+    int error = vka_alloc_frame(&vka, seL4_PageBits, &frame);
+    ZF_LOGF_IFERR(error, "cannot create a frame");
+    return frame.cptr;
+}
+
+static seL4_CPtr copy_frame(seL4_CPtr original)
+{
+    seL4_CPtr copy = agentic_load_slot();
+    int error = seL4_CNode_Copy(seL4_CapInitThreadCNode, copy, seL4_WordBits,
+                                seL4_CapInitThreadCNode, original, seL4_WordBits, seL4_AllRights);
+    ZF_LOGF_IFERR(error, "cannot copy a frame capability");
+    return copy;
+}
+
+static void *map_for_monitor(seL4_CPtr frame)
+{
+    void *view = vspace_map_pages(&vspace, &frame, NULL, seL4_AllRights, 1, seL4_PageBits, 1);
+    ZF_LOGF_IF(view == NULL, "cannot map a frame for the monitor");
+    return view;
+}
+
+/* Give a domain a page for good. The monitor cannot take it away. */
+static void map_for_good(agentic_pd_id_t pd, seL4_CPtr original, seL4_Word vaddr,
+                         seL4_CapRights_t rights)
+{
+    seL4_CPtr copy = copy_frame(original);
+    reservation_t r = vspace_reserve_range_at(&processes[pd].vspace, (void *)vaddr,
+                                              BIT(seL4_PageBits), rights, 1);
+    ZF_LOGF_IF(r.res == NULL, "address 0x%lx of domain %u is in use", vaddr, pd);
+    int error = vspace_map_pages_at_vaddr(&processes[pd].vspace, &copy, NULL, (void *)vaddr, 1,
+                                          seL4_PageBits, r);
+    ZF_LOGF_IFERR(error, "cannot map a page for domain %u", pd);
+}
+
+/* A page that the monitor and a tool server both see. Returns the monitor's view. */
+static void *share_mailbox(agentic_pd_id_t server)
+{
+    seL4_CPtr frame = new_frame();
+    map_for_good(server, frame, MAILBOX_VADDR, seL4_AllRights);
+    return map_for_monitor(frame);
+}
+
+/* A tool's endpoint, and how the monitor reaches its server: a mailbox, and a
+ * notification bound to the server's thread, to which the server has no capability. */
+seL4_CPtr agentic_load_tool(agentic_object_id_t object, agentic_pd_id_t server)
+{
+    vka_object_t endpoint, notification;
+    seL4_CPtr signal = agentic_load_slot();
+    int error = vka_alloc_endpoint(&vka, &endpoint);
+    ZF_LOGF_IFERR(error, "cannot create a tool's endpoint");
+    error = vka_alloc_notification(&vka, &notification);
+    ZF_LOGF_IFERR(error, "cannot create a notification");
+    error = seL4_CNode_Mint(seL4_CapInitThreadCNode, signal, seL4_WordBits,
+                            seL4_CapInitThreadCNode, notification.cptr, seL4_WordBits,
+                            seL4_CanWrite, AGENTIC_TOOL_MONITOR_BADGE);
+    ZF_LOGF_IFERR(error, "cannot badge a notification");
+    error = seL4_TCB_BindNotification(processes[server].thread.tcb.cptr, notification.cptr);
+    ZF_LOGF_IFERR(error, "cannot bind a notification");
+    agentic_plat_set_endpoint(object, endpoint.cptr, signal, share_mailbox(server));
+    return endpoint.cptr;
+}
+
+/* A tool server receives on its endpoint and saves the callers it answers later
+ * in a separate CNode (tools/common/main.c). */
+seL4_CPtr agentic_load_tool_server(agentic_pd_id_t pd, agentic_object_id_t object,
+                                   const char *name, const char *image, seL4_CPtr reports)
+{
+    vka_object_t replies;
+    int error = vka_alloc_cnode_object(&vka, AGENTIC_TOOL_CLIENT_BITS, &replies);
+    ZF_LOGF_IFERR(error, "cannot create a reply CNode");
+
+    agentic_load_domain(pd, name, image, AGENTIC_PRIORITY_TOOL, reports,
+                        AGENTIC_TOOL_CLIENT_BITS);
+    agentic_load_give(pd, TOOL_SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1), BADGE_FAULT(pd));
+    seL4_CPtr endpoint = agentic_load_tool(object, pd);
+    agentic_load_give(pd, TOOL_SLOT_ENDPOINT, endpoint, seL4_CanRead, 0);
+    agentic_load_give(pd, TOOL_SLOT_REPLIES, replies.cptr, seL4_AllRights, 0);
+    error = seL4_CNode_Copy(replies.cptr, 0, AGENTIC_TOOL_CLIENT_BITS,
+                            seL4_CapInitThreadCNode, replies.cptr, seL4_WordBits, seL4_AllRights);
+    ZF_LOGF_IFERR(error, "cannot give %s its reply CNode", name);
+    return endpoint;
+}
+
+/* Let a domain have the buffer or store, without giving it access yet. */
+static void add_frame(agentic_object_id_t object, seL4_CPtr original, agentic_pd_id_t pd,
+                      seL4_Word vaddr)
+{
+    seL4_CPtr vspace_root = processes[pd].pd.cptr;
+    seL4_CPtr frame = copy_frame(original);
+
+    /* Page_Map replaces whatever is mapped at the address without an error, so
+     * keep the library away from it. */
+    reservation_t r = vspace_reserve_range_at(&processes[pd].vspace, (void *)vaddr,
+                                              BIT(seL4_PageBits), seL4_AllRights, 1);
+    ZF_LOGF_IF(r.res == NULL, "the frame's address is in use");
+
+    /* Mapping it once creates the page tables, which stay. */
+    int error = sel4utils_map_page_leaky(&vka, vspace_root, frame, (void *)vaddr, seL4_CanRead, 1);
+    ZF_LOGF_IFERR(error, "cannot create page tables for a frame");
+    error = seL4_X86_Page_Unmap(frame);
+    ZF_LOGF_IFERR(error, "cannot unmap a frame");
+    agentic_plat_set_frame(object, pd, frame, vspace_root, vaddr);
+}
+
+static seL4_CPtr shared_frame(agentic_object_id_t object, uint32_t domains, seL4_Word vaddr)
+{
+    seL4_CPtr frame = new_frame();
+    for (agentic_pd_id_t pd = 0; pd < AGENTIC_MAX_PDS; pd++) {
+        if ((domains & BIT(pd)) != 0) {
+            add_frame(object, frame, pd, vaddr);
+        }
+    }
+    return frame;
+}
+
+void agentic_load_buffer(agentic_object_id_t object, agentic_pd_id_t server, uint32_t domains,
+                         seL4_Word vaddr)
+{
+    seL4_CPtr frame = shared_frame(object, domains, vaddr);
+    agentic_plat_set_buffer(object, map_for_monitor(frame));
+
+    /* The core takes the server's mapping as given (agentic_add_object). */
+    bool ok = agentic_plat_map(server, object, AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE);
+    ZF_LOGF_IF(!ok, "cannot map a buffer for its server");
+}
+
+void agentic_load_tool_buffer(agentic_object_id_t object, agentic_pd_id_t server, uint32_t domains,
+                              seL4_Word vaddr)
+{
+    seL4_CPtr frame = shared_frame(object, domains, vaddr);
+    seL4_Word index = tool_pages[server].buffers++;
+    ZF_LOGF_IF(index >= AGENTIC_TOOL_BUFFERS, "too many buffers for domain %u", server);
+    map_for_good(server, frame, TOOL_BUFFERS_VADDR + index * AGENTIC_TOOL_BUF_SIZE, seL4_AllRights);
+    agentic_plat_set_buffer(object, map_for_monitor(frame));
+}
+
+void agentic_load_store(agentic_object_id_t object, uint32_t domains, seL4_Word vaddr,
+                        seL4_Word first_word)
+{
+    volatile seL4_Word *view = map_for_monitor(shared_frame(object, domains, vaddr));
+    view[0] = first_word;
+    agentic_plat_set_store(object);
+}
+
+void agentic_load_sink(agentic_pd_id_t server, agentic_pd_id_t reader)
+{
+    seL4_CPtr frame = new_frame();
+    map_for_good(server, frame, SINK_VADDR, seL4_AllRights);
+    map_for_good(reader, frame, SINK_VADDR, seL4_CanRead);
+    tool_pages[server].sink = true;
+}
+
+seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd)
+{
+    return processes[pd].thread.tcb.cptr;
+}
+
+seL4_CPtr agentic_load_endpoint(void)
+{
+    vka_object_t endpoint;
+    int error = vka_alloc_endpoint(&vka, &endpoint);
+    ZF_LOGF_IFERR(error, "cannot create an endpoint");
+    return endpoint.cptr;
+}
+
+void agentic_load_start(agentic_pd_id_t pd, bool tool)
+{
+    char arguments[6][WORD_STRING_SIZE];
+    char *argv[6];
+
+    sel4utils_create_word_args(arguments, argv, 6, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
+                               TOOL_ADDRESS(TOOL_SLOT_REPLIES), MAILBOX_VADDR, TOOL_BUFFERS_VADDR,
+                               tool_pages[pd].buffers, tool_pages[pd].sink ? SINK_VADDR : 0ul);
+    int error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? 6 : 0,
+                                          tool ? argv : NULL, 1);
+    ZF_LOGF_IFERR(error, "cannot start domain %u", pd);
+}

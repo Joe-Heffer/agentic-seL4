@@ -226,11 +226,10 @@ static bool replace_store(agentic_pd_id_t holder, uint32_t slot, uint32_t rights
     uint32_t mem = rights & (AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE);
     uint32_t next = store_union(holder, object, slot, mem);
 
-    if (!apply_store_mapping(holder, object, next)) {
-        return false;
-    }
+    /* Even if the mapping fails, so that a later change to another grant cannot map
+     * the rights that this removes. */
     store_slots[holder][slot].rights = mem;
-    return true;
+    return apply_store_mapping(holder, object, next);
 }
 
 static bool revoke_store(agentic_pd_id_t holder, uint32_t slot)

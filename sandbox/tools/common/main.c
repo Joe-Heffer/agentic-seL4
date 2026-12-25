@@ -9,7 +9,9 @@
  *
  * Arguments: the endpoint, the first address of the reply CNode, and the address
  * of the mailbox. Slot 0 of that CNode, which no client uses, holds the capability
- * to the CNode itself.
+ * to the CNode itself. Three more are optional: the address and number of the
+ * buffers shared with clients, and the address of the page for outbound data. Each
+ * is 0 if there is none.
  */
 
 #include <stdio.h>

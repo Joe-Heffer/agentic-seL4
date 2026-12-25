@@ -4,6 +4,7 @@
  * Self-contained, zero-allocation C11 bounded imperative interpreter with 26
  * signed 64-bit variables (a..z), integer literals, unary -/!, binary
  * + - * / % == != < <= > >=, parentheses, assignments, if/else, and while.
+ * A semicolon or a newline ends a statement.
  * Fresh state per execution; bounded nesting depth and step fuel.
  *
  * Untrusted. Its domain holds no capabilities beyond its endpoint, reply CNode,
@@ -115,23 +116,23 @@ static bool match_char(struct parser *p, uint8_t ch)
     return false;
 }
 
+/* Leaves the position alone if the keyword is not there, because the newline before
+ * it can be what ends the statement. */
 static bool match_kw(struct parser *p, const char *kw, size_t kwlen)
 {
+    size_t saved = p->pos;
+
     skip_ws(p);
-    if (p->pos + kwlen > p->len) {
-        return false;
+    size_t end = p->pos + kwlen;
+    bool found = end <= p->len;
+    for (size_t i = 0; found && i < kwlen; i++) {
+        found = p->code[p->pos + i] == (uint8_t)kw[i];
     }
-    for (size_t i = 0; i < kwlen; i++) {
-        if (p->code[p->pos + i] != (uint8_t)kw[i]) {
-            return false;
-        }
+    if (found && end < p->len && (is_alpha(p->code[end]) || is_digit(p->code[end]))) {
+        found = false;
     }
-    if (p->pos + kwlen < p->len
-        && (is_alpha(p->code[p->pos + kwlen]) || is_digit(p->code[p->pos + kwlen]))) {
-        return false;
-    }
-    p->pos += kwlen;
-    return true;
+    p->pos = found ? end : saved;
+    return found;
 }
 
 static bool match_ident(struct parser *p, size_t *idx)
@@ -180,7 +181,11 @@ static bool parse_primary(struct parser *p, int64_t *out)
     if (is_digit(p->code[p->pos])) {
         uint64_t val = 0;
         while (p->pos < p->len && is_digit(p->code[p->pos])) {
-            val = val * 10u + (uint64_t)(p->code[p->pos] - '0');
+            uint64_t digit = (uint64_t)(p->code[p->pos] - '0');
+            if (val > ((uint64_t)INT64_MAX - digit) / 10u) {
+                return fail_exec(p, EXEC_REFUSED);
+            }
+            val = val * 10u + digit;
             p->pos++;
         }
         *out = (int64_t)val;
@@ -228,7 +233,7 @@ static bool parse_mul(struct parser *p, int64_t *out)
         return false;
     }
     for (;;) {
-        skip_ws(p);
+        skip_hws(p); /* a newline ends the statement */
         if (p->pos >= p->len) {
             break;
         }
@@ -264,7 +269,7 @@ static bool parse_add(struct parser *p, int64_t *out)
         return false;
     }
     for (;;) {
-        skip_ws(p);
+        skip_hws(p); /* a newline ends the statement */
         if (p->pos >= p->len) {
             break;
         }
@@ -297,7 +302,7 @@ static bool parse_cmp(struct parser *p, int64_t *out)
         return false;
     }
     for (;;) {
-        skip_ws(p);
+        skip_hws(p); /* a newline ends the statement */
         if (p->pos >= p->len) {
             break;
         }

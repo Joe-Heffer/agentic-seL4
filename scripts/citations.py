@@ -111,7 +111,7 @@ def format_entry(fields: dict[str, str]) -> str:
     parts = [format_authors(fields["author"]), fields["title"]]
     venue = fields.get("journal") or fields.get("booktitle")
     venue = f"*{venue}*" if venue else fields.get("institution")
-    date = fields["year"] + (f"; {fields['note']}" if "note" in fields else "")
+    date = " ".join(filter(None, (fields.get("month"), fields["year"]))) + (f"; {fields['note']}" if "note" in fields else "")
     parts.append(f"{venue}, {date}" if venue else date)
     if "doi" in fields:
         label, link = f"doi:{fields['doi']}", f"https://doi.org/{fields['doi']}"
@@ -194,7 +194,7 @@ def record(link: str) -> tuple[str, str | None, set[int]] | None:
         title = " ".join(entry.findtext(f"{ATOM}title", "").split())
         author = entry.findtext(f"{ATOM}author/{ATOM}name", "").split()[-1]
         return title, author, {int(entry.findtext(f"{ATOM}published", "")[:4])}
-    if link.startswith("https://www.isa-afp.org/entries/"):
+    if link.startswith(("https://isa-afp.org/entries/", "https://www.isa-afp.org/entries/")):
         page = fetch(link)
         heading = re.search(r"<h1[^>]*>(.*?)</h1>", page, re.S)
         if heading is None:

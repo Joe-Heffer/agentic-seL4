@@ -12,16 +12,15 @@ Nothing here counts as proved. `sorry` tells Isabelle to accept a statement with
 
 | File | Theorems | `sorry` left |
 | --- | --- | --- |
-| `Agentic_Declassification.thy` | `THM-08`: labelled data leaves only through a sanitiser | 2 |
 | `Agentic_Confidentiality.thy` | `THM-09` and `THM-10`: confidentiality end to end, and revocation is not a covert channel | 11 |
 | `Agentic_Refinement.thy` | `THM-11`: what an implementation must show, and what it gets in return | 0, but see below |
 
-`THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy). The model that `THM-08` to `THM-10` use is in [`Agentic_Flow_System.thy`](../Agentic_Flow_System.thy), and [`Agentic_Flow_Bridge.thy`](../Agentic_Flow_Bridge.thy) proves that every run of the reference semantics is a run of it.
+`THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy), and `THM-08` in [`Agentic_Declassification.thy`](../Agentic_Declassification.thy). The model that `THM-08` to `THM-10` use is in [`Agentic_Flow_System.thy`](../Agentic_Flow_System.thy), and [`Agentic_Flow_Bridge.thy`](../Agentic_Flow_Bridge.thy) proves that every run of the reference semantics is a run of it.
 
 ```mermaid
 flowchart BT
     P["THM-01 to THM-07<br/>(proved in Agentic_seL4)"]
-    B["What a domain above L can change<br/>(2 sorry)"] --> D["THM-08"]
+    D["THM-08<br/>(proved in Agentic_seL4)"]
     F["The flow model keeps I5<br/>(proved in Agentic_seL4)"] --> C
     F --> S["Semantics follow the flow model<br/>(proved in Agentic_seL4)"]
     S --> R

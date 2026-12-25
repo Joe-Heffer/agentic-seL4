@@ -61,7 +61,7 @@ enum {
 #define SAN_BUF0_VADDR 0x60050000ul
 #define EXEC_BUF0_VADDR 0x60060000ul
 #define EXEC_BUF1_VADDR 0x60061000ul
-#define SAN_SINK_VADDR 0x60070000ul
+#define SINK_VADDR 0x60070000ul
 /* Where a tool server sees its mailbox (agentic/tool.h). */
 #define MAILBOX_VADDR 0x60200000ul
 /* Where a tool server sees its contiguous per-client buffers. */

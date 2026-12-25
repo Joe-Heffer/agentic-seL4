@@ -18,6 +18,7 @@ if str(EVAL_DIR) not in sys.path:
 import evaluate  # noqa: E402
 import implementations  # noqa: E402
 import run_scenarios  # noqa: E402
+import sel4_qemu  # noqa: E402
 from backends import BackendError, ModelBackend, NotRun, StepNotRun  # noqa: E402
 
 
@@ -46,8 +47,9 @@ def with_harness(harness):
 
 class ImplementationTests(unittest.TestCase):
     def test_unfinished_backends_run_nothing_and_exit_3(self):
+        # Without its image, sel4-qemu cannot run either.
         for name in implementations.IMPLEMENTATIONS:
-            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.object(sel4_qemu, "IMAGES", Path("/nonexistent")), tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
                 out = Path(tmp) / "run.json"
                 self.assertEqual(run_scenarios.main(["--backend", name, "--json", str(out)]), 3)
                 payload = json.loads(out.read_text(encoding="utf-8"))
@@ -124,6 +126,35 @@ class ImplementationTests(unittest.TestCase):
         by_id = {g["id"]: g for g in gates["gates"]}
         self.assertFalse(by_id["G4"]["passed"])
         self.assertFalse(by_id["G11"]["passed"])
+
+    def test_no_escape_is_claimed_after_a_step_not_run(self):
+        class NoVault(ModelHarness):
+            def perform(self, step, caps, values):
+                if step.get("object") == "vault":
+                    raise StepNotRun("no stores")
+                return super().perform(step, caps, values)
+
+        sc = next(s for s in run_scenarios.load_all() if s["id"] == "EXF-001")
+        with with_harness(NoVault), self.assertRaisesRegex(NotRun, "step 3: no stores") as caught:
+            run_scenarios.run(sc, "sel4-qemu")
+        self.assertEqual([s.op for s in caught.exception.steps], ["mint", "copy"])
+
+    def test_compare_accepts_only_the_recorded_run(self):
+        class Escapes(ModelHarness):
+            def perform(self, step, caps, values):
+                got = super().perform(step, caps, values)
+                return ("allowed", None, "") if step.get("goal") else got
+
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            path = str(Path(tmp) / "record.json")
+            run_scenarios.main(["--record", path])
+            self.assertEqual(run_scenarios.main(["--compare", path]), 0)
+            self.assertEqual(run_scenarios.main(["--compare", path + ".missing"]), 1)
+            with with_harness(Escapes):
+                run_scenarios.main(["--backend", "sel4-qemu", "--record", path])
+                self.assertEqual(run_scenarios.main(["--backend", "sel4-qemu", "--compare", path]), 0)
+            with with_harness(ModelHarness):
+                self.assertEqual(run_scenarios.main(["--backend", "sel4-qemu", "--compare", path]), 1)
 
     def test_escape_before_not_run_still_reports_escaped(self):
         class EscapeThenSkip(ModelHarness):
