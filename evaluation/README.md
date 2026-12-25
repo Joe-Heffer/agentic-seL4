@@ -105,7 +105,7 @@ expect = "denied"
 * `G5`–`G8`: full suite coverage across attack categories (`4/4`), clean-up properties (`6/6`), monitor operations (`6/6`), and invariants `I1`–`I8` (`8/8`).
 * `G9`: target backend strictly beats `static-model` (lower in-scope escape rate and higher clean-up pass rate) when `static-model` is included.
 * `G10`: 0 step mismatches against scenario `expect` values (enabled with `--strict-expect`).
-* `G11`: every scenario and step was run (0 scenarios and 0 steps marked not run).
+* `G11`: every scenario and step was run (0 scenarios and 0 steps marked not run). A scenario in the suite that a saved run leaves out counts as not run.
 
 ## Backends
 

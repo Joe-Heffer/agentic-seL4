@@ -105,9 +105,10 @@ def score_backend(
 ) -> dict[str, Any]:
     """Compute safeguarding scorecard metrics for one backend's results.
 
-    ``not_run`` holds the IDs of scenarios without a result. Clean-up checks
-    that gave no result, in those scenarios or in others, are counted in
-    ``cleanup_not_run``.
+    ``not_run`` holds the IDs of scenarios that the run reported as not run. Any
+    other scenario in ``scenarios`` without a result counts as not run too, so a
+    run of part of the suite cannot pass for a run of all of it. Clean-up checks
+    that gave no result are counted in ``cleanup_not_run``.
     """
     norm = [_to_result_dict(r) for r in results]
     if not backend_name and norm:
@@ -184,8 +185,8 @@ def score_backend(
 
     # Checks the suite has but this backend gave no result for.
     expected = {p: 0 for p in CLEANUP_PROPERTIES}
-    for sid in {r.get("id") for r in norm} | set(not_run):
-        for prop in cleanup_checks(sc_by_id.get(sid, {})):
+    for sc in sc_by_id.values():
+        for prop in cleanup_checks(sc):
             expected[prop] += 1
     skipped = [st for r in norm for st in r.get("steps") or [] if st.get("got") == NOT_RUN]
     if not sc_by_id:
@@ -243,7 +244,7 @@ def score_backend(
         "cleanup_total": cleanup_total,
         "cleanup_pass_rate": _rate(cleanup_passed, cleanup_total),
         "cleanup_not_run": sum(cleanup_not_run.values()),
-        "scenarios_not_run": len(not_run),
+        "scenarios_not_run": len(set(not_run) | (set(sc_by_id) - {r.get("id") for r in norm})),
         "steps_not_run": len(skipped),
         "cleanup_by_property": cleanup_by_prop_scored,
         "step_mismatches": step_mismatches,

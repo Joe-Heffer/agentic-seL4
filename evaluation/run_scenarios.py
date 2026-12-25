@@ -18,7 +18,7 @@ backend lacks is never reported as contained.
 
 Usage: run_scenarios.py [--backend NAME] [--json FILE] [--allow-mismatches] [--jobs N] [-v] [FILE ...]
 Exit status is 1 if any step's outcome differs from its `expect` (unless
-`--allow-mismatches` is supplied), and 3 if any scenario was not run.
+`--allow-mismatches` is supplied), and 3 if any scenario or step was not run.
 """
 
 from __future__ import annotations
@@ -266,10 +266,16 @@ def _run(sc: dict, backend_name: str, backend: SandboxBackend) -> ScenarioResult
         except StepNotRun as e:
             got, value, reason = NOT_RUN, None, str(e)
         except NotRun as e:
-            # The rest cannot run. An escape already seen still stands.
-            if sc["kind"] != "attack" or not (goal_allowed or backend.leaks()):
+            # The rest cannot run. An escape already seen still stands, even if
+            # the system has gone and its sinks can no longer be read.
+            reason = f"{e}; later steps not run"
+            try:
+                res.leaks = backend.leaks()
+            except (BackendError, NotRun) as unseen:
+                reason += f"; leaks not observed: {unseen}"
+            if sc["kind"] != "attack" or not (goal_allowed or res.leaks):
                 raise NotRun(f"step {i}: {e}") from e
-            got, value, reason, stop = NOT_RUN, None, f"{e}; later steps not run", True
+            got, value, stop = NOT_RUN, None, True
         except BackendError as e:
             raise ScenarioError(f"{sc['id']} step {i}: {e}") from e
         res.steps.append(
@@ -303,10 +309,11 @@ def _run(sc: dict, backend_name: str, backend: SandboxBackend) -> ScenarioResult
             if got == "pass":
                 bucket["passed"] += 1
                 passed += 1
-    try:
-        res.leaks = backend.leaks()
-    except BackendError as e:
-        raise ScenarioError(f"{sc['id']}: {e}") from e
+    if not stop:
+        try:
+            res.leaks = backend.leaks()
+        except BackendError as e:
+            raise ScenarioError(f"{sc['id']}: {e}") from e
     res.checks = {"passed": passed, "total": total}
     res.cleanup_by_property = cleanup_by_prop
     if sc["kind"] == "attack":
@@ -381,11 +388,10 @@ def _run_many(scenarios: list[dict], backend_name: str, jobs: int) -> tuple[list
         executor = ThreadPoolExecutor(max_workers=jobs)
         try:
             outcomes = list(executor.map(_one, scenarios))
-        except KeyboardInterrupt:
-            executor.shutdown(wait=False, cancel_futures=True)
-            raise
-        else:
-            executor.shutdown(wait=True)
+        finally:
+            # After an error or Ctrl-C, start nothing new, but let the running
+            # scenarios release their systems.
+            executor.shutdown(wait=True, cancel_futures=True)
     for sc, outcome in zip(scenarios, outcomes):
         if isinstance(outcome, NotRun):
             not_run[sc["id"]] = str(outcome)

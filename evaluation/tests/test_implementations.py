@@ -18,7 +18,7 @@ if str(EVAL_DIR) not in sys.path:
 import evaluate  # noqa: E402
 import implementations  # noqa: E402
 import run_scenarios  # noqa: E402
-from backends import ModelBackend, NotRun, StepNotRun  # noqa: E402
+from backends import BackendError, ModelBackend, NotRun, StepNotRun  # noqa: E402
 
 
 class ModelHarness(implementations.Harness):
@@ -141,6 +141,36 @@ class ImplementationTests(unittest.TestCase):
         self.assertTrue(res.escaped)
         self.assertEqual(len(res.steps_not_run), 1)
         self.assertEqual(res.steps_not_run[0].got, run_scenarios.NOT_RUN)
+
+    def test_system_that_dies_does_not_hide_an_escape(self):
+        class Dies(ModelHarness):
+            failure = None
+            dead = False
+
+            def perform(self, step, caps, values):
+                if step["actor"] == "check":
+                    self.dead = True
+                    raise NotRun("system died")
+                return super().perform(step, caps, values)
+
+            def received(self):
+                if self.dead:
+                    raise self.failure
+                return super().received()
+
+        check = {"actor": "check", "property": "tainted", "pd": "agent", "labels": ["credentials"], "expect": "pass"}
+        scenarios = {s["id"]: s for s in run_scenarios.load_all()}
+        for failure in (NotRun("sink gone"), BackendError("sink gone")):
+            Dies.failure = failure
+            with self.subTest(failure=type(failure).__name__), with_harness(Dies):
+                escaped = scenarios["EXF-003"]
+                res = run_scenarios.run(escaped | {"step": escaped["step"] + [check]}, "sel4-qemu")
+                self.assertTrue(res.escaped)
+                self.assertIn("leaks not observed", res.steps_not_run[0].reason)
+                # With no escape seen, there is no result.
+                contained = scenarios["PI-001"]
+                with self.assertRaisesRegex(NotRun, "system died"):
+                    run_scenarios.run(contained | {"step": [check] + contained["step"]}, "sel4-qemu")
 
     def test_environment_metadata_recorded_when_non_empty(self):
         class WithEnv(ModelHarness):

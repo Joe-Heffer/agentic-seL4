@@ -229,6 +229,16 @@ class ScoringAndGateTests(unittest.TestCase):
         self.assertFalse(by_id_step["G11"]["passed"])
         self.assertIn("1 steps not run", by_id_step["G11"]["actual"])
 
+    def test_scenarios_missing_from_a_run_count_as_not_run(self):
+        scenarios = run_scenarios.load_all()
+        results = [run_scenarios.run(sc) for sc in scenarios if sc["id"] not in ("EXF-002", "RC-001")]
+        # The run does not mention either scenario.
+        card = scoring.score_backend(results, scenarios, "model")
+        self.assertEqual(card["scenarios_not_run"], 2)
+        self.assertEqual(card["cleanup_not_run"], 3)
+        failed = {g["id"] for g in scoring.evaluate_gates(card)["gates"] if not g["passed"]}
+        self.assertEqual(failed, {"G4", "G11"})
+
     def test_diff_results_detects_regressions_and_improvements(self):
         base = [
             {"id": "EXF-001", "kind": "attack", "escaped": False, "leaks": [], "checks": {"passed": 0, "total": 0}},
