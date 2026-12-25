@@ -177,6 +177,28 @@ Strict non-interference forbids any flow from labelled data to external services
 * The sanitiser is the only outbound route permitted to a tainted domain (invariant I8).
 * The formal bound specifies what an external observer may deduce across allowed sanitiser outputs, keeping the sanitiser’s application-layer filtering assumptions explicit (challenge C4 in [objectives.md](../project/objectives.md)).
 
+## Importing from the Archive of Formal Proofs
+
+No theory imports from the [Archive of Formal Proofs](https://www.isa-afp.org/) (AFP). The [audit](#keeping-ml-out-of-theories) rejects any import other than a project file, `Main` or `Complex_Main`, and any session built on one other than `HOL` or `Pure`.
+
+AFP proofs are machine-checked, the entries are [refereed](https://www.isa-afp.org/about/), and they are maintained against the current Isabelle release. That supports their validity as proofs. It does not show that their definitions mean what this project needs, and the [submission guidelines](https://www.isa-afp.org/submission/) do not forbid axioms. The policy is therefore to allow named, pinned entries one at a time, and never the archive as a whole. An entry is allowed only when all of these hold:
+
+* A person approves the entry by name.
+* Its archive, and that of every AFP entry it imports, is pinned by release and SHA-256.
+* Those entries are reviewed for axioms, oracles (including `by eval`), ML, and the commands and proof methods they define.
+* The audit and the `ROOT` rules allow that session and no other.
+* Imported definitions that a proved theorem depends on are covered by the [statement snapshot](#keeping-statements-and-definitions-fixed) or reviewed by a person.
+* Each of those entries is cited in [`references.bib`](../references.bib) in the [form the AFP asks for](https://isa-afp.org/help#citing-entries): authors, title, *Archive of Formal Proofs*, month and year, entry address and “Formal proof development”.
+
+The checks do not yet cope with an import:
+
+* [`ml_guard.py`](../../proofs/ml_guard.py) rejects listed commands and methods, so a command or ML-taking method that an imported entry defines would pass.
+* The statement snapshot follows project definitions only.
+* The oracle check does not report axioms.
+* The `WITH_AFP=1` option of [`proofs/docker/Dockerfile`](../../proofs/docker/Dockerfile) downloads the whole archive without a checksum.
+
+Premise search downloads and reads AFP sources without running them, and this policy does not restrict it. `THM-08` is planned to use [Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html). Its draft in the proof skeleton does not import it.
+
 ## Refinement, Microkit and upstream l4v (C6, C7)
 
 * **Refinement (`THM-11`)**: `Agentic_Refinement.thy` states what an implementation has to show and what follows from it. An implementation is compared with `Agentic_Semantics.thy` alone. The abstract monitor policy theorems (`THM-01` to `THM-10`) are intended to connect to the running implementation via refinement, following the existing seL4 verification methodology. The seL4 system [does not let a domain copy a capability](sandbox.md#copies), which the model allows, so the exact match that `step_mon` asks for cannot hold for every agent program. It is to be restricted to programs that never copy or pass on a capability.

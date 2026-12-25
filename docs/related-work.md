@@ -85,7 +85,7 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 20. T. Murray et al. seL4: from general purpose to a proof of information flow enforcement. *IEEE Symposium on Security and Privacy*, 2013. [doi:10.1109/SP.2013.35](https://doi.org/10.1109/SP.2013.35)
 21. S. Eggert and R. van der Meyden. Dynamic intransitive noninterference revisited. *Formal Aspects of Computing*, 2017. [doi:10.1007/s00165-017-0430-6](https://doi.org/10.1007/s00165-017-0430-6)
 22. T. H. Austin and C. Flanagan. Efficient purely-dynamic information flow analysis. *PLAS*, 2009. [doi:10.1145/1554339.1554353](https://doi.org/10.1145/1554339.1554353)
-23. A. Popescu, P. Lammich and T. Bauereiss. Bounded-deducibility security. *Archive of Formal Proofs*, 2014. [AFP entry](https://www.isa-afp.org/entries/Bounded_Deducibility_Security.html)
+23. A. Popescu, P. Lammich and T. Bauereiss. Bounded-Deducibility Security. *Archive of Formal Proofs*, April 2014; Formal proof development. [https://isa-afp.org/entries/Bounded_Deducibility_Security.html](https://isa-afp.org/entries/Bounded_Deducibility_Security.html)
 24. S. Kanav, P. Lammich and A. Popescu. A conference management system with verified document confidentiality. *Computer Aided Verification*, 2014. [doi:10.1007/978-3-319-08867-9_11](https://doi.org/10.1007/978-3-319-08867-9_11)
 25. J. C. Blanchette and T. Nipkow. Nitpick: a counterexample generator for higher-order logic based on a relational model finder. *Interactive Theorem Proving*, 2010. [doi:10.1007/978-3-642-14052-5_11](https://doi.org/10.1007/978-3-642-14052-5_11)
 26. E. First et al. Baldur: whole-proof generation and repair with large language models. 2023. [arXiv:2303.04910](https://arxiv.org/abs/2303.04910)
@@ -120,6 +120,7 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 
 * Look for earlier work before designing a feature, and reuse its terms and results where they fit.
 * Add the entry to the end of [`references.bib`](references.bib), with a DOI, arXiv identifier (`eprint`) or `url`. Run `make references`, then cite it by its number in the table. Entries are numbered in file order.
+* Cite an AFP entry in the [form the AFP asks for](https://isa-afp.org/help#citing-entries): give its month, `note = {Formal proof development}`, and the entry address as both `url` and `urltext`.
 * Cite only sources you have looked up. Check the title, authors and identifier against the publisher, Crossref, arXiv or the AFP, never from memory.
 * Run `make check-citations`. It compares the title, first author and year of each entry with the record at Crossref or arXiv, and the title with the AFP. It names the entries it cannot compare; check those by hand. It does not show that a source says what the table says it does, so read the source before describing it.
 * Say what differs here. If you find no earlier work, write “No specific source identified yet”; do not claim that the idea is new.
