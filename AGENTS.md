@@ -51,6 +51,7 @@ Fast checks require **Python 3.11+ only** (no Docker, Isabelle, or seL4 sources)
 ```sh
 make test          # full fast suite: scripts, model, scenarios, proofs, monitor.h, progress check
 make scenarios     # run agent-escape scenarios against the reference model
+make crosscheck-proofs  # run the scenarios on the Isabelle semantics and compare with the model (needs Docker)
 make check-skeleton  # check the proof skeleton, where sorry is allowed (needs Docker)
 make audit-proofs  # static audit of theories, plan.toml theorems, and AI provenance
 make progress      # regenerate docs/project/progress.md from project/plan.toml

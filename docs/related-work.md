@@ -34,6 +34,7 @@ The research that this project’s design builds on or resembles, and what the p
 | The leak through a raised label (`label_upgrade_leaks`) | Austin and Flanagan [22] study the related problem of leaks through dynamically updated labels | The `tight` condition rules out label raises by configuration |
 | Bounds on what a sanitiser releases (planned, `THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | The skeleton bounds what may be learnt by the list of released messages. Not yet connected to the AFP framework |
 | Confidentiality up to what was released (stated, `THM-09`) | Gradual release [29] | Releases are compared event by event, in a system whose permissions change |
+| Running the formal semantics on the scenarios and comparing with the reference model | Isabelle’s code generator [31]; SibylFS [32], which uses a formal specification to judge recorded traces of file systems | Two models of the same monitor are compared on hand-written scenarios. No implementation is tested yet |
 | Counterexample checks before proving | Nitpick [25] | Used as a guard on AI-generated statements |
 | AI-assisted proof generation | Whole-proof generation and repair in Baldur [26]; proof sketches in Draft, Sketch, and Prove [27] | Every accepted proof also passes the project’s auditor and has a provenance record |
 | Benchmarks from seL4 proofs (planned, AI2) | Selene [28] | To be decided with the benchmark |
@@ -70,6 +71,8 @@ The research that this project’s design builds on or resembles, and what the p
 28. L. Zhang, S. Lu and N. Duan. Selene: pioneering automated proof in software verification. 2024. [arXiv:2401.07663](https://arxiv.org/abs/2401.07663)
 29. A. Askarov and A. Sabelfeld. Gradual release: unifying declassification, encryption and key release policies. *IEEE Symposium on Security and Privacy*, 2007. [doi:10.1109/SP.2007.22](https://doi.org/10.1109/SP.2007.22)
 30. P. Derrin et al. Running the manual. *ACM SIGPLAN Workshop on Haskell*, 2006. [doi:10.1145/1159842.1159850](https://doi.org/10.1145/1159842.1159850)
+31. F. Haftmann and T. Nipkow. Code generation via higher-order rewrite systems. *Functional and Logic Programming*, 2010. [doi:10.1007/978-3-642-12251-4_9](https://doi.org/10.1007/978-3-642-12251-4_9)
+32. T. Ridge et al. SibylFS: formal specification and oracle-based testing for POSIX and real-world file systems. *SOSP*, 2015. [doi:10.1145/2815400.2815411](https://doi.org/10.1145/2815400.2815411)
 
 ## Adding an entry
 

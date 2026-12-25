@@ -40,7 +40,7 @@ States:
 | `THM-12` | [`proofs/theories/`](../../proofs/README.md) | Works | | |
 | `THM-01` to `THM-10` | [`proofs/theories/skeleton/`](../../proofs/theories/skeleton/README.md) | Partial | Proofs of the lemmas marked `sorry` | [#24](https://github.com/Joe-Heffer/agentic-seL4/issues/24), [#25](https://github.com/Joe-Heffer/agentic-seL4/issues/25), [#27](https://github.com/Joe-Heffer/agentic-seL4/issues/27), [#28](https://github.com/Joe-Heffer/agentic-seL4/issues/28) |
 | `THM-11`, refinement to C | [`proofs/refinement/`](../../proofs/refinement/README.md) | Stub | An AutoCorres build, then the proofs | [#30](https://github.com/Joe-Heffer/agentic-seL4/issues/30) |
-| Semantics checked against scenarios | Pull request [#43](https://github.com/Joe-Heffer/agentic-seL4/pull/43) | Missing | Review and merge | [#23](https://github.com/Joe-Heffer/agentic-seL4/issues/23) |
+| Semantics checked against scenarios | [`proofs/crosscheck_scenarios.py`](../spec/proofs.md#scenario-cross-check) | Works | | |
 | AI prover and retrieval | [`proofs/prover/`](../../proofs/prover/README.md) | Partial | A first run with a live model | [#60](https://github.com/Joe-Heffer/agentic-seL4/issues/60) |
 | Held-out benchmark (AI2) | `benchmarks/proving/holdout.toml` | Partial | The benchmark itself, with contamination checks | [#32](https://github.com/Joe-Heffer/agentic-seL4/issues/32) |
 | Ablations (AI1, AI4, AI6) | [`hpc/`](../../hpc/README.md) | Partial | Runs with live models | [#34](https://github.com/Joe-Heffer/agentic-seL4/issues/34) |

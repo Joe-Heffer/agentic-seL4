@@ -11,12 +11,13 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * [`skeleton/`](../../proofs/theories/skeleton/) states the remaining theorems, with `sorry` where a proof is missing. See [Proof skeleton](#proof-skeleton).
-* The scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) is intended to cross-check `Agentic_Semantics.thy` against both the Python reference model and the seL4 implementation.
+* `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
 ```mermaid
 flowchart LR
     HOL["Isabelle/HOL<br/>(Main)"] --> Model["Agentic_Model.thy"]
     Model --> Sem["Agentic_Semantics.thy"]
+    Sem --> Exp["Agentic_Export.thy<br/>(scenario cross-check)"]
     Sem --> Skel["skeleton/<br/>(THM-01 to THM-11)"]
     Inv --> Skel
     Dyn --> Skel
@@ -30,6 +31,18 @@ flowchart LR
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
 
 While a proof is being developed, `python3 -m proofs.prover check` gives a quick answer about one snippet from a long-running Isabelle server, including the goals that remain, and applies the same token audit. The session build is still what decides whether a theorem is proved, because a server session accepts `sorry` and checks only the snippet and its imports.
+
+## Scenario cross-check
+
+`make crosscheck-proofs` runs every scenario in [`evaluation/scenarios/`](../../evaluation/scenarios/) on the code exported from `Agentic_Semantics.thy` and on the Python reference model. It fails if the outcome of any step, or the data that reached an external tool, differs. CI runs it when the theories, the reference model or anything in `evaluation/` changes.
+
+This is a test and not a proof that the two agree:
+
+* It compares only what the scenarios exercise. Several rules have no scenario that depends on them, such as never reusing a badge and taking a buffer from its previous client.
+* It compares outcomes and leaks, and not the whole state.
+* Isabelle’s code generator and the driver written by `proofs/crosscheck_scenarios.py` are trusted. The driver replaces the abstract sanitiser filter with a hand-written matcher for each pattern the scenarios use, and rejects a pattern it does not know.
+
+The theory is stricter than the reference model in one respect. It never lets the monitor be the holder, target or taint subject of an operation, and it does not narrow the monitor’s original capabilities. No scenario does either.
 
 ## Proof skeleton
 

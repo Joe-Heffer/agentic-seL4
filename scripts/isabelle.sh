@@ -21,9 +21,10 @@ usage() {
 Usage: scripts/isabelle.sh <command>
 
 Commands:
-  build     Build and check the ${ISABELLE_SESSION} Isabelle/HOL session (quick_and_dirty=false)
-  skeleton  Check the proof skeleton (${ISABELLE_SESSION}_Skeleton), where sorry is allowed
-  help      Show this help message
+  build       Build and check the ${ISABELLE_SESSION} Isabelle/HOL session (quick_and_dirty=false)
+  skeleton    Check the proof skeleton (${ISABELLE_SESSION}_Skeleton), where sorry is allowed
+  crosscheck  Run the scenarios on the exported semantics and compare with the reference model
+  help        Show this help message
 
 Environment:
   ISABELLE_IMAGE      Docker image (default: ${ISABELLE_IMAGE})
@@ -83,6 +84,60 @@ cmd_skeleton() {
         "$(python3 "$ROOT/proofs/audit.py" --json | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["sorries"]))')"
 }
 
+CROSSCHECK_TMP=""
+
+cleanup_crosscheck_tmp() {
+    if [ -n "$CROSSCHECK_TMP" ]; then
+        rm -rf "$CROSSCHECK_TMP"
+        CROSSCHECK_TMP=""
+    fi
+}
+
+cmd_crosscheck() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for crosscheck: $*"
+    fi
+
+    local export_entry="${ISABELLE_SESSION}.Agentic_Export:code/agentic_monitor.ML"
+    local tmp
+    tmp="$(mktemp -d)"
+    CROSSCHECK_TMP="$tmp"
+    trap cleanup_crosscheck_tmp EXIT
+    chmod 0777 "$tmp"
+
+    if [ "${ISABELLE_NATIVE:-0}" = "1" ]; then
+        if ! command -v isabelle >/dev/null 2>&1; then
+            die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"
+        fi
+        isabelle export -d "$ROOT/proofs/theories" -x "$export_entry" -p 1 -O "$tmp" "$ISABELLE_SESSION"
+        python3 "$ROOT/proofs/crosscheck_scenarios.py" \
+            --generate-sml "$tmp/driver.sml" \
+            --exported-ml "$tmp/code/agentic_monitor.ML"
+        isabelle env bash -c 'exec "$POLYML_HOME/$ISABELLE_PLATFORM64/poly" -q --use "$1"' \
+            _ "$tmp/driver.sml" > "$tmp/results.jsonl"
+    else
+        if ! command -v docker >/dev/null 2>&1; then
+            die "docker not found on PATH (install Docker or set ISABELLE_NATIVE=1)"
+        fi
+        local docker_args=(--rm --entrypoint /bin/bash -v "$ROOT:/work:ro" -v "$tmp:/out")
+        if [ -n "$ISABELLE_CACHE_DIR" ]; then
+            mkdir -p "$ISABELLE_CACHE_DIR"
+            docker_args+=(-v "$ISABELLE_CACHE_DIR:/home/isabelle/.isabelle")
+        fi
+        docker run "${docker_args[@]}" "$ISABELLE_IMAGE" \
+            -c '/home/isabelle/Isabelle/bin/isabelle export -d /work/proofs/theories -x "$1" -p 1 -O /out "$2"' \
+            _ "$export_entry" "$ISABELLE_SESSION"
+        python3 "$ROOT/proofs/crosscheck_scenarios.py" \
+            --generate-sml "$tmp/driver.sml" \
+            --exported-ml "/out/code/agentic_monitor.ML"
+        docker run "${docker_args[@]}" "$ISABELLE_IMAGE" \
+            -c '/home/isabelle/Isabelle/bin/isabelle env bash -c '\''exec "$POLYML_HOME/$ISABELLE_PLATFORM64/poly" -q --use /out/driver.sml'\''' \
+            > "$tmp/results.jsonl"
+    fi
+
+    python3 "$ROOT/proofs/crosscheck_scenarios.py" --compare "$tmp/results.jsonl"
+}
+
 main() {
     if [ "$#" -eq 0 ]; then
         usage
@@ -95,6 +150,9 @@ main() {
     case "$cmd" in
         build)
             cmd_build "$@"
+            ;;
+        crosscheck)
+            cmd_crosscheck "$@"
             ;;
         skeleton)
             cmd_skeleton "$@"
