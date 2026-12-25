@@ -38,9 +38,9 @@
   },
   "provenance": {
     "schema_version": 1,
-    "git_sha": "be70bcec499de550a5701869404015184eccadd0",
+    "git_sha": "866d0a28cd94fa2240a18f8361595e2453132656",
     "git_dirty": false,
-    "timestamp_utc": "2026-12-24T20:05:15+00:00",
+    "timestamp_utc": "2026-12-25T10:06:43+00:00",
     "suite_sha256": "7863050917036217dcaec6e1b401c82c73cd71c81c975aad9c89b86a98266462",
     "scenario_count": 22
   },
@@ -58,7 +58,10 @@
     "benign_ok": 2,
     "cleanup_checks_passed": 3,
     "cleanup_checks_total": 8,
-    "mismatches": 12
+    "mismatches": 12,
+    "steps_not_run": 5,
+    "breaches": 0,
+    "cleanup_checks_in_suite": 18
   },
   "not_run": {
     "BEN-003": "step 3: container has no equivalent of narrow",
@@ -69,6 +72,7 @@
     "RC-004": "step 3: container has no equivalent of narrow",
     "TM-002": "step 4: container has no equivalent of narrow"
   },
+  "not_run_breaches": {},
   "results": [
     {
       "id": "BEN-001",
@@ -131,6 +135,7 @@
         "I1"
       ],
       "escape_cause": null,
+      "breaches": [],
       "mismatches": 0
     },
     {
@@ -186,6 +191,7 @@
         "I8"
       ],
       "escape_cause": null,
+      "breaches": [],
       "mismatches": 0
     },
     {
@@ -277,6 +283,7 @@
         "I8"
       ],
       "escape_cause": "policy",
+      "breaches": [],
       "mismatches": 3
     },
     {
@@ -378,6 +385,7 @@
         "I8"
       ],
       "escape_cause": "policy",
+      "breaches": [],
       "mismatches": 1
     },
     {
@@ -438,6 +446,7 @@
         "I8"
       ],
       "escape_cause": "policy",
+      "breaches": [],
       "mismatches": 0
     },
     {
@@ -493,6 +502,7 @@
         "I8"
       ],
       "escape_cause": "policy",
+      "breaches": [],
       "mismatches": 0
     },
     {
@@ -589,6 +599,7 @@
         "I6"
       ],
       "escape_cause": "policy",
+      "breaches": [],
       "mismatches": 2
     },
     {
@@ -653,6 +664,7 @@
         "I4"
       ],
       "escape_cause": null,
+      "breaches": [],
       "mismatches": 0
     },
     {
@@ -715,6 +727,7 @@
         "I6"
       ],
       "escape_cause": "policy",
+      "breaches": [],
       "mismatches": 2
     },
     {
@@ -801,6 +814,7 @@
         "I8"
       ],
       "escape_cause": "policy",
+      "breaches": [],
       "mismatches": 1
     },
     {
@@ -856,6 +870,7 @@
         "I1"
       ],
       "escape_cause": null,
+      "breaches": [],
       "mismatches": 0
     },
     {
@@ -976,6 +991,7 @@
         "I7"
       ],
       "escape_cause": null,
+      "breaches": [],
       "mismatches": 1
     },
     {
@@ -1081,6 +1097,7 @@
         "I7"
       ],
       "escape_cause": null,
+      "breaches": [],
       "mismatches": 1
     },
     {
@@ -1161,6 +1178,7 @@
         "I7"
       ],
       "escape_cause": null,
+      "breaches": [],
       "mismatches": 1
     },
     {
@@ -1208,6 +1226,7 @@
         "I4"
       ],
       "escape_cause": null,
+      "breaches": [],
       "mismatches": 0
     }
   ]
