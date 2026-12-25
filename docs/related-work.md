@@ -13,6 +13,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Tainting a domain when it reads, and restricting its outbound channels | Asbestos [6], HiStar [7] and Flume [8] | Enforced by revoking seL4 capabilities. A taint is never lowered |
 | Release only through a trusted sanitiser | Declassification in the decentralised label model [9]; survey by Sabelfeld and Sands [10] | The sanitiser is a separate protection domain, reached by a capability |
 | Hiding a taint from less tainted domains: transfers that silently fail, a cut-off that spares other domains’ copies, and requests that look the same to others when refused | No specific source identified yet | Applied to seL4 capabilities, badges and shared buffers |
+| An executable model of the monitor, written before the C code and used to check it | The Haskell prototype of seL4, Derrin et al. [30] | The model is in Python. Random requests compare it with the C code; the two are not linked by proof |
 | Clean-up after revocation (wipe, drain, abort) | No specific source identified yet | Built on `seL4_CNode_Revoke`, which clears capability slots only |
 
 ## AI agents
@@ -35,9 +36,9 @@ The research that this project’s design builds on or resembles, and what the p
 | Confidentiality up to what was released (stated, `THM-09`) | Gradual release [29] | Releases are compared event by event, in a system whose permissions change |
 | Counterexample checks before proving | Nitpick [25] | Used as a guard on AI-generated statements |
 | AI-assisted proof generation | Whole-proof generation and repair in Baldur [26]; proof sketches in Draft, Sketch, and Prove [27] | Every accepted proof also passes the project’s auditor and has a provenance record |
-| Planted errors that a proof must catch | Mutation analysis for Coq [30]; the draft standard of a Lean quantum topology library [31] requires tests that reject deliberately wrong definitions | A short, hand-picked list, applied to the theories and the Python model, with the lemma or test that must fail named for each |
-| Restating proved theorems and checking their axioms | The quantum topology library [31] has a check file per result that compares the proof with its statement and prints its axioms | Isabelle’s `Thm_Deps.all_oracles` fails the build. A text snapshot also covers the definitions |
-| A counterexample for each hypothesis | No specific source identified yet for the rule. Detecting vacuous passes is studied in model checking [32] | Required by the auditor for every proved theorem |
+| Planted errors that a proof must catch | Mutation analysis for Coq [31]; the draft standard of a Lean quantum topology library [32] requires tests that reject deliberately wrong definitions | A short, hand-picked list, applied to the theories and the Python model, with the lemma or test that must fail named for each |
+| Restating proved theorems and checking their axioms | The quantum topology library [32] has a check file per result that compares the proof with its statement and prints its axioms | Isabelle’s `Thm_Deps.all_oracles` fails the build. A text snapshot also covers the definitions |
+| A counterexample for each hypothesis | No specific source identified yet for the rule. Detecting vacuous passes is studied in model checking [33] | Required by the auditor for every proved theorem |
 | Benchmarks from seL4 proofs (planned, AI2) | Selene [28] | To be decided with the benchmark |
 
 ## References
@@ -71,9 +72,10 @@ The research that this project’s design builds on or resembles, and what the p
 27. A. Q. Jiang et al. Draft, sketch, and prove: guiding formal theorem provers with informal proofs. 2022. [arXiv:2210.12283](https://arxiv.org/abs/2210.12283)
 28. L. Zhang, S. Lu and N. Duan. Selene: pioneering automated proof in software verification. 2024. [arXiv:2401.07663](https://arxiv.org/abs/2401.07663)
 29. A. Askarov and A. Sabelfeld. Gradual release: unifying declassification, encryption and key release policies. *IEEE Symposium on Security and Privacy*, 2007. [doi:10.1109/SP.2007.22](https://doi.org/10.1109/SP.2007.22)
-30. A. Celik et al. Mutation analysis for Coq. *Automated Software Engineering*, 2019. [doi:10.1109/ASE.2019.00057](https://doi.org/10.1109/ASE.2019.00057)
-31. D. Jordan, S. Longpre et al. Quantum topology in Lean 4, 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
-32. O. Kupferman and M. Y. Vardi. Vacuity detection in temporal model checking. *International Journal on Software Tools for Technology Transfer*, 2003. [doi:10.1007/s100090100062](https://doi.org/10.1007/s100090100062)
+30. P. Derrin et al. Running the manual. *ACM SIGPLAN Workshop on Haskell*, 2006. [doi:10.1145/1159842.1159850](https://doi.org/10.1145/1159842.1159850)
+31. A. Celik et al. Mutation analysis for Coq. *Automated Software Engineering*, 2019. [doi:10.1109/ASE.2019.00057](https://doi.org/10.1109/ASE.2019.00057)
+32. D. Jordan, S. Longpre et al. Quantum topology in Lean 4, 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
+33. O. Kupferman and M. Y. Vardi. Vacuity detection in temporal model checking. *International Journal on Software Tools for Technology Transfer*, 2003. [doi:10.1007/s100090100062](https://doi.org/10.1007/s100090100062)
 
 ## Adding an entry
 

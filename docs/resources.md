@@ -2,6 +2,11 @@
 
 A curated list of upstream documentation, repositories, tools and benchmarks relevant to `agentic-seL4`, ordered roughly from introductory to advanced within each section. For the research literature the design builds on, see [Related work](related-work.md).
 
+## Project announcements and talks
+
+* [Safeguarded AI formal methods sprint team: Sheffield, Surrey + Melbourne introduce Agentic-seL4 (YouTube)](https://www.youtube.com/watch?v=D-W5iO245EQ) (ARIA, December 2026) — short video introducing the project, dynamic permissions and formal verification goals.
+* [Surrey leads £3.2m project in collaboration with Sheffield and Melbourne to develop provably secure sandbox for AI agents](https://www.surrey.ac.uk/news/surrey-leads-ps32m-project-collaboration-sheffield-and-melbourne-develop-provably-secure-sandbox-ai) (University of Surrey, 15 October 2026) — press release covering the £3.2 million+ ARIA Safeguarded AI (TA2 Cybersecurity) grant led by Professor Brijesh Dongol.
+
 ## seL4 and capability-based microkernels
 
 * [seL4 homepage](https://sel4.systems/) — overview of the verified microkernel, its ecosystem and publications.

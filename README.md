@@ -1,8 +1,10 @@
 # agentic-seL4
 
+> **This is not the official Agentic-seL4 research project repository or website.** I am a collaborator who has not yet started work on the project. This is my own preparation for it. The designs, objectives, plans and progress reports here are mine to learn and experiment with, and do not represent the project or its partners.
+
 A sandbox for exploring safeguarded AI agents in environments based on the [seL4 microkernel](https://sel4.systems/).
 
-Agentic-seL4 extends seL4 so that AI agents can be given capabilities and permissions that are both secure and formally verified. The work has two strands: the **secure sandbox** that contains agents and enforces their permissions at run time, and the **formal proving work** in [Isabelle/HOL](https://isabelle.in.tum.de/). This repository holds:
+The Agentic-seL4 research project aims to extend seL4 so that AI agents can be given capabilities and permissions that are both secure and formally verified. It is a collaboration between the Universities of Surrey, Sheffield and Melbourne funded through [ARIA’s Safeguarded AI programme](https://www.aria.org.uk/programme-safeguarded-ai/) ([University of Surrey announcement](https://www.surrey.ac.uk/news/surrey-leads-ps32m-project-collaboration-sheffield-and-melbourne-develop-provably-secure-sandbox-ai), [ARIA introduction video](https://www.youtube.com/watch?v=D-W5iO245EQ)). The work here follows two strands: the **secure sandbox** that contains agents and enforces their permissions at run time, and the **formal proving work** in [Isabelle/HOL](https://isabelle.in.tum.de/). This repository holds:
 
 * the project framework: [objectives and success criteria](docs/project/objectives.md), [progress metrics](docs/project/metrics.md) and a generated [progress report](docs/project/progress.md), all driven by the register in [`project/plan.toml`](project/plan.toml);
 * the [sandbox specification](docs/spec/sandbox.md) and an executable [reference model](sandbox/) of the capability monitor;
@@ -12,7 +14,7 @@ Agentic-seL4 extends seL4 so that AI agents can be given capabilities and permis
 
 ## Documentation and learning path
 
-New to the project? Follow the progressive path from simple to complex in the [documentation hub](docs/README.md):
+New to the project? Read the [documentation site](https://joe-heffer.github.io/agentic-seL4/) on GitHub Pages, or follow the progressive path from simple to complex in the [documentation hub](docs/README.md):
 
 ```mermaid
 flowchart LR
@@ -34,6 +36,8 @@ make audit-proofs  # check Isabelle theories for axioms, sorries, witnesses, cha
 make scenarios     # run the agent-escape scenarios against the reference model
 make progress      # regenerate docs/project/progress.md after changing the register or scenarios
 ```
+
+The [roadmap](docs/project/roadmap.md) shows which parts work, which are stubs and what is left.
 
 These need Python 3.11 or later and nothing else: no Docker, Isabelle or seL4 sources. See [docs/project/README.md](docs/project/README.md) for how objectives, criteria, metrics and the report fit together.
 
@@ -78,9 +82,9 @@ Other targets:
 | `scripts/test.sh` | Fast checks of the scripts, reference model, scenarios and progress report |
 | `scripts/progress.py` | Validates the register and writes the progress report |
 | `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |
-| `sandbox/` | Reference model of the capability monitor, and the monitor’s C interface |
+| `sandbox/` | Reference model of the capability monitor, and a skeleton of the seL4 system: monitor, supervisor, agent, tools and boot image |
 | `evaluation/` | Agent-escape scenarios and their runner |
-| `benchmarks/` | Frozen proving and retrieval benchmark suites (`proving/`, `retrieval/`) and planned P1/P2 performance benchmarks |
+| `benchmarks/` | Frozen proving and retrieval benchmark suites (`proving/`, `retrieval/`) and the plan and checker for P1/P2 performance results (`sandbox/`) |
 | `proofs/` | Formal proving strand: Isabelle/HOL starter theories, provenance records and static auditor |
 | `agentlog/` | Activity log showing what the project’s AI agents are doing (`make agents`) |
 | `hpc/` | Snakemake HPC orchestration workflow, profiles and Stanage Slurm + Apptainer scripts |
@@ -89,7 +93,9 @@ Other targets:
 | `docs/spec/` | Specifications of the sandbox design, changed alongside the code |
 | `docs/related-work.md` | Research the design builds on, with references |
 | `docs/` | [Documentation hub](docs/README.md): getting started, concepts, running seL4, capabilities and external resources |
-| `.github/workflows/` | seL4 smoke test, linting and framework tests, Dependabot auto-merge |
+| `docs-site/`, `mkdocs.yml` | GitHub Pages documentation site configuration, landing page, assets and MkDocs hook |
+| `scripts/build_docs.py` | Stages Markdown, rewrites relative links, validates anchors/nav and runs MkDocs |
+| `.github/workflows/` | seL4 smoke test, linting and framework tests, documentation site deployment, Dependabot auto-merge |
 | `workspace/` | Downloaded sources and build output (git-ignored) |
 
 ## Notes

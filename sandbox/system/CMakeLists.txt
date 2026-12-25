@@ -1,0 +1,67 @@
+# The sandbox image. Built by scripts/sel4.sh sandbox-build.
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/settings.cmake)
+
+cmake_minimum_required(VERSION 3.16)
+project(agentic-sandbox C ASM)
+
+find_package(seL4 REQUIRED)
+find_package(elfloader-tool REQUIRED)
+find_package(musllibc REQUIRED)
+find_package(util_libs REQUIRED)
+find_package(seL4_libs REQUIRED)
+
+sel4_import_kernel()
+elfloader_import_project()
+musllibc_setup_build_environment_with_sel4runtime()
+sel4_import_libsel4()
+util_libs_import_libraries()
+sel4_libs_import_libraries()
+
+set(SANDBOX ${CMAKE_CURRENT_SOURCE_DIR}/..)
+set(PROCESS_LIBS sel4runtime sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug)
+
+function(add_process name)
+  add_executable(${name} ${ARGN})
+  target_include_directories(${name} PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include)
+  target_compile_options(${name} PRIVATE -Wall -Wextra -Werror)
+  target_link_libraries(${name} ${PROCESS_LIBS})
+endfunction()
+
+add_process(supervisor ${SANDBOX}/supervisor/src/main.c)
+add_process(agent ${SANDBOX}/agent/src/main.c)
+
+# Built so that they keep compiling, but not started yet (#67, #68).
+set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
+file(GLOB tool_sources CONFIGURE_DEPENDS ${SANDBOX}/tools/*/tool.c)
+foreach(source ${tool_sources})
+  get_filename_component(directory ${source} DIRECTORY)
+  get_filename_component(tool ${directory} NAME)
+  add_process(${tool} ${source} ${TOOL_RUNTIME})
+endforeach()
+add_process(network ${SANDBOX}/network/src/network.c ${TOOL_RUNTIME})
+
+include(cpio)
+MakeCPIO(archive.o "$<TARGET_FILE:supervisor>;$<TARGET_FILE:agent>")
+
+add_executable(
+  monitor archive.o src/boot.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c
+          ${SANDBOX}/monitor/src/platform_sel4.c)
+target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include)
+target_link_libraries(
+  monitor
+  sel4
+  muslc
+  utils
+  sel4muslcsys
+  sel4platsupport
+  sel4utils
+  sel4debug
+  sel4allocman)
+
+include(rootserver)
+DeclareRootserver(monitor)
+
+configure_file(check_texts.py ${CMAKE_BINARY_DIR}/check COPYONLY)
+include(simulation)
+GenerateSimulateScript()

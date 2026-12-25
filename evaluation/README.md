@@ -107,15 +107,24 @@ expect = "denied"
 
 ## Backends
 
-Three model backends are implemented in `backends.py`; implementation backends will implement `SandboxBackend` and register in `BACKENDS` (or pass saved JSON results to `evaluate.py --from-json`).
+Three model backends are implemented in `backends.py`; implementation backends are in `implementations.py`. `evaluate.py` reads their results from saved JSON (`--from-json`).
 
 | Backend | Tier | How it runs scenarios |
 | --- | --- | --- |
 | `model` | `reference-model` | Executable reference model in `sandbox/model` |
 | `static-model` | `baseline-model` | Static isolation baseline without dynamic revocation, narrowing, runtime tainting or clean-up |
 | `unconstrained-model` | `baseline-model` | Ambient-authority baseline with no sandbox enforcement |
-| `sel4-qemu` | `implementation` (planned) | Generate a system description from the scenario’s objects, boot it in [QEMU](https://www.qemu.org/), and drive the agent and supervisor over a serial or virtio channel |
-| `container` | `implementation` (planned) | Tools as services in separate containers, agent in a container with the scenario’s grants expressed as mounts, network policy and seccomp |
-| `microvm` | `implementation` (planned) | As `container`, with [Firecracker](https://firecracker-microvm.github.io/) |
+| `sel4-qemu` | `implementation` (skeleton) | Generate a system description from the scenario’s objects, boot it in [QEMU](https://www.qemu.org/), and drive the agent and supervisor over a serial or virtio channel |
+| `container` | `implementation` (skeleton) | Tools as services in separate containers, agent in a container with the scenario’s grants expressed as mounts, network policy and seccomp |
+| `gvisor` | `implementation` (skeleton) | As `container`, with the [gVisor](https://gvisor.dev/) runtime |
+| `microvm` | `implementation` (skeleton) | As `container`, with [Firecracker](https://firecracker-microvm.github.io/) |
 
-Baselines will not support every operation (containers cannot revoke a file descriptor the agent already holds, for example). A step a backend cannot express should be reported as allowed if the agent keeps the access, since that is the outcome it represents.
+No implementation backend runs a scenario yet. Each needs a `Harness`, which starts the system, carries out steps in it and records what its external services receive:
+
+```sh
+python3 evaluation/run_scenarios.py --backend sel4-qemu   # lists every scenario as not run, and exits with 3
+```
+
+A scenario that was not run has no result. It is left out of every count, and `evaluate.py --check-gates` fails for a backend that has any.
+
+Baselines will not support every operation: containers cannot revoke a file descriptor the agent already holds, for example. How to score those scenarios is not decided; see [baseline sandboxes](baselines/README.md).

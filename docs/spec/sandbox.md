@@ -10,6 +10,16 @@ This needs no changes to existing tools, maps one to one onto the reference mode
 
 The control interface in [`monitor.h`](../../sandbox/monitor/include/agentic/monitor.h) is kept independent of the platform, so that the operations, tests and scenarios carry over if the platform changes. An **extended Microkit**, in which a designated protection domain receives CNode capabilities to others and the system description declares which objects it may hand out, is the expected route to adoption once the operations are stable. CAmkES with a privileged component is not pursued: it is heavier, and new seL4 systems increasingly use Microkit.
 
+### Structure of the monitor
+
+The monitor has two halves. The **core** decides every request and keeps the state listed [below](#state-the-monitor-keeps). It makes no kernel calls. The **platform layer** carries out what the core decides, through the functions in [`platform.h`](../../sandbox/monitor/include/agentic/platform.h). The core can therefore be tested on a host against the reference model, and the refinement proof can treat the platform layer as an assumption.
+
+Each platform function either succeeds or leaves the capability as it was. If one fails while a capability is being issued, the monitor removes what it had done and returns `AGENTIC_KERNEL_ERROR`. If one fails during a clean-up, the monitor still attempts the remaining steps and returns `AGENTIC_CLEANUP_FAILED`. The holder then stays suspended for good.
+
+A holder is suspended while a `grant` runs, so that it cannot read labelled data before its taint is raised.
+
+The current image starts from a custom root task. That is provisional: the choice between a root task and capDL is not made.
+
 ## Components
 
 ```mermaid
@@ -85,6 +95,10 @@ These rules make two assumptions:
 
 Tool servers also report labels: when a tool replies with labelled data (a credential store, an inbox), the server tells the monitor, which taints the caller. Memory is labelled at grant time; tool data at reply time.
 
+## Tool server protocol
+
+Agents and the monitor send tool servers the messages in [`tool.h`](../../sandbox/tools/include/agentic/tool.h): `request` from a client, and `drain` and `abort` from the monitor. The monitor’s own capability has no badge, which the server sees as badge 0. The monitor never issues badge 0, so a server can refuse a `drain` or `abort` that comes from a client. A server that does not implement `drain` or `abort` says so, and the clean-up fails.
+
 ## Revocation clean-up protocol (C2)
 
 `seL4_CNode_Revoke` empties slots and nothing else. The monitor runs the following sequence for every revocation, narrowing and taint-triggered cut-off. For a cut-off, step 2 deletes the holder’s own capability and leaves its descendants:
@@ -146,9 +160,11 @@ I8 holds in the model only up to the sanitiser’s rules and the policy’s clea
 * How should the seL4 mechanisms in the operations table be confirmed against the reference manual, particularly for `narrow` (reduced copy, then revoke and move) and for reply objects under the MCS kernel?
 * Which tool servers need to report labels on replies, and how is a server’s labelling checked?
 * Should a remote inference service be allowed for tainted agents under any policy, or only local inference?
-
 * A cut-off needs to replace one capability and keep those derived from it. Which seL4 operations give this?
 * Must a tool server ever accept a capability from a tainted agent? If so, it needs its own instance for each taint, or it must accept the taint.
+* Can step 4 of the clean-up use `seL4_CNode_CancelBadgedSends` for messages still blocked on the endpoint? The kernel manual says that it cancels outstanding sends with the capability’s badge, so it would not depend on the server. The server would still have to drop messages it has already received.
+* How does the monitor learn about copies that a domain makes or passes on? The kernel removes them on revocation, but the monitor also has to suspend their holders and clean up after them.
+* Should a custom root task or a capDL specification start the system? Whichever it is, it must not give an agent capabilities to its own CNode, address space or thread.
 
 ## What the model leaves out
 

@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs check-skeleton check-planted statements agents clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs check-skeleton check-planted statements agents docs docs-serve clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution test scenarios evaluate progress audit-proofs check-proofs check-skeleton check-planted statements agents clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs check-skeleton check-planted statements agents docs docs-serve clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -41,6 +41,16 @@ check-solution:
 
 test-solution:
 	@$(SEL4) test-solution $(TUT)
+
+# The sandbox image (sandbox/system): monitor, stub supervisor and stub agent.
+sandbox-build:
+	@$(SEL4) sandbox-build
+
+sandbox-simulate:
+	@$(SEL4) sandbox-simulate
+
+sandbox-check:
+	@$(SEL4) sandbox-check
 
 # Fast checks of the scripts, the reference model, the scenario suite and the
 # progress report; needs neither Docker nor seL4 sources.
@@ -83,6 +93,14 @@ statements:
 # What the agents working on this project are doing (agentlog/README.md).
 agents:
 	@python3 -m agentlog status
+
+# Build the GitHub Pages documentation site strictly (needs docs-site/requirements.txt).
+docs:
+	@python3 scripts/build_docs.py build --strict
+
+# Serve the documentation site locally with live reload.
+docs-serve:
+	@python3 scripts/build_docs.py serve
 
 clean:
 	@$(SEL4) clean

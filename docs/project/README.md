@@ -6,6 +6,7 @@ How objectives, success criteria and progress metrics are recorded and reported.
 | --- | --- |
 | [objectives.md](objectives.md) | Project context, objectives (`O1` to `O10`), technical challenges (`C1` to `C8`), success criteria (`S1` to `S10`) and shared outcomes |
 | [metrics.md](metrics.md) | Definition and measurement method for each metric (F, P, A, R, V and AI groups) |
+| [roadmap.md](roadmap.md) | Every part of the project, its state and what it still needs |
 | [progress.md](progress.md) | Current status, generated; do not edit by hand |
 | [`project/plan.toml`](../../project/plan.toml) | The register: the single machine-readable source for all of the above |
 

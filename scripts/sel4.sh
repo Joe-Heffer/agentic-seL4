@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Entry point for building and running the seL4 tutorials.
+# Entry point for building and running the seL4 tutorials and the sandbox image.
 #
 # On a host machine every command is re-run inside the official seL4 build
 # container (trustworthysystems/camkes). Inside that container, in CI or in a
@@ -39,6 +39,10 @@ Commands:
                             if tutorials/<tut>/ holds no sources (used by CI)
                             --solution: check the official solution
   test-solution <tut>       Run the upstream test of the official solution
+  sandbox-build             Build the sandbox image from sandbox/
+  sandbox-simulate          Build it, then boot it in QEMU (quit: Ctrl-a x)
+  sandbox-check             Build it, boot it in QEMU and match the output in
+                            sandbox/system/check_texts.py
   clean [<tut>]             Remove generated tutorial and build directories
 
 Environment:
@@ -331,6 +335,32 @@ cmd_test_solution() {
     log "upstream solution test passed for $tut on $SEL4_PLAT"
 }
 
+# The sandbox image uses the sources that the tutorials manifest pins.
+cmd_sandbox_build() {
+    local dir
+    no_more_args "$@"
+    [ "$SEL4_PLAT" = pc99 ] || die "the sandbox image supports only SEL4_PLAT=pc99"
+    require_fetched
+    dir="$(build_dir sandbox)"
+    mkdir -p "$dir"
+    if [ ! -f "$dir/build.ninja" ]; then
+        (cd "$dir" && cmake -G Ninja -DSEL4_WORKSPACE="$SEL4_WORKSPACE" \
+            -C "$REPO_ROOT/sandbox/system/settings.cmake" "$REPO_ROOT/sandbox/system")
+    fi
+    ninja -C "$dir"
+}
+
+cmd_sandbox_simulate() {
+    cmd_sandbox_build "$@"
+    cd "$(build_dir sandbox)"
+    ./simulate
+}
+
+cmd_sandbox_check() {
+    cmd_sandbox_build "$@"
+    run_check sandbox
+}
+
 cmd_clean() {
     if [ $# -gt 1 ]; then die "unexpected argument: $2"; fi
     if [ -n "${1:-}" ]; then
@@ -355,7 +385,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 
