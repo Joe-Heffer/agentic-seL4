@@ -8,14 +8,24 @@ on:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
+      - "proofs/crosscheck_*"
+      - "proofs/crosscheck_cases/**"
       - "proofs/docker/**"
+      - "sandbox/model/**"
+      - "evaluation/scenarios/**"
+      - "evaluation/*.py"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
   pull_request:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
+      - "proofs/crosscheck_*"
+      - "proofs/crosscheck_cases/**"
       - "proofs/docker/**"
+      - "sandbox/model/**"
+      - "evaluation/scenarios/**"
+      - "evaluation/*.py"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
   workflow_dispatch:
@@ -80,3 +90,8 @@ jobs:
             echo ""
             echo "* $(tail -n 1 skeleton.log)"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare the semantics with the reference model
+        env:
+          ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
+        run: scripts/isabelle.sh crosscheck

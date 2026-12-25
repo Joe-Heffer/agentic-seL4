@@ -9,15 +9,18 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/ROOT` | Isabelle session definition (`Agentic_seL4`) | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Model.thy` | Datatypes, state records and `admits` mirroring [`sandbox/model`](../sandbox/model) | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Semantics.thy` | Executable monitor operations and domain actions mirroring `monitor.py` | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Export.thy` | Export of the semantics as Standard ML, for the cross-check | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Dynamic_Flow.thy` | Non-interference while permissions change after boot (`THM-12`), with its witness and a proved counterexample | Checked by `Isabelle2025-2` |
 | [`theories/skeleton/`](theories/skeleton/README.md) | The remaining theorems, with `sorry` where a proof is missing | Checked by `Isabelle2025-2`; not proved |
+| `crosscheck_scenarios.py`, `crosscheck_generate.py` | Comparison of the exported semantics with [`sandbox/model`](../sandbox/model), and its random scenarios | Working |
+| `crosscheck_cases/`, `crosscheck_planted.toml` | Extra scenarios, and deliberate errors that the comparison must catch | Working |
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `../hpc/stanage/` | Reproducible Slurm + Apptainer workflows for University of Sheffield Stanage HPC (heap builds, CPU/GPU prover pools) | Working |
 | `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | One record (`THM-12`) |
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses and provenance | Working |
-| `tests/` | Unit tests for `audit.py` and `prover/` | Working |
+| `tests/` | Unit tests for `audit.py`, the cross-check and `prover/` | Working |
 
 ## Checking proofs
 
@@ -26,11 +29,26 @@ make audit-proofs                   # audit theories, ML blocks, plan.toml theor
 python3 proofs/audit.py --strict    # also fail if any sorry/oops exists
 python3 proofs/audit.py --json      # machine-readable output
 make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
+make crosscheck-proofs              # compare the semantics with the Python reference model
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
 ```
 
 `make test` runs `proofs/tests/` and `proofs/audit.py` with Python 3.11+ (standard library only) and does not require Isabelle to be installed. Machine-checked builds run via `scripts/isabelle.sh build` (`makarius/isabelle:Isabelle2025-2`) and in GitHub Actions (`.github/workflows/isabelle.yml`, metric V5) with `quick_and_dirty=false`.
+
+### Comparing the semantics with the reference model
+
+`make crosscheck-proofs` exports `Agentic_Semantics.thy` as Standard ML, runs it under Poly/ML and compares every step with `monitor.py`. What it compares, and what it leaves out, is in [the specification](../docs/spec/proofs.md#agreement-with-the-reference-model). It takes one to two minutes, and prints the first step at which a scenario differs:
+
+```text
+mismatch: CASE-002 step 3 (agent copy): got: python=denied isabelle=allowed
+```
+
+When it fails, find out which side is wrong before changing either. Do not leave out the scenario.
+
+* **Adding a rule to the semantics:** add an error that breaks the rule to `crosscheck_planted.toml`. If nothing catches it, add a scenario to `crosscheck_cases/`, in the format of [`evaluation/scenarios/`](../evaluation/README.md). Those files do not count towards the evaluation metrics.
+* **Changing the text of a rule:** `make test` fails if a planted error no longer matches the theory exactly once.
+* **New sanitiser patterns** need a matcher in `SUPPORTED_PATTERNS`, because the exported code has no regular expressions. Names and data in scenarios must be ASCII. Both are errors, never skipped.
 
 ### Checking one snippet
 
@@ -112,5 +130,5 @@ Search matches words, symbols and operators, so it does well when the query name
 ## Starting points from strand 1
 
 * The invariants I1 to I8 in [the sandbox specification](../docs/spec/sandbox.md#invariants) map to planned theorems `THM-01` to `THM-12` in [`project/plan.toml`](../project/plan.toml).
-* The reference model in [`sandbox/model`](../sandbox/model) is the executable statement of the monitor’s operations; `Agentic_Model.thy` follows its structure so the scenario suite can cross-check the formal specification.
+* The reference model in [`sandbox/model`](../sandbox/model) is the executable statement of the monitor’s operations; `Agentic_Model.thy` follows its structure, and `make crosscheck-proofs` compares the two.
 * The `proof` column of the operations table and the planned theorems table in [progress.md](../docs/project/progress.md) track verification progress.

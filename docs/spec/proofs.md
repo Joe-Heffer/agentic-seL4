@@ -11,12 +11,14 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * [`skeleton/`](../../proofs/theories/skeleton/) states the remaining theorems, with `sorry` where a proof is missing. See [Proof skeleton](#proof-skeleton).
-* The scenario suite in [`evaluation/scenarios/`](../../evaluation/scenarios/) is intended to cross-check `Agentic_Semantics.thy` against both the Python reference model and the seL4 implementation.
+* `Agentic_Export.thy` exports the semantics as Standard ML, so that they can be run and compared with `monitor.py`. See [Agreement with the reference model](#agreement-with-the-reference-model).
 
 ```mermaid
 flowchart LR
     HOL["Isabelle/HOL<br/>(Main)"] --> Model["Agentic_Model.thy"]
     Model --> Sem["Agentic_Semantics.thy"]
+    Sem --> Exp["Agentic_Export.thy"]
+    Exp -- "compared with" --> Py["monitor.py"]
     Sem --> Skel["skeleton/<br/>(THM-01 to THM-11)"]
     Inv --> Skel
     Dyn --> Skel
@@ -30,6 +32,34 @@ flowchart LR
 The `Agentic_seL4` session is checked by `Isabelle2025-2` in continuous integration (`.github/workflows/isabelle.yml`, via `make check-proofs`) with `quick_and_dirty=false`, and statically audited by `proofs/audit.py`.
 
 While a proof is being developed, `python3 -m proofs.prover check` gives a quick answer about one snippet from a long-running Isabelle server, including the goals that remain, and applies the same token audit. The session build is still what decides whether a theorem is proved, because a server session accepts `sorry` and checks only the snippet and its imports.
+
+## Agreement with the reference model
+
+A proof about `Agentic_Semantics.thy` says something about the monitor only if the semantics describe the monitor that was designed. The semantics and `monitor.py` are written separately, so `make crosscheck-proofs` runs both and compares them. It is a test and not a proof: it covers only the steps that it runs.
+
+The comparison runs three sets of scenarios:
+
+* every scenario in [`evaluation/scenarios/`](../../evaluation/scenarios/)
+* a few in [`proofs/crosscheck_cases/`](../../proofs/crosscheck_cases/), for rules that the others rarely reach
+* 100 generated runs of 30 random steps, the same ones each time
+
+After set-up and after every step, it compares:
+
+* whether the step was allowed, and what it returned
+* each domain’s taint and the number of capabilities issued to it
+* each capability’s holder, slot, object, rights, issued rights, badge and parent
+* each object’s label, clearance, contents, mapped domains, used badges, queue, calls in flight and received data
+
+Any difference fails the check, and so does a scenario that is missing or cannot be translated.
+
+A comparison that never fails shows nothing. [`crosscheck_planted.toml`](../../proofs/crosscheck_planted.toml) therefore lists deliberate errors in the semantics, such as a reply that does not taint its callers. The check runs a copy of the semantics with each error, and fails if a copy still agrees with the reference model.
+
+The comparison does not cover:
+
+* **Suspension.** Both sides suspend a domain only while an operation runs, so `running` is true after every step and that check cannot fail.
+* **Requests that name the monitor** as a holder or recipient, or that narrow its originals. The semantics refuse these and `monitor.py` does not.
+* **The code generator and Poly/ML**, which are trusted here. No proof depends on them.
+* **The seL4 implementation.** `make test` compares the C core with `monitor.py` separately.
 
 ## Proof skeleton
 
