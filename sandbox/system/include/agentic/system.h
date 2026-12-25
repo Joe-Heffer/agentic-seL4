@@ -27,6 +27,8 @@ enum { OBJECT_SHM, OBJECT_FILES, OBJECT_IDLE_TOOL, OBJECT_COUNT };
 /* Where every domain that has a buffer sees it. Clear of the addresses that
  * sel4utils hands out, which start at 0x10000000. */
 #define BUFFER_VADDR 0x60000000ul
+/* Where a tool server sees its mailbox (agentic/tool.h). */
+#define MAILBOX_VADDR 0x60200000ul
 
 /* CSpaces. No domain gets a capability to its own CNode, VSpace or thread. */
 #define CSPACE_BITS 8
@@ -60,8 +62,9 @@ enum {
     CMD_READ,       /* address -> value */
     CMD_WRITE,      /* address, value */
     CMD_CALL,       /* slot, argument, request number -> value, then status */
-    CMD_SERVE,      /* messages -> how many of those received were from clients */
-    CMD_SERVE_MONITOR, /* the same, but count only messages from the monitor */
+    CMD_SERVE,      /* requests -> how many came. Answers that many */
+    CMD_SERVE_MONITOR, /* answer one message from the monitor -> how many requests
+                        * came before it or were queued behind it */
 };
 #define CALL_REFUSED_BY_KERNEL 1000 /* added to the kernel's error number */
 

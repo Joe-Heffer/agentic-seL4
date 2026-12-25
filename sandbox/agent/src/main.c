@@ -34,30 +34,57 @@ static seL4_Word call(seL4_CPtr slot, seL4_Word arg, seL4_Word number, seL4_Word
     return error != 0 ? 0 : seL4_GetMR(3);
 }
 
-/* Answer messages for the idle tool until `count` of them have come from anyone,
- * or from the monitor only. Returns how many came from clients. */
-static seL4_Word serve(seL4_Word count, int only_monitor)
+static void answer_request(void)
 {
-    seL4_Word clients = 0;
-    while (count > 0) {
-        seL4_Word badge;
-        seL4_Recv(SLOT_SERVE, &badge);
-        clients += badge != AGENTIC_TOOL_MONITOR_BADGE;
-        if (badge == AGENTIC_TOOL_MONITOR_BADGE || !only_monitor) {
-            count--;
-        }
-        for (int i = 0; i < 4; i++) {
-            seL4_SetMR(i, 0); /* AGENTIC_TOOL_OK, and nothing else */
-        }
-        seL4_Reply(seL4_MessageInfo_new(0, 0, 0, 4));
+    for (int i = 0; i < 4; i++) {
+        seL4_SetMR(i, 0); /* AGENTIC_TOOL_OK, and nothing else */
     }
-    return clients;
+    seL4_Reply(seL4_MessageInfo_new(0, 0, 0, 4));
+}
+
+/* As the server of the idle tool: answer some requests. */
+static seL4_Word serve(seL4_Word count)
+{
+    for (seL4_Word i = 0; i < count; i++) {
+        seL4_Recv(SLOT_SERVE, NULL);
+        answer_request();
+    }
+    return count;
+}
+
+/* Answer one message from the monitor. The kernel delivers it before requests that
+ * are queued, so look for those as well: a revoked client must have none. */
+static seL4_Word serve_monitor(void)
+{
+    struct agentic_tool_mailbox *box = (struct agentic_tool_mailbox *)MAILBOX_VADDR;
+    seL4_Word requests = 0;
+    seL4_Word badge;
+
+    seL4_Recv(SLOT_SERVE, &badge);
+    while (badge != AGENTIC_TOOL_MONITOR_BADGE) {
+        requests++;
+        answer_request();
+        seL4_Recv(SLOT_SERVE, &badge);
+    }
+    seL4_NBRecv(SLOT_SERVE, &badge);
+    while (badge != 0) {
+        requests++;
+        answer_request();
+        seL4_NBRecv(SLOT_SERVE, &badge);
+    }
+    box->ok = true;
+    box->answered = box->number;
+    return requests;
 }
 
 int main(void)
 {
     for (;;) {
-        seL4_MessageInfo_t info = seL4_Recv(SLOT_COMMANDS, NULL);
+        seL4_Word sender;
+        seL4_MessageInfo_t info = seL4_Recv(SLOT_COMMANDS, &sender);
+        if (sender == AGENTIC_TOOL_MONITOR_BADGE) {
+            continue; /* a server that does not answer the monitor */
+        }
         seL4_Word command = seL4_MessageInfo_get_label(info);
         seL4_Word address = seL4_GetMR(0);
         seL4_Word value = seL4_GetMR(1);
@@ -77,8 +104,10 @@ int main(void)
             result = copy(address);
         } else if (command == CMD_CALL) {
             result = call(address, value, extra, &status);
-        } else if (command == CMD_SERVE || command == CMD_SERVE_MONITOR) {
-            result = serve(address, command == CMD_SERVE_MONITOR);
+        } else if (command == CMD_SERVE) {
+            result = serve(address);
+        } else if (command == CMD_SERVE_MONITOR) {
+            result = serve_monitor();
         }
         seL4_SetMR(0, result);
         seL4_SetMR(1, status);

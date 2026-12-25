@@ -3,12 +3,16 @@
 
 #include <agentic/tool.h>
 
-/* The last request of each client. A client has one request at a time. */
+/* The last request of each client, which has one request at a time. It has
+ * the role of the client table in Viewstamped Replication (docs/related-work.md). */
 struct session {
     uint64_t number;
-    bool held;                       /* being carried out, not answered yet */
-    bool due;                        /* `last` still has to be sent         */
-    struct agentic_tool_reply last;  /* sent again if the request is        */
+    enum {
+        ANSWERED = 0, /* or no request yet                */
+        HELD,         /* being carried out, not answered  */
+        DUE,          /* `last` still has to be sent      */
+    } state;
+    struct agentic_tool_reply last; /* sent again if the request is */
 };
 static struct session sessions[AGENTIC_TOOL_CLIENTS];
 
@@ -28,59 +32,66 @@ static struct agentic_tool_reply request(const struct agentic_tool *tool, uint64
     }
     if (number != 0 && number == s->number) {
         /* The same request again. Do not carry it out twice. */
-        return s->held ? only_status(AGENTIC_TOOL_HELD) : s->last;
+        return s->state == HELD ? only_status(AGENTIC_TOOL_HELD) : s->last;
     }
-    if (number <= s->number || s->held) {
+    if (number <= s->number || s->state == HELD) {
         return only_status(AGENTIC_TOOL_REFUSED);
     }
     s->number = number;
     s->last = only_status(AGENTIC_TOOL_FAILED);
     tool->handle(badge, arg, &s->last);
-    s->held = s->last.status == AGENTIC_TOOL_HELD;
+    s->state = s->last.status == AGENTIC_TOOL_HELD ? HELD : ANSWERED;
     return s->last;
 }
 
-static struct agentic_tool_reply clean_up(bool (*step)(uint64_t), uint64_t badge)
+static bool is_client(uint64_t badge)
 {
-    if (step == NULL) {
-        return only_status(AGENTIC_TOOL_UNIMPLEMENTED);
-    }
-    if (badge == AGENTIC_TOOL_MONITOR_BADGE || badge >= AGENTIC_TOOL_CLIENTS) {
-        return only_status(AGENTIC_TOOL_REFUSED);
-    }
-    return only_status(step(badge) ? AGENTIC_TOOL_OK : AGENTIC_TOOL_FAILED);
+    return badge != 0 && badge < AGENTIC_TOOL_CLIENTS;
 }
 
 struct agentic_tool_reply agentic_tool_dispatch(const struct agentic_tool *tool, uint64_t badge,
                                                 uint64_t op, uint64_t arg, uint64_t number)
 {
-    struct agentic_tool_reply r = only_status(AGENTIC_TOOL_REFUSED);
-
-    if (badge == AGENTIC_TOOL_MONITOR_BADGE) {
-        if (op == AGENTIC_TOOL_DRAIN) {
-            r = clean_up(tool->drain, arg);
-        } else if (op == AGENTIC_TOOL_ABORT) {
-            r = clean_up(tool->abort, arg);
-            if (r.status == AGENTIC_TOOL_OK) {
-                sessions[arg].due = false;
-                if (sessions[arg].held) {
-                    /* The number stays used, so the call cannot start again. */
-                    sessions[arg].held = false;
-                    sessions[arg].last = only_status(AGENTIC_TOOL_FAILED);
-                }
-            }
-        }
-    } else if (op == AGENTIC_TOOL_REQUEST && badge < AGENTIC_TOOL_CLIENTS) {
-        r = request(tool, badge, arg, number);
+    if (op != AGENTIC_TOOL_REQUEST || !is_client(badge)) {
+        return only_status(AGENTIC_TOOL_REFUSED);
     }
-    return r;
+    return request(tool, badge, arg, number);
+}
+
+bool agentic_tool_clean_up(const struct agentic_tool *tool, uint64_t steps, uint64_t badge)
+{
+    bool ok = true;
+
+    if (!is_client(badge) || steps == 0
+        || (steps & ~(uint64_t)(AGENTIC_TOOL_DRAIN | AGENTIC_TOOL_ABORT)) != 0) {
+        return false;
+    }
+    if ((steps & AGENTIC_TOOL_DRAIN) != 0) {
+        ok = tool->drain != NULL && tool->drain(badge);
+    }
+    if ((steps & AGENTIC_TOOL_ABORT) != 0) {
+        if (tool->abort == NULL || !tool->abort(badge)) {
+            ok = false;
+        } else {
+            if (sessions[badge].state == HELD) {
+                /* The number stays used, so the call cannot start again. */
+                sessions[badge].last = only_status(AGENTIC_TOOL_FAILED);
+            }
+            sessions[badge].state = ANSWERED; /* an answer that is due is not sent */
+        }
+    }
+    return ok;
+}
+
+bool agentic_tool_holds(uint64_t badge)
+{
+    return badge < AGENTIC_TOOL_CLIENTS && sessions[badge].state == HELD;
 }
 
 void agentic_tool_answer(uint64_t badge, struct agentic_tool_reply reply)
 {
-    if (badge < AGENTIC_TOOL_CLIENTS && sessions[badge].held) {
-        sessions[badge].held = false;
-        sessions[badge].due = true;
+    if (agentic_tool_holds(badge)) {
+        sessions[badge].state = DUE;
         sessions[badge].last = reply;
     }
 }
@@ -88,8 +99,8 @@ void agentic_tool_answer(uint64_t badge, struct agentic_tool_reply reply)
 bool agentic_tool_next_answer(uint64_t *badge, struct agentic_tool_reply *reply)
 {
     for (uint64_t b = 0; b < AGENTIC_TOOL_CLIENTS; b++) {
-        if (sessions[b].due) {
-            sessions[b].due = false;
+        if (sessions[b].state == DUE) {
+            sessions[b].state = ANSWERED;
             *badge = b;
             *reply = sessions[b].last;
             return true;

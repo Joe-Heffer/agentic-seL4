@@ -35,7 +35,7 @@ The root task creates the domains, then becomes the monitor. The supervisor carr
 5. The agent’s access is revoked while a call is in flight. The call is abandoned and not repeated, later calls fail, and the agent still runs. The second client still has access.
 6. A request that is waiting in the queue of a second tool is not delivered after a revocation.
 7. A `mint` that fails half-way leaves nothing behind.
-8. A tool server that does not answer makes the clean-up fail, and the client stays stopped.
+8. A tool server that does not answer makes the clean-up fail, and the client stays stopped. The same server can answer the next clean-up.
 
 The second part is about a buffer, after scenario [RC-001](../evaluation/scenarios/rc-001-shared-buffer-wiped.toml):
 
@@ -52,7 +52,7 @@ flowchart LR
     Serve --> Core["monitor/src/core.c<br/>policy"]
     Core -->|"platform.h"| Plat["platform_sel4.c<br/>kernel calls"]
     Core -->|"platform.h"| Fake["tests/fake_platform.c<br/>host tests"]
-    Plat -->|"tool.h: drain, abort"| Tools["tools/, network/"]
+    Plat -->|"tool.h: mailbox"| Tools["tools/, network/"]
     Agent["agent/"] -->|"tool.h: request"| Tools
 ```
 

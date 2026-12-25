@@ -384,4 +384,4 @@ The specification is corrected for buffers (question 3). The others need correct
 * **Hardware.** QEMU does not model caches, so the wipe’s behaviour with caches is argued from the source only.
 * **More than one core.** All kernels had one core. The second option in question 7 depends on that.
 * **Remedies in question 7.** The MCS one was tried only for a server with its own scheduling context. The one that was chosen was not tested on AArch64 with hypervisor support, as in the reference configuration.
-* **Bounded waits in question 13.** Timer notifications were not tested. The code limits the wait by processor time, without a timer (`W3`, `W4`).
+* **Bounded waits in question 13.** Timer notifications were not tested. The code limits the wait by processor time, without a timer (`W3`, `W4`). It signals a notification bound to the server and reads the answer from a shared page, so the monitor makes no call that could block.

@@ -100,23 +100,18 @@ bool agentic_plat_wipe(agentic_object_id_t object)
     return true;
 }
 
-bool agentic_plat_drain(agentic_object_id_t endpoint, uint32_t badge)
+bool agentic_plat_ask_server(agentic_object_id_t endpoint, uint32_t badge, bool drain, bool abort)
 {
     unsafe_waits += running[clients[endpoint][badge]];
     if (!step()) {
         return false;
     }
-    queued[endpoint][badge] = 0;
-    return true;
-}
-
-bool agentic_plat_abort(agentic_object_id_t endpoint, uint32_t badge)
-{
-    unsafe_waits += running[clients[endpoint][badge]];
-    if (!step()) {
-        return false;
+    if (drain) {
+        queued[endpoint][badge] = 0;
     }
-    inflight[endpoint][badge] = 0;
+    if (abort) {
+        inflight[endpoint][badge] = 0;
+    }
     return true;
 }
 

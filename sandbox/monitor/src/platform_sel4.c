@@ -48,13 +48,9 @@ static uint32_t free_count;
 
 struct endpoint {
     seL4_CPtr cptr;
-    seL4_CPtr start;
-    bool silent; /* did not answer once, so it is never asked again */
-    /* One message to the server, shared with its messenger. */
-    volatile seL4_Word op;
-    volatile seL4_Word badge;
-    volatile bool done;
-    volatile bool ok;
+    seL4_CPtr signal;                 /* wakes the server, with the monitor's badge */
+    struct agentic_tool_mailbox *box; /* the server can write to it as well */
+    uint64_t number;                  /* of the last message, kept out of its reach */
 };
 static struct endpoint endpoints[AGENTIC_MAX_OBJECTS];
 
@@ -101,11 +97,11 @@ void agentic_plat_add_slot(seL4_CPtr slot)
     }
 }
 
-void agentic_plat_set_endpoint(agentic_object_id_t object, seL4_CPtr endpoint, seL4_CPtr start)
+void agentic_plat_set_endpoint(agentic_object_id_t object, seL4_CPtr endpoint, seL4_CPtr signal,
+                               struct agentic_tool_mailbox *box)
 {
     if (object < AGENTIC_MAX_OBJECTS) {
-        endpoints[object].cptr = endpoint;
-        endpoints[object].start = start;
+        endpoints[object] = (struct endpoint){endpoint, signal, box, 0};
     }
 }
 
@@ -126,8 +122,8 @@ static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr en
     seL4_CPtr middle;
 
     /* seL4's read right would let the holder receive other clients' messages. */
-    if ((rights & AGENTIC_RIGHT_READ) != 0 || badge == AGENTIC_TOOL_MONITOR_BADGE
-        || badge >= AGENTIC_TOOL_CLIENTS || c->cnode == seL4_CapNull || free_count == 0) {
+    if ((rights & AGENTIC_RIGHT_READ) != 0 || badge == 0 || badge >= AGENTIC_TOOL_CLIENTS
+        || c->cnode == seL4_CapNull || free_count == 0) {
         return false;
     }
     middle = free_slots[free_count - 1u];
@@ -252,66 +248,42 @@ bool agentic_plat_wipe(agentic_object_id_t object)
     return true;
 }
 
-void agentic_messenger(void *object, void *unused, void *ipc_buffer)
-{
-    struct endpoint *e = &endpoints[(seL4_Word)object];
-
-    (void)unused, (void)ipc_buffer;
-    for (;;) {
-        seL4_Wait(e->start, NULL);
-        seL4_SetMR(0, e->badge);
-        seL4_MessageInfo_t info = seL4_Call(e->cptr, seL4_MessageInfo_new(e->op, 0, 0, 1));
-        e->ok = seL4_MessageInfo_get_length(info) > 0 && seL4_GetMR(0) == AGENTIC_TOOL_OK;
-        e->done = true;
-    }
-}
-
 static bool set_own_priority(seL4_Word priority)
 {
     return seL4_TCB_SetPriority(seL4_CapInitThreadTCB, seL4_CapInitThreadTCB, priority)
            == seL4_NoError;
 }
 
-/* Send a clean-up message to a server and wait for its answer, for a limited
- * number of turns. At the servers' priority seL4_Yield lets them run, and agents,
- * which are below it, still do not. */
-static bool ask_server(agentic_object_id_t object, agentic_tool_op_t op, uint32_t badge)
+/* Send a message to a server and wait for its answer, for a limited number of
+ * turns. At the servers' priority seL4_Yield lets them run, and agents, which are
+ * below it, still do not.
+ *
+ * Nothing here blocks, so a server that never answers cannot stop the monitor. One
+ * that answers too late gives an old number, which is ignored. A message that was
+ * not answered is replaced by the next one: its client stays suspended for good.
+ * `revoke` has already removed what the kernel held. */
+bool agentic_plat_ask_server(agentic_object_id_t object, uint32_t badge, bool drain, bool abort)
 {
     struct endpoint *e = &endpoints[object];
+    bool answered;
 
-    if (e->cptr == seL4_CapNull || e->silent) {
+    if (e->cptr == seL4_CapNull) {
         return false;
     }
-    e->op = op;
-    e->badge = badge;
-    e->ok = false;
-    e->done = false;
+    e->number++;
+    e->box->steps = (drain ? AGENTIC_TOOL_DRAIN : 0) | (abort ? AGENTIC_TOOL_ABORT : 0);
+    e->box->badge = badge;
+    e->box->number = e->number;
     if (!set_own_priority(AGENTIC_PRIORITY_TOOL)) {
         return false;
     }
-    seL4_Signal(e->start);
-    for (uint32_t turn = 0; turn < MAX_TURNS && !e->done; turn++) {
+    seL4_Signal(e->signal);
+    answered = e->box->answered == e->number;
+    for (uint32_t turn = 0; turn < MAX_TURNS && !answered; turn++) {
         seL4_Yield();
+        answered = e->box->answered == e->number;
     }
     /* Below the top priority, nothing that core.c assumes holds. */
     ZF_LOGF_IF(!set_own_priority(AGENTIC_PRIORITY_MONITOR), "cannot restore the priority");
-    if (!e->done) {
-        /* Its messenger is still blocked, and could take a late answer for the
-         * answer to a later question. */
-        e->silent = true;
-        return false;
-    }
-    return e->ok;
-}
-
-/* `revoke` has already removed what the kernel held. This asks the server to drop
- * what it has received. */
-bool agentic_plat_drain(agentic_object_id_t endpoint, uint32_t badge)
-{
-    return ask_server(endpoint, AGENTIC_TOOL_DRAIN, badge);
-}
-
-bool agentic_plat_abort(agentic_object_id_t endpoint, uint32_t badge)
-{
-    return ask_server(endpoint, AGENTIC_TOOL_ABORT, badge);
+    return answered && e->box->ok != 0;
 }

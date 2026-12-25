@@ -32,9 +32,15 @@ If a change fails, the domain is suspended for good, whether or not it was suspe
 
 ### Waiting for a tool server
 
-A server that never answers must not stop the monitor, and a kernel without MCS has no time limit on a call. The monitor therefore has one extra thread for each tool, a **messenger**, which makes the call. The monitor lowers its own priority to that of the tool servers and gives up the processor with `seL4_Yield`, at most 100 times, until the messenger has the answer. Agents have a lower priority than tool servers, so they still do not run. If there is no answer, the clean-up fails, the holder stays suspended, and the monitor never asks that server again: every later clean-up for the tool fails at once.
+A server that never answers must not stop the monitor, and a kernel without MCS has no time limit on a call. The monitor therefore never calls a server. It shares one page with each, a **mailbox**, and works as follows:
 
-This limits the processor time a server gets, which is about one second with the default time slice, and not elapsed time. A server that waits for a device gives up the processor, so the monitor would stop waiting almost immediately. That fails safely, and it is enough for tools that only compute. **A tool that waits for a device must not be given to an agent until the monitor has a timer**, which is part of the work on network tools ([#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68)). The timer driver then runs in its own domain and signals the monitor, so that only the signal has to be trusted and not the driver’s memory. The limit also relies on the kernel’s timer interrupt to take the processor from a server that never stops.
+1. The monitor writes the badge, what to do about it (`drain`, `abort` or both) and a message number in the mailbox. It signals a notification that is bound to the server’s thread. The kernel delivers this before any request that is queued on the server’s endpoint.
+2. The monitor lowers its own priority to that of the tool servers and gives up the processor with `seL4_Yield`, at most 100 times. Agents have a lower priority than tool servers, so they still do not run.
+3. The server does what the mailbox says, writes the result, and copies the message number to show that it has finished.
+
+If the number does not appear in time, the clean-up fails and the holder stays suspended. A late answer carries an old number, so it is never taken for the answer to a later message, and the monitor can ask the same server again. An unanswered message is replaced by the next one. The monitor keeps its own copy of the number, because the server can write to the whole page. A dishonest server can say that it has cleaned up when it has not, as it could in a reply.
+
+This limits the processor time a server gets, which is about one second with the default time slice, and not elapsed time. A server that never stops costs that much at every later revocation. A server that waits for a device gives up the processor, so the monitor would stop waiting almost immediately. That fails safely, and it is enough for tools that only compute. **A tool that waits for a device must not be given to an agent until the monitor has a timer**, which is part of the work on network tools ([#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68)). The timer driver then runs in its own domain and signals the monitor, so that only the signal has to be trusted and not the driver’s memory. The limit also relies on the kernel’s timer interrupt to take the processor from a server that never stops.
 
 ### Starting the system
 
@@ -167,7 +173,7 @@ This is not implemented. It changes `mint` in the model, the C core and the Isab
 
 ## Tool server protocol
 
-Agents and the monitor send tool servers the messages in [`tool.h`](../../sandbox/tools/include/agentic/tool.h): `request` from a client, and `drain` and `abort` from the monitor. The monitor’s own capability has no badge, which the server sees as badge 0. The monitor never issues badge 0, so a server can refuse a `drain` or `abort` that comes from a client. A server that does not implement `drain` or `abort` says so, and the clean-up fails.
+Agents and the monitor send tool servers the messages in [`tool.h`](../../sandbox/tools/include/agentic/tool.h): `request` from a client, and `drain` and `abort` from the monitor. Clients use the server’s endpoint, with badges up to 255. The monitor uses a notification and a [mailbox](#waiting-for-a-tool-server), and its signals arrive with badge 256, which no client can have. A client therefore cannot ask for a `drain` or `abort`. A server that does not implement `drain` or `abort` says so, and the clean-up fails.
 
 ### Calls that are repeated
 
@@ -194,10 +200,8 @@ sequenceDiagram
     Mon->>Agent: 1. Endpoints only: suspend affected threads (seL4_TCB_Suspend)
     Mon->>Mon: 2. Revoke, cancel blocked sends &amp; delete intermediate cap, or unmap the buffer
     Mon->>Mon: 3. Wipe per-client shared buffers (label stays fixed)
-    Mon->>Tool: 4. Drain queued messages for revoked badge
-    Tool-->>Mon: Queue cleared (ack)
-    Mon->>Tool: 5. Abort in-flight calls for revoked badge
-    Tool-->>Mon: In-flight calls aborted (ack)
+    Mon->>Tool: 4 and 5. Drain queued messages and abort in-flight calls for revoked badge
+    Tool-->>Mon: Both done (ack)
     alt All steps succeed
         Mon->>Agent: 6. Resume threads
         Mon-->>Sup: OK
@@ -210,7 +214,7 @@ sequenceDiagram
 2. **Remove access.** For an endpoint, revoke the monitor’s intermediate copy, which removes the holder’s capability. A sender that is already blocked on the endpoint keeps its place, so call `seL4_CNode_CancelBadgedSends` on the intermediate, which removes the senders with its badge. Then delete it. The holder’s suspension also removes its blocked sends, so either call would do alone. For a buffer, unmap the monitor’s frame capability for that domain (`seL4_X86_Page_Unmap` or `seL4_ARM_Page_Unmap`). The monitor keeps the frame capability for later grants.
 3. **Wipe buffers.** Shared buffers are allocated per client, so once the client has gone the monitor zeroes the buffer through its own mapping (RC-001). If the client’s taint is above the buffer’s label, the server would learn of it from the wipe, so the buffer is zeroed at the next grant instead. Its label stays the same.
 4. **Drain queues.** The kernel’s queue is already empty for this badge. The monitor tells the tool server to drop messages with the badge that it has received and not acted on, and [waits a limited time](#waiting-for-a-tool-server) for acknowledgement (RC-002).
-5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003, RC-004).
+5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003, RC-004). When steps 4 and 5 are both needed, one message asks for both, and the server tries the second even if the first fails.
 6. **Resume** the suspended threads.
 
 If any step fails, the monitor reports `AGENTIC_CLEANUP_FAILED` and leaves the agent suspended rather than resuming it in an unknown state.

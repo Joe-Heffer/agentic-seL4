@@ -172,17 +172,14 @@ static bool clean_up(struct agentic_monitor *m, agentic_pd_id_t holder, agentic_
     /* A badge is never reused, so it identifies this capability alone. The kernel
      * lets the holder of `call` send as well, so losing the last of the two rights
      * also needs a drain. */
-    if (!is_memory(o)
-        && ((removed & AGENTIC_RIGHT_WRITE) != 0
-            || ((removed & AGENTIC_RIGHT_CALL) != 0
-                && (kept_rights & AGENTIC_RIGHT_WRITE) == 0))) {
-        if (!agentic_plat_drain(object, badge)) {
-            ok = false;
-        }
-    }
-    if (!is_memory(o) && (removed & AGENTIC_RIGHT_CALL) != 0) {
-        if (!agentic_plat_abort(object, badge)) {
-            ok = false;
+    if (!is_memory(o)) {
+        bool abort = (removed & AGENTIC_RIGHT_CALL) != 0;
+        bool drain = (removed & AGENTIC_RIGHT_WRITE) != 0
+                     || (abort && (kept_rights & AGENTIC_RIGHT_WRITE) == 0);
+        if (drain || abort) {
+            if (!agentic_plat_ask_server(object, badge, drain, abort)) {
+                ok = false;
+            }
         }
     }
     return ok;
