@@ -1,0 +1,63 @@
+id = "CASE-004"
+title = "A buffer is not wiped while that would show its client’s taint"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+The client writes to an unlabelled buffer and is then tainted. When it loses the
+buffer, a wipe would tell the server about the taint, so the contents stay until
+the next grant.
+"""
+
+[[object]]
+name = "shared"
+kind = "buffer"
+server = "helper"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "shared"
+rights = ["read", "write"]
+as = "shared"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "write"
+cap = "shared"
+data = "draft"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "taint"
+holder = "agent"
+labels = ["credentials"]
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "shared"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "zeroed"
+object = "shared"
+expect = "fail"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "other"
+object = "shared"
+rights = ["read"]
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "zeroed"
+object = "shared"
+expect = "pass"

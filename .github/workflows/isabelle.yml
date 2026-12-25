@@ -15,7 +15,8 @@ on:
       - "proofs/prover/**"
       - "proofs/statements.py"
       - "proofs/statements/**"
-      - "proofs/crosscheck_scenarios.py"
+      - "proofs/crosscheck_*"
+      - "proofs/crosscheck_cases/**"
       - "evaluation/**"
       - "sandbox/model/**"
       - "proofs/docker/**"
@@ -33,7 +34,8 @@ on:
       - "proofs/prover/**"
       - "proofs/statements.py"
       - "proofs/statements/**"
-      - "proofs/crosscheck_scenarios.py"
+      - "proofs/crosscheck_*"
+      - "proofs/crosscheck_cases/**"
       - "evaluation/**"
       - "sandbox/model/**"
       - "proofs/docker/**"
@@ -104,10 +106,17 @@ jobs:
             echo "* $(tail -n 1 skeleton.log)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Cross-check Isabelle semantics against scenarios
+      - name: Compare the semantics with the reference model
         env:
           ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
-        run: scripts/isabelle.sh crosscheck
+        run: |
+          set -o pipefail
+          scripts/isabelle.sh crosscheck | tee crosscheck.log
+          {
+            echo "### Semantics cross-check"
+            echo ""
+            echo "* $(tail -n 1 crosscheck.log)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   planted:
     name: Catch planted errors (Isabelle2025-2)

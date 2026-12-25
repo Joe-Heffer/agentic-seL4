@@ -78,7 +78,7 @@ audit-proofs:
 check-proofs:
 	@scripts/isabelle.sh build
 
-# Cross-check exported Isabelle monitor semantics against evaluation/scenarios/.
+# Compare the Isabelle monitor semantics with the reference model (Docker or ISABELLE_NATIVE=1).
 crosscheck-proofs:
 	@scripts/isabelle.sh crosscheck
 

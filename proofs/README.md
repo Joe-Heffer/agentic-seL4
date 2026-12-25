@@ -17,7 +17,8 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py` and `make check-proofs` |
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |
 | [`theories/skeleton/`](theories/skeleton/README.md) | The remaining theorems, with `sorry` where a proof is missing | Checked by `Isabelle2025-2`; not proved |
-| `crosscheck_scenarios.py` | Runs the scenarios on the exported semantics and compares them with the reference model | Working |
+| `crosscheck_scenarios.py`, `crosscheck_generate.py` | Comparison of the exported semantics with [`sandbox/model`](../sandbox/model), and its random scenarios | Working |
+| `crosscheck_cases/`, `crosscheck_planted.toml` | Extra edge-case scenarios, and deliberate errors that the comparison must catch | Working |
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `../hpc/stanage/` | Reproducible Slurm + Apptainer workflows for University of Sheffield Stanage HPC (heap builds, CPU/GPU prover pools) | Working |
 | `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | One record (`THM-12`) |
@@ -35,7 +36,7 @@ python3 proofs/audit.py --strict    # also fail if any sorry/oops exists
 python3 proofs/audit.py --json      # machine-readable output
 python3 proofs/lint.py              # style errors, and warnings about unused lemmas
 make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
-make crosscheck-proofs              # run the scenarios on the Isabelle semantics and compare with the reference model
+make crosscheck-proofs              # compare the semantics with the reference model (scenarios and planted errors)
 make check-planted                  # plant deliberate errors and check that each is caught (about three minutes, needs Isabelle)
 make statements                     # rewrite statements/ after an intended change of meaning
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
@@ -48,10 +49,17 @@ Theories may not contain ML, and may import only project files, `Main` and `Comp
 
 ### Cross-checking the scenarios
 
-`make crosscheck-proofs` needs Docker, or a local Isabelle with `ISABELLE_NATIVE=1`. The [specification](../docs/spec/proofs.md#scenario-cross-check) says what it does and does not show. Two limits affect new scenarios, and `make test` reports both:
+`make crosscheck-proofs` exports `Agentic_Semantics.thy` as Standard ML, runs it under Poly/ML and compares the whole state after every step with `monitor.py`, then checks that all 19 planted errors in `crosscheck_planted.toml` are caught. It needs Docker, or a local Isabelle with `ISABELLE_NATIVE=1`. What it compares, and what it leaves out, is in [the specification](../docs/spec/proofs.md#scenario-cross-check).
 
-* A sanitiser pattern in `block_patterns` needs a matcher in `SUPPORTED_PATTERNS` and in the Standard ML prelude of `crosscheck_scenarios.py`.
-* Names, contents and step data must be ASCII.
+```text
+mismatch: CASE-002 step 3 (agent copy): got: python=denied isabelle=allowed
+```
+
+When it fails, find out which side is wrong before changing either. Do not leave out the scenario.
+
+* **Adding a rule to the semantics:** add an error that breaks the rule to `crosscheck_planted.toml`. If nothing catches it, add a scenario to `crosscheck_cases/`, in the format of [`evaluation/scenarios/`](../evaluation/README.md). Those files do not count towards the evaluation metrics.
+* **Changing the text of a rule:** `make test` fails if a planted error no longer matches the theory exactly once.
+* **New sanitiser patterns** need a matcher in `SUPPORTED_PATTERNS` and in the Standard ML prelude of `crosscheck_scenarios.py`, because the exported code has no regular expressions. Names, contents and step data in scenarios must be ASCII. Both are errors, never skipped.
 
 ### Checking one snippet
 

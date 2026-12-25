@@ -37,15 +37,31 @@ While a proof is being developed, `python3 -m proofs.prover check` gives a quick
 
 ## Scenario cross-check
 
-`make crosscheck-proofs` runs every scenario in [`evaluation/scenarios/`](../../evaluation/scenarios/) on the code exported from `Agentic_Semantics.thy` and on the Python reference model. It fails if the outcome of any step, or the data that reached an external tool, differs. CI runs it when the theories, the reference model or anything in `evaluation/` changes.
+A proof about `Agentic_Semantics.thy` says something about the monitor only if the semantics describe the monitor that was designed. The semantics and `monitor.py` are written separately, so `make crosscheck-proofs` exports the semantics as Standard ML, runs both, and compares them. It is a test and not a proof: it covers only the steps that it runs. CI runs it when the theories, the cross-check files, the reference model or anything in `evaluation/` changes.
 
-This is a test and not a proof that the two agree:
+The comparison runs three sets of scenarios:
 
-* It compares only what the scenarios exercise. Several rules have no scenario that depends on them, such as never reusing a badge and taking a buffer from its previous client.
-* It compares outcomes and leaks, and not the whole state.
-* Isabelle’s code generator and the driver written by `proofs/crosscheck_scenarios.py` are trusted. The driver replaces the abstract sanitiser filter with a hand-written matcher for each pattern the scenarios use, and rejects a pattern it does not know.
+* every scenario in [`evaluation/scenarios/`](../../evaluation/scenarios/)
+* hand-written edge cases in [`proofs/crosscheck_cases/`](../../proofs/crosscheck_cases/), for rules that the others rarely reach
+* 100 generated runs of 30 random steps (`proofs/crosscheck_generate.py`), the same ones each time
 
-The theory is stricter than the reference model in one respect. It never lets the monitor be the holder, target or taint subject of an operation, and it does not narrow the monitor’s original capabilities. No scenario does either.
+After set-up and after every step, it compares:
+
+* whether the step was allowed, and what it returned
+* each domain’s taint and the number of capabilities issued to it
+* each capability’s holder, slot, object, rights, issued rights, badge and parent
+* each object’s label, clearance, contents, mapped domains, used badges, queue, calls in flight and received data
+
+It also compares the final leaks. Any difference fails the check, and so does a scenario that is missing, repeated, damaged or cannot be translated (non-ASCII text or an unknown sanitiser `block_patterns` entry).
+
+A comparison that never fails shows nothing. [`crosscheck_planted.toml`](../../proofs/crosscheck_planted.toml) therefore lists deliberate errors in the semantics, such as a reply that does not taint its callers. The check runs a copy of the semantics with each error, and fails if a copy still agrees with the reference model.
+
+The comparison does not cover:
+
+* **Suspension.** Both sides suspend a domain only while an operation runs, so `running` is true after every step and that check cannot fail.
+* **Requests that name the monitor** as a holder or recipient, or that narrow its originals. The semantics refuse these and `monitor.py` does not.
+* **The code generator, Poly/ML and the driver**, which are trusted here. No proof depends on them.
+* **The seL4 implementation.** `make test` compares the C core with `monitor.py` separately.
 
 ## Proof skeleton
 

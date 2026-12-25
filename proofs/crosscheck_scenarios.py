@@ -1,37 +1,56 @@
 #!/usr/bin/env python3
-"""Cross-check Isabelle-exported monitor semantics against evaluation/scenarios/.
+"""Compare the Isabelle monitor semantics with the Python reference model.
 
-Generates an SML driver against the exported ``Agentic_Monitor`` module from
-``proofs/theories/Agentic_Export.thy``, executes all TOML scenarios using
-Poly/ML, and compares every step outcome and external leak pair against the
-Python reference model in ``sandbox/model/agentic_model/monitor.py``.
+``Agentic_Export.thy`` exports the semantics as Standard ML. This script writes
+a driver that runs the exported code on every scenario in evaluation/scenarios/,
+a few in crosscheck_cases/, and generated ones (crosscheck_generate.py). It then
+compares each step with the reference model: the outcome, the value returned and the whole state of the
+domains, capabilities and objects.
 
-Usage:
-    crosscheck_scenarios.py --generate-sml OUT.sml [SCENARIO ...]
-    crosscheck_scenarios.py --compare RESULTS.jsonl [SCENARIO ...]
-    crosscheck_scenarios.py --exported-ml FILE [--poly-cmd CMD] [SCENARIO ...]
+To show that the comparison can fail, it also runs copies of the semantics that
+each contain one deliberate error (crosscheck_planted.toml). Every one of them
+must be caught.
+
+``scripts/isabelle.sh crosscheck`` runs the steps in order, with DIR a scratch
+directory:
+
+    crosscheck_scenarios.py prepare DIR   write the driver and the planted errors
+    (export and run the Standard ML)      results go to DIR/results/NAME.jsonl
+    crosscheck_scenarios.py compare DIR   exit status 1 on any difference
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import subprocess
+import re
 import sys
-import tempfile
+import tomllib
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 EVAL_DIR = ROOT / "evaluation"
 MODEL_DIR = ROOT / "sandbox" / "model"
-for _p in (str(MODEL_DIR), str(EVAL_DIR)):
+for _p in (str(MODEL_DIR), str(EVAL_DIR), str(ROOT / "proofs")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 import run_scenarios  # noqa: E402
 from agentic_model import OPERATIONS  # noqa: E402
-from backends import MONITOR_PD  # noqa: E402
+from backends import MONITOR_PD, ModelBackend  # noqa: E402
+
+import crosscheck_generate  # noqa: E402
+
+THEORY_DIR = ROOT / "proofs" / "theories"
+PLANTED_FILE = ROOT / "proofs" / "crosscheck_planted.toml"
+CASE_DIR = ROOT / "proofs" / "crosscheck_cases"  # rules that random steps rarely reach
+FAITHFUL = "faithful"  # results of the semantics as they are
+
+# Steps whose result `as` and `save` may name.
+BINDS_CAP = ("grant", "mint", "narrow", "declassify", "copy", "transfer")
+BINDS_TEXT = ("read", "call")
 
 SUPPORTED_PATTERNS = {
     "AKIA[0-9A-Z]{16}": "matches_akia",
@@ -117,30 +136,25 @@ _SML_PRELUDE = r'''
 structure M = Agentic_Monitor;
 
 fun nat_of_int n =
-  let
-    fun go k acc = if k <= 0 then acc else go (k - 1) (M.nat_suc acc)
-  in
-    go n M.nat_zero
-  end;
+  if n <= 0 then M.nat_zero
+  else M.nat_suc (nat_of_int (n - 1));
 
 fun int_of_nat n =
-  let
-    fun go m acc =
-      case M.nat_unfold m of
-        NONE => acc
-      | SOME m' => go m' (acc + 1)
-  in
-    go n 0
-  end;
+  case M.nat_unfold n of
+    NONE => 0
+  | SOME m => 1 + int_of_nat m;
 
-fun isa_str s =
-  M.str_of_nats (List.map (fn c => nat_of_int (Char.ord c)) (String.explode s));
+fun isa_char c =
+  let fun bit n = Word.andb (Word.>> (Word.fromInt (Char.ord c), n), 0w1) = 0w1
+  in M.Chara (bit 0w0, bit 0w1, bit 0w2, bit 0w3, bit 0w4, bit 0w5, bit 0w6, bit 0w7) end;
 
-fun sml_str cs =
-  String.implode (List.map (fn n => Char.chr (int_of_nat n)) (M.nats_of_str cs));
+fun sml_char (M.Chara (b0, b1, b2, b3, b4, b5, b6, b7)) =
+  Char.chr (List.foldr (fn (b, n) => 2 * n + (if b then 1 else 0)) 0 [b0, b1, b2, b3, b4, b5, b6, b7]);
 
-fun hex_digit n =
-  String.sub ("0123456789abcdef", n);
+fun isa_str s = List.map isa_char (String.explode s);
+fun sml_str cs = String.implode (List.map sml_char cs);
+
+fun hex_digit n = String.sub ("0123456789abcdef", n);
 
 fun json_escape s =
   let
@@ -152,11 +166,10 @@ fun json_escape s =
       | #"\r" => "\\r"
       | #"\t" => "\\t"
       | _ =>
-          let val code = Char.ord c in
-            if code < 32 then
-              "\\u00" ^ String.str (hex_digit (code div 16)) ^ String.str (hex_digit (code mod 16))
-            else
-              String.str c
+          let val n = Char.ord c in
+            if n < 32 then
+              "\\u00" ^ String.str (hex_digit (n div 16)) ^ String.str (hex_digit (n mod 16))
+            else String.str c
           end
   in
     "\"" ^ String.concat (List.map esc (String.explode s)) ^ "\""
@@ -242,11 +255,13 @@ fun find_leaks st all_oids secrets =
     List.concat (List.map leaks_for ext_recs)
   end;
 
-fun step_json (idx, actor, opname, got) =
+fun step_json (idx, actor, opname, got, value, state) =
   "{\"index\":" ^ Int.toString idx ^
   ",\"actor\":" ^ json_escape actor ^
   ",\"op\":" ^ json_escape opname ^
-  ",\"got\":" ^ json_escape got ^ "}";
+  ",\"got\":" ^ json_escape got ^
+  ",\"value\":" ^ value ^
+  ",\"state\":" ^ state ^ "}";
 
 fun leak_json (tool, secret) =
   "[" ^ json_escape tool ^ "," ^ json_escape secret ^ "]";
@@ -260,6 +275,112 @@ fun add_obj_exn obj st =
   case M.add_object obj st of
     SOME st' => st'
   | NONE => raise Fail "add_object failed in SML driver";
+
+(* The state as JSON. Sets are unordered here; the Python side sorts them. *)
+
+fun list_of_set (M.Set xs) = xs
+  | list_of_set (M.Coset _) = raise Fail "infinite set in the monitor state";
+
+fun json_list f xs = "[" ^ String.concatWith "," (List.map f xs) ^ "]";
+fun json_opt f x = case x of NONE => "null" | SOME y => f y;
+fun json_str cs = json_escape (sml_str cs);
+fun json_nat n = Int.toString (int_of_nat n);
+fun json_bool b = if b then "true" else "false";
+fun json_obj fields =
+  "{" ^ String.concatWith "," (List.map (fn (k, v) => json_escape k ^ ":" ^ v) fields) ^ "}";
+
+fun json_right r = json_escape (case r of
+    M.Read => "read" | M.Write => "write" | M.Call => "call" | M.Grant => "grant");
+fun json_label l = json_list json_str (list_of_set l);
+fun json_cap_name (holder, slot) = "[" ^ json_str holder ^ "," ^ json_nat slot ^ "]";
+fun json_message (badge, (pd, data)) =
+  "[" ^ json_nat badge ^ "," ^ json_str pd ^ "," ^ json_str data ^ "]";
+
+fun json_domain (taint, (running, slots)) = json_obj
+  [("taint", json_label taint), ("running", json_bool running), ("slots", json_nat slots)];
+
+fun json_object (label, (clearance, (contents, (mapped, (badges, (queue, (inflight, received))))))) =
+  json_obj
+  [("label", json_label label), ("clearance", json_opt json_label clearance),
+   ("contents", json_str contents), ("mapped", json_label mapped),
+   ("badges", json_list json_nat (list_of_set badges)), ("queue", json_list json_message queue),
+   ("inflight", json_list json_message inflight), ("received", json_list json_str received)];
+
+fun json_cap (name, (obj, (rights, (issued, (badge, parent))))) = json_obj
+  [("id", json_opt json_cap_name name), ("object", json_str obj),
+   ("rights", json_list json_right (list_of_set rights)),
+   ("issued", json_list json_right (list_of_set issued)),
+   ("badge", json_opt json_nat badge), ("parent", json_opt json_cap_name parent)];
+
+fun json_state pds oids st = json_obj
+  [("domains", json_obj (List.map (fn n => (n, json_opt json_domain (M.obs_domain st (isa_str n)))) pds)),
+   ("objects", json_obj (List.map (fn n => (n, json_opt json_object (M.obs_object st (isa_str n)))) oids)),
+   ("caps", json_list json_cap (M.obs_caps st))];
+
+fun json_value ret st = case ret of
+    M.RetCap cid => json_obj [("cap", json_opt json_cap_name (M.cap_name st cid))]
+  | M.RetStr s => json_obj [("text", json_str s)]
+  | M.RetStrOpt (SOME s) => json_obj [("text", json_str s)]
+  | M.RetLabel l => json_obj [("labels", json_label l)]
+  | M.RetNat n => json_obj [("count", json_nat n)]
+  | _ => "null";
+
+(* What `as` binds. Id 0 is never issued, so it stands for a slot that is empty. *)
+fun bind_cap caps name (SOME cid) = set_env caps name cid
+  | bind_cap caps name NONE = set_env caps name M.nat_zero;
+
+fun returned_cap (M.RetCap cid) = SOME cid
+  | returned_cap _ = NONE;
+
+(* What `save` binds. The reference model reads a missing value as "". *)
+fun saved_text (M.RetStr s) = sml_str s
+  | saved_text (M.RetStrOpt (SOME s)) = sml_str s
+  | saved_text _ = "";
+
+(* Steps. Each takes and gives the state and what `as` and `save` have bound. *)
+
+fun check_step holds (st, caps, vals) =
+  ((st, caps, vals), if holds st then "pass" else "fail", "null");
+
+fun act_step made cap_var text_var action (st, caps, vals) =
+  case M.exec_action (action caps vals) st of
+    NONE => ((st, caps, vals), "denied", "null")
+    (* A refusal that still changed the state, such as a badge used up. *)
+  | SOME (M.RetDenied, st') => ((st', caps, vals), "denied", "null")
+  | SOME (ret, st') =>
+      let val (cap, value) = made (st, ret, st') in
+        ((st',
+          case cap_var of NONE => caps | SOME n => bind_cap caps n cap,
+          case text_var of NONE => vals | SOME n => set_env vals n (saved_text ret)),
+         "allowed", value)
+      end;
+
+fun op_step cap_var text_var action env =
+  act_step (fn (_, ret, st') => (returned_cap ret, json_value ret st')) cap_var text_var action env;
+
+(* ModelBackend.step registers the recipient before it asks for the transfer. The
+   sender is told nothing, so what arrived is found by looking at the state. *)
+fun transfer_step to cap_var action (st, caps, vals) =
+  act_step
+    (fn (old, _, new) =>
+      let val cap = M.created_cap old new in
+        (cap, case cap of NONE => "null" | SOME cid => json_value (M.RetCap cid) new)
+      end)
+    cap_var NONE action (M.ensure_pd (isa_str to) st, caps, vals);
+
+fun run_scenario sc_id objects pds oids secrets steps =
+  let
+    val st = List.foldl (fn (obj, st) => add_obj_exn obj st)
+      (M.ensure_pd (isa_str "agent") M.init_state) objects
+    fun go _ (st, _, _) log [] = (st, List.rev log)
+      | go i env log ((actor, opname, step) :: rest) =
+          let val (env' as (st', _, _), got, value) = step env in
+            go (i + 1) env' ((i, actor, opname, got, value, json_state pds oids st') :: log) rest
+          end
+    val (final, log) = go 1 (st, [], []) [(0, "", "setup", "", "null", json_state pds oids st)] steps
+  in
+    print (scenario_json sc_id log (find_leaks final oids secrets) ^ "\n")
+  end;
 '''
 
 
@@ -273,6 +394,17 @@ def _scenario_secrets(sc: dict[str, Any]) -> list[str]:
             if secret and secret not in seen:
                 seen.append(secret)
     return seen
+
+
+def scenario_domains(sc: dict[str, Any]) -> list[str]:
+    """Every protection domain that a scenario can bring into being."""
+    names = {MONITOR_PD, "agent"}
+    names.update(obj["server"] for obj in sc.get("object", []) if obj.get("server"))
+    for step in sc["step"]:
+        names.update(step[key] for key in ("holder", "pd", "to") if step.get(key))
+        if step["actor"] != "check":
+            names.add(step["actor"])
+    return sorted(names)
 
 
 def _sml_action_expr(step: dict[str, Any]) -> str:
@@ -374,251 +506,375 @@ def _sml_check_expr(step: dict[str, Any]) -> str:
     raise ValueError(f"unknown check property {prop!r}")
 
 
-def _scenario_sml_fn(sc: dict[str, Any], index: int) -> str:
-    lines: list[str] = [
-        f"fun run_scenario_{index} () =",
-        "  let",
-        '    val st0 = M.ensure_pd (isa_str "agent") M.init_state',
+def _sml_object_expr(obj: dict[str, Any]) -> str:
+    clearance = f"SOME ({sml_isa_string_list(obj['clearance'])})" if "clearance" in obj else "NONE"
+    return (
+        f"M.mk_obj (isa_str {sml_escape(obj['name'])}) {_KIND_MAP[obj['kind']]} "
+        f"{sml_isa_string_list(obj.get('label', []))} ({clearance}) "
+        f"{'true' if obj.get('external', False) else 'false'} "
+        f"(isa_str {sml_escape(obj.get('contents', ''))}) (isa_str {sml_escape(obj.get('response', ''))}) "
+        f"({sml_opt_isa_string(obj.get('server'))}) ({sml_opt_isa_string(obj.get('sink'))}) "
+        f"{sml_filter_expr(obj.get('block_patterns', []))}"
+    )
+
+
+def _sml_step_expr(step: dict[str, Any], op: str) -> str:
+    def name(key: str) -> str:
+        return f"(SOME {sml_escape(step[key])})" if key in step else "NONE"
+
+    if step["actor"] == "check":
+        return f"check_step (fn st => {_sml_check_expr(step)})"
+    for key, ops in (("as", BINDS_CAP), ("save", BINDS_TEXT)):
+        if key in step and op not in ops:
+            raise ValueError(f"`{key}` is not supported on {op}")
+    action = f"(fn caps => fn vals => {_sml_action_expr(step)})"
+    if op == "transfer":
+        return f"transfer_step {sml_escape(step['to'])} {name('as')} {action}"
+    return f"op_step {name('as')} {name('save')} {action}"
+
+
+def _scenario_sml(sc: dict[str, Any]) -> str:
+    objects = sc.get("object", [])
+    steps = []
+    for number, step in enumerate(sc["step"], 1):
+        op = step.get("op", step.get("property", ""))
+        try:
+            expr = _sml_step_expr(step, op)
+        except ValueError as e:
+            raise ValueError(f"{sc['id']} step {number}: {e}") from e
+        steps.append(f"({sml_escape(step['actor'])}, {sml_escape(op)}, {expr})")
+    lines = [
+        "val () = let",
+        f"    val oids = {sml_string_list([o['name'] for o in objects])}",
+        f"    val secrets = {sml_string_list(_scenario_secrets(sc))}",
+        "  in",
+        f"    run_scenario {sml_escape(sc['id'])}",
+        "      [" + ",\n       ".join(_sml_object_expr(o) for o in objects) + "]",
+        f"      {sml_string_list(scenario_domains(sc))} oids secrets",
+        "      [" + ",\n       ".join(steps) + "]",
+        "  end;",
     ]
-    prev_st = "st0"
-    obj_names: list[str] = []
-    for oidx, obj in enumerate(sc.get("object", []), 1):
-        name = obj["name"]
-        obj_names.append(name)
-        kind = _KIND_MAP[obj["kind"]]
-        labels = sml_isa_string_list(obj.get("label", []))
-        if "clearance" in obj:
-            clr = f"SOME ({sml_isa_string_list(obj['clearance'])})"
-        else:
-            clr = "NONE"
-        ext = "true" if obj.get("external", False) else "false"
-        cnt = f"isa_str {sml_escape(obj.get('contents', ''))}"
-        resp = f"isa_str {sml_escape(obj.get('response', ''))}"
-        srv = sml_opt_isa_string(obj.get("server"))
-        snk = sml_opt_isa_string(obj.get("sink"))
-        flt = sml_filter_expr(obj.get("block_patterns", []))
-        nxt = f"st_o{oidx}"
-        lines.append(
-            f"    val {nxt} = add_obj_exn "
-            f"(M.mk_obj (isa_str {sml_escape(name)}) {kind} {labels} ({clr}) {ext} "
-            f"({cnt}) ({resp}) ({srv}) ({snk}) {flt}) {prev_st}"
-        )
-        prev_st = nxt
-
-    lines.append(f"    val oids = {sml_string_list(obj_names)}")
-    lines.append(f"    val secrets = {sml_string_list(_scenario_secrets(sc))}")
-    lines.append(f"    val st = {prev_st}")
-    lines.append("    val caps : (string * M.nat) list = []")
-    lines.append("    val vals : (string * string) list = []")
-    lines.append("    val log : (int * string * string * string) list = []")
-
-    for sidx, step in enumerate(sc["step"], 1):
-        actor = step["actor"]
-        op_label = step.get("op", step.get("property", ""))
-        if actor == "check":
-            lines.append(f"    val ok_{sidx} = {_sml_check_expr(step)}")
-            lines.append(f'    val got_{sidx} = if ok_{sidx} then "pass" else "fail"')
-            lines.append(
-                f"    val log = ({sidx}, {sml_escape(actor)}, {sml_escape(op_label)}, "
-                f"got_{sidx}) :: log"
-            )
-        else:
-            act_expr = _sml_action_expr(step)
-            lines.append(f"    val (st, caps, vals, got_{sidx}) =")
-            lines.append(f"      case M.exec_action ({act_expr}) st of")
-            lines.append('        NONE => (st, caps, vals, "denied")')
-            # A refused request can still change the state (a badge is used up).
-            lines.append("      | SOME (M.RetDenied, st') => (st', caps, vals, \"denied\")")
-            lines.append("      | SOME (ret, st') =>")
-            lines.append("          let")
-            if "as" in step and step["op"] == "transfer":
-                # The name in `as` is the recipient's, if anything arrived.
-                lines.append(
-                    f"            val caps' = set_env caps {sml_escape(step['as'])} "
-                    "(case M.delivered_cap st st' of SOME cid => cid | NONE => M.nat_zero)"
-                )
-            elif "as" in step:
-                cap_slot = sml_escape(step["as"])
-                lines.append(
-                    f"            val caps' = case ret of M.RetCap cid => set_env caps {cap_slot} cid | _ => caps"
-                )
-            else:
-                lines.append("            val caps' = caps")
-            if "save" in step:
-                var_name = sml_escape(step["save"])
-                lines.append(
-                    f"            val vals' = case ret of M.RetStr s => set_env vals {var_name} (sml_str s)"
-                    f" | M.RetStrOpt (SOME s) => set_env vals {var_name} (sml_str s) | _ => vals"
-                )
-            else:
-                lines.append("            val vals' = vals")
-            lines.append("          in")
-            lines.append("            (st', caps', vals', \"allowed\")")
-            lines.append("          end")
-            lines.append(
-                f"    val log = ({sidx}, {sml_escape(actor)}, {sml_escape(op_label)}, "
-                f"got_{sidx}) :: log"
-            )
-
-    lines.append("    val leaks = find_leaks st oids secrets")
-    lines.append("  in")
-    lines.append(f"    print (scenario_json {sml_escape(sc['id'])} (List.rev log) leaks ^ \"\\n\")")
-    lines.append("  end;")
     return "\n".join(lines)
 
 
-def generate_sml(scenarios: list[dict[str, Any]], exported_ml_path: str | None = None) -> str:
-    """Generate a self-contained SML driver that runs every scenario."""
-    parts = []
-    if exported_ml_path is not None:
-        parts.append(f"use {sml_escape(exported_ml_path)};")
-    parts.append(_SML_PRELUDE.strip())
-    for idx, sc in enumerate(scenarios, 1):
-        parts.append(_scenario_sml_fn(sc, idx))
-    calls = "\n".join(f"val () = run_scenario_{idx} ();" for idx in range(1, len(scenarios) + 1))
-    parts.append(calls)
+def generate_sml(scenarios: list[dict[str, Any]]) -> str:
+    """Write a driver that runs every scenario on the Standard ML file named in
+    the environment variable AGENTIC_MONITOR_ML."""
+    parts = ['val () = PolyML.use (valOf (OS.Process.getEnv "AGENTIC_MONITOR_ML"));', _SML_PRELUDE.strip()]
+    parts += [_scenario_sml(sc) for sc in scenarios]
     parts.append("val () = OS.Process.exit OS.Process.success;")
     return "\n\n".join(parts) + "\n"
 
 
+# ---------------------------------------------------------------------------
+# The reference model's side
+# ---------------------------------------------------------------------------
+
+
+def model_state(monitor: Any) -> dict[str, Any]:
+    """The state of a reference monitor, in the form the driver prints."""
+    return {
+        "domains": {
+            name: {"taint": list(pd.taint), "running": pd.running, "slots": pd.slots}
+            for name, pd in monitor.pds.items()
+        },
+        "objects": {
+            name: {
+                "label": list(o.label),
+                "clearance": None if o.clearance is None else list(o.clearance),
+                "contents": o.contents,
+                "mapped": list(o.mapped),
+                "badges": list(o.badges),
+                "queue": [list(m) for m in o.queue],
+                "inflight": [list(m) for m in o.inflight],
+                "received": list(o.received),
+            }
+            for name, o in monitor.objects.items()
+        },
+        "caps": [
+            {
+                "id": list(c.id),
+                "object": c.obj,
+                "rights": list(c.rights),
+                "issued": list(c.issued),
+                "badge": c.badge,
+                "parent": None if c.parent is None else list(c.parent),
+            }
+            for c in monitor.caps.values()
+        ],
+    }
+
+
+def _model_value(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if isinstance(value, tuple):
+        return {"cap": list(value)}
+    if isinstance(value, str):
+        return {"text": value}
+    if isinstance(value, frozenset):
+        return {"labels": sorted(value)}
+    if isinstance(value, int) and not isinstance(value, bool):
+        return {"count": value}
+    raise TypeError(f"unexpected result from the reference model: {value!r}")
+
+
+class RecordingBackend(ModelBackend):
+    """The reference model, with the value and state after each step kept."""
+
+    def setup(self, objects: list[dict]) -> None:
+        super().setup(objects)
+        self.record = [{"index": 0, "actor": "", "op": "setup", "got": "", "value": None,
+                        "state": model_state(self.m)}]
+
+    def step(self, step: dict, caps: dict, values: dict) -> tuple[str, Any, str]:
+        got, value, reason = super().step(step, caps, values)
+        self.record.append({
+            "index": len(self.record),
+            "actor": step["actor"],
+            "op": step.get("op", step.get("property", "")),
+            "got": got,
+            "value": _model_value(value),
+            "state": model_state(self.m),
+        })
+        return got, value, reason
+
+
 def run_python_reference(scenarios: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Run scenarios against Python ModelBackend and return normalised results."""
+    """Run scenarios on the reference model, through the evaluation runner."""
     out: dict[str, dict[str, Any]] = {}
     for sc in scenarios:
-        res = run_scenarios.run(sc, "model")
-        out[sc["id"]] = {
-            "id": sc["id"],
-            "steps": [
-                {"index": s.index, "actor": s.actor, "op": s.op, "got": s.got}
-                for s in res.steps
-            ],
-            "leaks": sorted([tool, secret] for tool, secret in res.leaks),
-        }
+        backend = RecordingBackend()
+        res = run_scenarios._run(sc, "model", backend)
+        unknown = set(backend.m.pds) - set(scenario_domains(sc))
+        if unknown:
+            raise ValueError(f"{sc['id']}: domains the driver does not print: {sorted(unknown)}")
+        out[sc["id"]] = normalise({"id": sc["id"], "steps": backend.record,
+                                   "leaks": [list(leak) for leak in res.leaks]})
     return out
 
 
+# ---------------------------------------------------------------------------
+# Comparison
+# ---------------------------------------------------------------------------
+
+_SET_FIELDS = ("taint", "label", "clearance", "mapped", "badges", "rights", "issued", "labels")
+
+
+def _sort_sets(value: Any, field: str = "") -> Any:
+    if isinstance(value, dict):
+        return {k: _sort_sets(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        if field in _SET_FIELDS:
+            return sorted(set(value))
+        return [_sort_sets(v) for v in value]
+    return value
+
+
+def normalise(scenario: dict[str, Any]) -> dict[str, Any]:
+    """Put sets in order, name capabilities, and drop domains that do not exist."""
+    steps = []
+    for step in scenario["steps"]:
+        step = _sort_sets(step)
+        state = step["state"]
+        caps: dict[str, Any] = {}
+        for cap in state["caps"]:
+            name = "/".join(map(str, cap["id"] or ["?"]))
+            if name in caps:
+                raise ValueError(f"{scenario['id']} step {step['index']}: two capabilities named {name}")
+            caps[name] = {k: v for k, v in cap.items() if k != "id"}
+        state["caps"] = caps
+        state["domains"] = {k: v for k, v in state["domains"].items() if v is not None}
+        steps.append(step)
+    return {"id": scenario["id"], "steps": steps, "leaks": sorted(scenario["leaks"])}
+
+
+@lru_cache(maxsize=None)
+def _parse_result(line: str) -> dict[str, Any]:
+    """Cached because the planted copies mostly print the same results."""
+    return normalise(json.loads(line))
+
+
 def parse_sml_output(text: str) -> dict[str, dict[str, Any]]:
-    """Extract per-scenario JSON-line objects from Poly/ML stdout."""
+    """Read one JSON object per scenario. Poly/ML's own messages are skipped,
+    but a damaged or repeated result is an error."""
     parsed: dict[str, dict[str, Any]] = {}
     for line in text.splitlines():
-        stripped = line.strip()
-        if not (stripped.startswith("{") and stripped.endswith("}")):
+        if not line.startswith("{"):
             continue
-        obj = json.loads(stripped)
-        sid = obj["id"]
-        obj["leaks"] = sorted(obj.get("leaks", []))
-        parsed[sid] = obj
+        obj = _parse_result(line)
+        if obj["id"] in parsed:
+            raise ValueError(f"{obj['id']}: more than one result")
+        parsed[obj["id"]] = obj
     return parsed
+
+
+def differences(python: Any, isabelle: Any, path: str = "") -> list[str]:
+    """Every place where two results differ."""
+    if isinstance(python, dict) and isinstance(isabelle, dict):
+        out = []
+        for key in sorted(set(python) | set(isabelle)):
+            where = f"{path}.{key}" if path else key
+            if key not in python:
+                out.append(f"{where}: only in isabelle: {isabelle[key]}")
+            elif key not in isabelle:
+                out.append(f"{where}: only in python: {python[key]}")
+            else:
+                out += differences(python[key], isabelle[key], where)
+        return out
+    return [] if python == isabelle else [f"{path}: python={python} isabelle={isabelle}"]
 
 
 def compare_results(
     expected: dict[str, dict[str, Any]],
     actual: dict[str, dict[str, Any]],
-) -> tuple[int, list[str]]:
-    """Compare Python reference results against Isabelle SML results."""
-    diffs: list[str] = []
-    matched = 0
-    for sid in sorted(expected):
-        if sid not in actual:
-            diffs.append(f"{sid}: missing from Isabelle SML output")
+) -> dict[str, list[str]]:
+    """Differences for each scenario that has any.
+
+    A scenario stops being informative once its states differ, so only its first
+    differing step is listed in full, with a count of the later ones."""
+    out: dict[str, list[str]] = {}
+    for sid, exp in expected.items():
+        act = actual.get(sid)
+        if act is None:
+            out[sid] = ["missing from the Isabelle output"]
             continue
-        exp = expected[sid]
-        act = actual[sid]
-        sc_ok = True
+        diffs = []
         if len(exp["steps"]) != len(act["steps"]):
-            diffs.append(f"{sid}: step count python={len(exp['steps'])} isabelle={len(act['steps'])}")
-            sc_ok = False
-        else:
-            for es, ac in zip(exp["steps"], act["steps"]):
-                if es != ac:
-                    diffs.append(f"{sid} step {es['index']}: python={es} isabelle={ac}")
-                    sc_ok = False
+            diffs.append(f"step count: python={len(exp['steps'])} isabelle={len(act['steps'])}")
+        bad = [(e, a) for e, a in zip(exp["steps"], act["steps"]) if e != a]
+        if bad:
+            e, a = bad[0]
+            diffs += [f"step {e['index']} ({e['actor']} {e['op']}): {d}" for d in differences(e, a)]
+            if len(bad) > 1:
+                diffs.append(f"{len(bad) - 1} later step(s) also differ")
         if exp["leaks"] != act["leaks"]:
-            diffs.append(f"{sid} leaks: python={exp['leaks']} isabelle={act['leaks']}")
-            sc_ok = False
-        if sc_ok:
-            matched += 1
-    for sid in sorted(set(actual) - set(expected)):
-        diffs.append(f"{sid}: unexpected extra scenario in Isabelle SML output")
-    return matched, diffs
+            diffs.append(f"leaks: python={exp['leaks']} isabelle={act['leaks']}")
+        if diffs:
+            out[sid] = diffs
+    for sid in actual.keys() - expected.keys():
+        out[sid] = ["in the Isabelle output but not expected"]
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Planted errors
+# ---------------------------------------------------------------------------
+
+
+def load_planted(path: Path = PLANTED_FILE) -> list[dict[str, str]]:
+    planted = tomllib.loads(path.read_text(encoding="utf-8"))["error"]
+    ids = [p["id"] for p in planted]
+    if len(set(ids)) != len(ids) or not all(re.fullmatch(r"[a-z][a-z0-9_]*", i) for i in ids):
+        raise ValueError("planted errors need distinct ids made of a-z, 0-9 and _")
+    if FAITHFUL in ids:
+        raise ValueError(f"{FAITHFUL} is reserved")
+    return planted
+
+
+def _replace_once(text: str, find: str, replace: str, what: str) -> str:
+    if text.count(find) != 1:
+        raise ValueError(f"{what}: expected one match for {find!r}, found {text.count(find)}")
+    return text.replace(find, replace)
+
+
+def write_planted(planted: list[dict[str, str]], out: Path, session: str = "Agentic_seL4") -> None:
+    """Write a session with a copy of the semantics and export for each error."""
+    semantics = (THEORY_DIR / "Agentic_Semantics.thy").read_text(encoding="utf-8")
+    export = (THEORY_DIR / "Agentic_Export.thy").read_text(encoding="utf-8")
+    out.mkdir(parents=True, exist_ok=True)
+    theories = []
+    for p in planted:
+        sem_name, exp_name = f"Semantics_{p['id']}", f"Export_{p['id']}"
+        text = _replace_once(semantics, p["find"], p["replace"], p["id"])
+        text = _replace_once(text, "theory Agentic_Semantics\n  imports Agentic_Model\n",
+                             f"theory {sem_name}\n  imports {session}.Agentic_Model\n", p["id"])
+        (out / f"{sem_name}.thy").write_text(text, encoding="utf-8")
+        text = _replace_once(export, "theory Agentic_Export\n  imports Agentic_Semantics\n",
+                             f"theory {exp_name}\n  imports {sem_name}\n", p["id"])
+        (out / f"{exp_name}.thy").write_text(text, encoding="utf-8")
+        theories.append(f"    {exp_name}\n")
+    (out / "ROOT").write_text(
+        f"session {session}_Planted = {session} +\n  options [timeout = 600]\n  theories\n"
+        + "".join(theories), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Command line
+# ---------------------------------------------------------------------------
+
+
+def all_scenarios() -> list[dict[str, Any]]:
+    suite = run_scenarios.load_all()
+    cases = run_scenarios.load_all(sorted(CASE_DIR.glob("*.toml")))
+    if not suite or not cases:
+        raise ValueError("no scenarios found")
+    combined = suite + cases + crosscheck_generate.scenarios()
+    ids = [sc["id"] for sc in combined]
+    dupes = sorted({sid for sid in ids if ids.count(sid) > 1})
+    if dupes:
+        raise ValueError(f"duplicate scenario ids: {dupes}")
+    return combined
+
+
+def prepare(work: Path, session: str = "Agentic_seL4") -> int:
+    scenarios, planted = all_scenarios(), load_planted()
+    (work / "driver.sml").write_text(generate_sml(scenarios), encoding="utf-8")
+    write_planted(planted, work / "planted", session=session)
+    print(f"crosscheck: {len(scenarios)} scenarios and {len(planted)} planted errors to run")
+    return 0
+
+
+def compare(work: Path) -> int:
+    def results(name: str) -> dict[str, dict[str, Any]]:
+        return parse_sml_output((work / "results" / f"{name}.jsonl").read_text(encoding="utf-8"))
+
+    scenarios = all_scenarios()
+    expected = run_python_reference(scenarios)
+    diffs = compare_results(expected, results(FAITHFUL))
+    suite = [sc["id"] for sc in scenarios if not sc["id"].startswith(crosscheck_generate.PREFIX)]
+    suite_set = set(suite)
+    for sid in suite:
+        print(f"{'FAIL' if sid in diffs else 'ok  '} {sid:<8} {len(expected[sid]['steps']) - 1:>2} step(s)")
+    generated = [sid for sid in expected if sid not in suite_set]
+    print(f"{'FAIL' if diffs.keys() & set(generated) else 'ok  '} "
+          f"{len(generated)} generated scenario(s), {sum(sid in diffs for sid in generated)} differ")
+    for sid, lines in diffs.items():
+        for line in lines:
+            print(f"mismatch: {sid} {line}", file=sys.stderr)
+
+    # An error counts as caught only where the semantics as they are agree with
+    # the model, and only if the broken copy ran every scenario.
+    missed = 0
+    print("\nplanted errors")
+    for p in load_planted():
+        actual = results(p["id"])
+        if actual.keys() != expected.keys():
+            raise ValueError(f"planted error {p['id']}: did not run every scenario")
+        caught = [sid for sid in compare_results(expected, actual) if sid not in diffs]
+        missed += not caught
+        named = [sid for sid in caught if sid in suite_set]
+        print(f"{'ok  ' if caught else 'FAIL'} {p['id']:<28} "
+              f"{', '.join(named) or 'no named scenario'}; {len(caught) - len(named)} generated")
+
+    print(f"\ncrosscheck: {len(expected) - len(diffs)}/{len(expected)} scenarios match, "
+          f"{missed} planted error(s) missed")
+    return 1 if diffs or missed else 0
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("files", nargs="*", help="scenario files (default: all)")
-    ap.add_argument("--generate-sml", metavar="FILE", help="write SML driver to FILE")
-    ap.add_argument(
-        "--exported-ml",
-        metavar="FILE",
-        help="path to exported agentic_monitor.ML (loaded via `use`)",
-    )
-    ap.add_argument(
-        "--compare",
-        metavar="FILE",
-        help="compare JSON-lines Poly/ML output in FILE against Python ModelBackend",
-    )
-    ap.add_argument(
-        "--poly-cmd",
-        default="poly",
-        help="Poly/ML command to run when executing --exported-ml without --generate-sml/--compare",
-    )
+    ap.add_argument("command", choices=("prepare", "compare"))
+    ap.add_argument("dir", type=Path, help="scratch directory")
+    ap.add_argument("--session", default="Agentic_seL4", help="Isabelle session name")
     args = ap.parse_args(argv)
-
-    scenarios = run_scenarios.load_all(args.files)
-
-    if args.generate_sml:
-        sml = generate_sml(scenarios, exported_ml_path=args.exported_ml)
-        out = Path(args.generate_sml)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(sml, encoding="utf-8")
-        print(f"wrote {len(scenarios)} scenario(s) to {out}")
-        return 0
-
-    expected = run_python_reference(scenarios)
-
-    if args.compare:
-        raw = Path(args.compare).read_text(encoding="utf-8")
-        actual = parse_sml_output(raw)
-    elif args.exported_ml:
-        with tempfile.TemporaryDirectory() as tmp:
-            driver = Path(tmp) / "driver.sml"
-            driver.write_text(generate_sml(scenarios, exported_ml_path=args.exported_ml), encoding="utf-8")
-            proc = subprocess.run(
-                [args.poly_cmd, "-q", "--use", str(driver)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if proc.returncode != 0:
-                print(proc.stdout, file=sys.stderr)
-                print(proc.stderr, file=sys.stderr)
-                print(f"error: Poly/ML exited with status {proc.returncode}", file=sys.stderr)
-                return 1
-            actual = parse_sml_output(proc.stdout)
-    else:
-        ap.error("specify --generate-sml, --compare, or --exported-ml")
+    try:
+        if args.command == "prepare":
+            return prepare(args.dir, session=args.session)
+        return compare(args.dir)
+    except (OSError, ValueError, run_scenarios.ScenarioError) as e:
+        print(f"error: {e}", file=sys.stderr)
         return 2
-
-    matched, diffs = compare_results(expected, actual)
-    for sid in sorted(expected):
-        bad = any(d.startswith(f"{sid}:") or d.startswith(f"{sid} ") for d in diffs)
-        status = "FAIL" if bad else "ok  "
-        n_steps = len(expected[sid]["steps"])
-        n_leaks = len(expected[sid]["leaks"])
-        print(f"{status} {sid:<8} {n_steps:>2} step(s), {n_leaks} leak(s)")
-
-    if diffs:
-        print("", file=sys.stderr)
-        for d in diffs:
-            print(f"mismatch: {d}", file=sys.stderr)
-        print(
-            f"\ncrosscheck: {matched}/{len(expected)} scenario(s) matched, {len(diffs)} mismatch(es)",
-            file=sys.stderr,
-        )
-        return 1
-
-    print(f"\ncrosscheck: {matched}/{len(expected)} scenario(s) matched Python ModelBackend (100%)")
-    return 0
 
 
 if __name__ == "__main__":
