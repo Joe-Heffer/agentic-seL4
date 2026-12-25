@@ -33,7 +33,9 @@ bool agentic_plat_narrow(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
 /* Reduce the holder's own rights and keep what was derived from them. */
 bool agentic_plat_cut_off(agentic_pd_id_t holder, uint32_t slot, uint32_t rights);
 
-/* Buffers. `map` runs after `install`. */
+/* Buffers. `map` runs after `install`, and replaces the domain's mapping with one
+ * that has exactly these rights. It fails for write without read, which the
+ * hardware does not offer. */
 bool agentic_plat_map(agentic_pd_id_t pd, agentic_object_id_t object, uint32_t rights);
 bool agentic_plat_unmap(agentic_pd_id_t pd, agentic_object_id_t object);
 bool agentic_plat_wipe(agentic_object_id_t object);

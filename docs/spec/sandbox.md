@@ -20,7 +20,7 @@ A holder is suspended while a `grant` runs, so that it cannot read labelled data
 
 ### Starting the system
 
-The first implementation starts from a **custom root task**. It supplies the agent’s CNode itself, so that the loader adds no capabilities to it, and gives the agent no capability to its own CNode, address space or thread. The current image does not do this yet ([#63](https://github.com/Joe-Heffer/agentic-seL4/issues/63)). The reference design moves to a **capDL** specification, which puts the capability distribution in a file that can be reviewed. The way buffers are handled works under both.
+The first implementation starts from a **custom root task**. It supplies the agent’s CNode itself, so that the loader adds no capabilities to it, and gives the agent no capability to its own CNode, address space or thread. The reference design moves to a **capDL** specification, which puts the capability distribution in a file that can be reviewed. The way buffers are handled works under both.
 
 ### Kernel configuration
 
@@ -66,7 +66,7 @@ If the language model runs on a remote service, every prompt sent to it carries 
 ## State the monitor keeps
 
 * The capability derivation tree for every capability it has issued. Each endpoint capability given to an agent is derived from an intermediate copy the monitor holds per grant, so that revoking the intermediate removes the agent’s capability and every copy made from it.
-* For each buffer, one frame capability for each domain that may map it, and one for the monitor’s own permanent mapping. The monitor never puts a frame capability in another domain’s CSpace: a domain gets a mapping only, and the slot number of its grant is a name in the monitor’s table. An intermediate copy would not work here, because the kernel makes copies of a frame capability siblings, and revoking one leaves the others.
+* For each buffer, one frame capability for each domain that may map it, and one for the monitor’s own permanent mapping. The monitor never puts a frame capability in another domain’s CSpace: a domain gets a mapping only, and the slot number of its grant is a name in the monitor’s table. A domain has one mapping of a buffer, whose rights are those of all its live grants together, so revoking one of two grants can leave a mapping with fewer rights. An intermediate copy would not work here, because the kernel makes copies of a frame capability siblings, and revoking one leaves the others.
 * A label (set of confidentiality categories) for each protection domain: its taint.
 * A label and a clearance for each object. Data labelled L may flow into an object with clearance C only if L ⊆ C. External services have empty clearance; tool endpoints inside the system admit everything unless configured otherwise; sanitisers admit everything because they are trusted to declassify. A buffer or store admits a write only from a domain whose taint is within the object’s own label, which is fixed when the object is created.
 * For each shared buffer, which domains have it mapped. A buffer has at most one client besides its server. For each tool endpoint, the badge of each client and every badge that has been requested.
