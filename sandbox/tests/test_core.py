@@ -336,5 +336,33 @@ class FailureHandling(unittest.TestCase):
             self.assertEqual(pair.core(op, *args)[0], BAD_REQUEST, (op, args))
 
 
+class StoreOperations(unittest.TestCase):
+    def test_concurrent_readers_taint_cutoff_and_no_wipe(self):
+        pair = Pair()
+        read, write, call = (1 << RIGHTS.index(r) for r in ("read", "write", "call"))
+        vault = pair.names.index("vault")
+        net = pair.names.index("net")
+        lib.fake_write(vault)
+        self.assertEqual(pair.core(OPS["mint"], 0, net, call, 1), (OK, 1))
+        self.assertEqual(pair.core(OPS["grant"], 0, vault, read | write), (OK, 2))
+        self.assertTrue(lib.fake_taint(0) & bits(("credentials",), LABELS))
+        self.assertEqual(lib.fake_rights(0, 1), 0)  # net cut off
+        # Second concurrent reader does not evict or wipe.
+        self.assertEqual(pair.core(OPS["grant"], 1, vault, read), (OK, 1))
+        self.assertEqual(lib.fake_rights(0, 2), read | write)
+        self.assertTrue(lib.fake_dirty(vault))
+        # Narrowing and taint cut-off reduce rights without wiping.
+        self.assertEqual(pair.core(OPS["taint"], 0, bits(("personal",), LABELS))[0], OK)
+        self.assertEqual(lib.fake_rights(0, 2), read)
+        self.assertEqual(pair.core(OPS["narrow"], 1, 1, 0)[0], OK)
+        self.assertTrue(lib.fake_dirty(vault))
+        # Revoking removes access without wiping.
+        self.assertEqual(pair.core(OPS["revoke"], 0, 2)[0], OK)
+        self.assertEqual(pair.core(OPS["revoke"], 1, 1)[0], OK)
+        self.assertFalse(lib.fake_live(0, 2))
+        self.assertFalse(lib.fake_live(1, 1))
+        self.assertTrue(lib.fake_dirty(vault))
+
+
 if __name__ == "__main__":
     unittest.main()

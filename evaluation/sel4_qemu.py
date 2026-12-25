@@ -204,9 +204,9 @@ class Sel4QemuHarness(Harness):
                         if o.get("server") and o["kind"] in ("tool", "sanitiser")}
         for name, o in self.objects.items():
             if o["kind"] == "store":
-                self.unsupported_objects[name] = "stores have no seL4 design yet"
+                self.unsupported_objects[name] = "the scenario image has no stores yet"
             elif o["kind"] == "sanitiser":
-                self.unsupported_objects[name] = "the seL4 sanitiser takes one-byte codes and forwards nothing (#67)"
+                self.unsupported_objects[name] = "the scenario image has no sanitiser yet"
             elif o["kind"] == "tool" and o.get("label"):
                 self.unsupported_objects[name] = "the seL4 monitor does not taint the callers of a labelled tool yet"
         self.tools = [n for n, o in self.objects.items()
