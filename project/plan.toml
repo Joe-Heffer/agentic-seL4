@@ -699,6 +699,20 @@ date = 2026-12-20
 backend = "seL4/verification-manifest"
 source = "docs/spec/proofs.md"
 
+[[measurement]]
+metric = "AI4"
+value = "56% of attempts rejected (36 of 64; dev suite, 3 configurations, Claude Opus 5.6)"
+date = 2026-12-25
+backend = "isabelle2025-2-docker"
+source = "benchmarks/results/proving/2026-12-25-dev-opus-5.6-repeat/summary.json"
+
+[[measurement]]
+metric = "AI6"
+value = "$0.024 to $0.077 in model tokens per solved obligation, by configuration (dev suite, Claude Opus 5.6)"
+date = 2026-12-25
+backend = "isabelle2025-2-docker"
+source = "benchmarks/results/proving/2026-12-25-dev-opus-5.6-repeat/summary.json"
+
 # ---------------------------------------------------------------------------
 # Independent red-team findings (metric A4), for example:
 #

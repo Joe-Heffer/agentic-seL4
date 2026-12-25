@@ -58,9 +58,9 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | AI1 | Share of proof obligations closed automatically by the tooling | 0/13 (0%) | To be agreed |
 | AI2 | pass@k on a held-out seL4 and Archive of Formal Proofs benchmark, with contamination checks | not measured | To be agreed |
 | AI3 | Human proof-engineer hours per lemma, with and without the tooling | not measured | Measurable reduction with tooling |
-| AI4 | Rate of rejected or misleading proof attempts (hallucinated lemmas, vacuous statements, broken proofs) | not measured | Tracked and minimised |
+| AI4 | Rate of rejected or misleading proof attempts (hallucinated lemmas, vacuous statements, broken proofs) | 56% of attempts rejected (36 of 64; dev suite, 3 configurations, Claude Opus 5.6) (2026-12-25) | Tracked and minimised |
 | AI5 | Provenance recorded for every generated proof (model, prompt, tool version) | 13/13 (100%) | 100% of generated proofs |
-| AI6 | Model and compute cost per accepted proof | not measured | Tracked |
+| AI6 | Model and compute cost per accepted proof | $0.024 to $0.077 in model tokens per solved obligation, by configuration (dev suite, Claude Opus 5.6) (2026-12-25) | Tracked |
 
 ## Success criteria
 
@@ -208,6 +208,8 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | --- | --- | --- | --- | --- |
 | V5 | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) | isabelle2025-2-docker | 2026-12-20 | .github/workflows/isabelle.yml |
 | V6 | 0 commits behind upstream l4v master (pinned 3f1683ca0e02, 2026-12-18; Isabelle2025-2) | seL4/verification-manifest | 2026-12-20 | docs/spec/proofs.md |
+| AI4 | 56% of attempts rejected (36 of 64; dev suite, 3 configurations, Claude Opus 5.6) | isabelle2025-2-docker | 2026-12-25 | benchmarks/results/proving/2026-12-25-dev-opus-5.6-repeat/summary.json |
+| AI6 | $0.024 to $0.077 in model tokens per solved obligation, by configuration (dev suite, Claude Opus 5.6) | isabelle2025-2-docker | 2026-12-25 | benchmarks/results/proving/2026-12-25-dev-opus-5.6-repeat/summary.json |
 
 ## Red-team issues (A4)
 

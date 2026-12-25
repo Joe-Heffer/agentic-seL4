@@ -1,0 +1,524 @@
+{
+  "suite": {
+    "id": "dev-v1",
+    "name": "Agentic-seL4 Prover Dev Suite (v1)",
+    "version": "0.1.0",
+    "description": "Frozen stratified obligations from Agentic_Model and Agentic_Invariants for regression and ablation checks.",
+    "contamination_check": "Internal repository draft theories created for this project."
+  },
+  "suite_path": "benchmarks/proving/dev_suite.toml",
+  "date": "2026-12-25",
+  "git_sha": "b165b4d",
+  "obligations_finished": 27,
+  "obligations_planned": 27,
+  "stopped": null,
+  "experiments": [
+    {
+      "name": "single_no_rag",
+      "config": {
+        "name": "single_no_rag",
+        "strategies": [
+          "simp_auto"
+        ],
+        "max_workers": 1,
+        "use_retrieval": false,
+        "top_k_premises": 6,
+        "use_sketcher": false,
+        "use_nitpick": true,
+        "use_sledgehammer": true,
+        "use_feedback": true,
+        "budget": {
+          "max_attempts": 1,
+          "max_cost_usd": 0.5,
+          "max_wall_s": 60.0,
+          "check_timeout_s": 30.0,
+          "tool_timeout_s": 10
+        },
+        "tool_version": "0.2.0"
+      },
+      "solved": 4,
+      "total": 9,
+      "solve_rate": 0.444,
+      "pass_at_1": 0.444,
+      "pass_at_4": 0.444,
+      "attempts_total": 9,
+      "failed_attempts": 5,
+      "failure_taxonomy": {
+        "syntax_error": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "unknown_fact": {
+          "count": 1,
+          "pct": 20.0
+        },
+        "type_error": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "nitpick_counterexample": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "timeout_or_unclosed": {
+          "count": 4,
+          "pct": 80.0
+        },
+        "audit_failure": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "other": {
+          "count": 0,
+          "pct": 0.0
+        }
+      },
+      "total_cost_usd": 0.095972,
+      "cost_per_accepted_proof": 0.023993,
+      "timing_breakdown": {
+        "llm_s": 54.8611,
+        "check_s": 93.3451,
+        "total_wall_s": 148.2618
+      },
+      "tactic_diversity": 0.667,
+      "sketch_validity_rate": null,
+      "subgoal_closure_rate": null,
+      "by_difficulty": {
+        "easy": {
+          "solved": 1,
+          "total": 3,
+          "solve_rate": 0.333
+        },
+        "medium": {
+          "solved": 1,
+          "total": 3,
+          "solve_rate": 0.333
+        },
+        "hard": {
+          "solved": 2,
+          "total": 3,
+          "solve_rate": 0.667
+        }
+      },
+      "escalations": [
+        {
+          "obligation_id": "DEV-01",
+          "name": "admits_none",
+          "statement": "lemma admits_none: \"o_clearance obj = None \\<Longrightarrow> admits obj lbl\"",
+          "attempts": 1,
+          "total_cost_usd": 0.006064,
+          "failure_breakdown": {
+            "timeout_or_unclosed": 1
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "\\<And>x2 x. o_clearance obj = None \\<Longrightarrow> eff_clearance obj = Some x2 \\<Longrightarrow> x \\<in> lbl \\<Longrightarrow> x \\<in> x2"
+          ],
+          "best_partial_sketch": "by (auto simp add: admits_def split: option.splits)",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "DEV-02",
+          "name": "admits_empty",
+          "statement": "lemma admits_empty: \"admits obj {}\"",
+          "attempts": 1,
+          "total_cost_usd": 0.004972,
+          "failure_breakdown": {
+            "timeout_or_unclosed": 1
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "case eff_clearance obj of None \\<Rightarrow> True | Some c \\<Rightarrow> {} \\<subseteq> c"
+          ],
+          "best_partial_sketch": "by (auto simp add: admits_def)",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "DEV-04",
+          "name": "admits_mono",
+          "statement": "lemma admits_mono: \"\\<lbrakk> admits obj l2; l1 \\<subseteq> l2 \\<rbrakk> \\<Longrightarrow> admits obj l1\"",
+          "attempts": 1,
+          "total_cost_usd": 0.007236,
+          "failure_breakdown": {
+            "timeout_or_unclosed": 1
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "case eff_clearance obj of None \\<Rightarrow> True | Some c \\<Rightarrow> l2 \\<subseteq> c \\<Longrightarrow> l1 \\<subseteq> l2 \\<Longrightarrow> case eff_clearance obj of None \\<Rightarrow> True | Some c \\<Rightarrow> l1 \\<subseteq> c"
+          ],
+          "best_partial_sketch": "by (auto simp: admits_def)",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "DEV-05",
+          "name": "descends_trans",
+          "statement": "lemma descends_trans: \"\\<lbrakk> descends s a b; descends s b c \\<rbrakk> \\<Longrightarrow> descends s a c\"",
+          "attempts": 1,
+          "total_cost_usd": 0.014744,
+          "failure_breakdown": {
+            "unknown_fact": 1
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "descends s a b \\<Longrightarrow> descends s b c \\<Longrightarrow> descends s a c"
+          ],
+          "best_partial_sketch": "by (unfold descends_def, (erule (1) rtrancl_trans | erule (1) trancl_trans | erule (1) rtranclp_trans | erule (1) tranclp_trans | (auto intro: rtrancl_trans trancl_trans rtranclp_trans tranclp_trans)))",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "DEV-07",
+          "name": "flow_admissible_taint_cutoff",
+          "statement": "lemma flow_admissible_taint_cutoff: \"\\<lbrakk> inv_flow_admissible s; m_pds s pd = Some p; \\<forall>cid c obj. m_caps s_new cid = Some c \\<and> c_holder c = pd \\<and> m_objects s_new (c_obj c) = Some obj \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj new_taint \\<rbrakk> \\<Longrightarrow> inv_flow_admissible s_new\"",
+          "attempts": 1,
+          "total_cost_usd": 0.013804,
+          "failure_breakdown": {
+            "timeout_or_unclosed": 1
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "\\<And>cid c obj pda. \\<forall>cid c obj pd. m_caps s cid = Some c \\<and> c_holder c \\<noteq> monitor_pd \\<and> m_objects s (c_obj c) = Some obj \\<and> m_pds s (c_holder c) = Some pd \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj (p_taint pd) \\<Longrightarrow> m_pds s pd = Some p \\<Longrightarrow> \\<forall>cid c obj. m_caps s_new cid = Some c \\<and> c_holder c = pd \\<and> m_objects s_new (c_obj c) = Some obj \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj new_taint \\<Longrightarrow> m_caps s_new cid = Some c \\<Longrightarrow> c_holder c \\<noteq> monitor_pd \\<Longrightarrow> m_objects s_new (c_obj c) = Some obj \\<Longrightarrow> m_pds s_new (c_holder c) = Some pda \\<Longrightarrow> Write \\<in> c_rights c \\<Longrightarrow> admits obj (p_taint pda)",
+            "\\<And>cid c obj pda. \\<forall>cid c obj pd. m_caps s cid = Some c \\<and> c_holder c \\<noteq> monitor_pd \\<and> m_objects s (c_obj c) = Some obj \\<and> m_pds s (c_holder c) = Some pd \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj (p_taint pd) \\<Longrightarrow> m_pds s pd = Some p \\<Longrightarrow> \\<forall>cid c obj. m_caps s_new cid = Some c \\<and> c_holder c = pd \\<and> m_objects s_new (c_obj c) = Some obj \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj new_taint \\<Longrightarrow> m_caps s_new cid = Some c \\<Longrightarrow> c_holder c \\<noteq> monitor_pd \\<Longrightarrow> m_objects s_new (c_obj c) = Some obj \\<Longrightarrow> m_pds s_new (c_holder c) = Some pda \\<Longrightarrow> Call \\<in> c_rights c \\<Longrightarrow> admits obj (p_taint pda)"
+          ],
+          "best_partial_sketch": "by (auto simp: inv_flow_admissible_def split: option.splits if_splits)\n(* WARNING: not checked, and expected to fail. As stated, s_new and new_taint are free variables unrelated to s, so nothing constrains capabilities in s_new held by domains other than pd, nor links new_taint to pd's taint in s_new. Assuming inv_flow_admissible quantifies over all domains, the goal is likely false. Suggested fix: add a premise such as s_new = s\\<lparr>m_pds := (m_pds s)(pd \\<mapsto> p\\<lparr>taint := new_taint\\<rparr>)\\<rparr>, using the theory's actual taint field name. *)",
+          "retrieved_premises": []
+        }
+      ]
+    },
+    {
+      "name": "parallel_4_no_rag",
+      "config": {
+        "name": "parallel_4_no_rag",
+        "strategies": [
+          "simp_auto",
+          "blast_force",
+          "induction",
+          "sledgehammer_isar"
+        ],
+        "max_workers": 4,
+        "use_retrieval": false,
+        "top_k_premises": 6,
+        "use_sketcher": false,
+        "use_nitpick": true,
+        "use_sledgehammer": true,
+        "use_feedback": true,
+        "budget": {
+          "max_attempts": 4,
+          "max_cost_usd": 0.5,
+          "max_wall_s": 60.0,
+          "check_timeout_s": 30.0,
+          "tool_timeout_s": 10
+        },
+        "tool_version": "0.2.0"
+      },
+      "solved": 5,
+      "total": 9,
+      "solve_rate": 0.556,
+      "pass_at_1": 0.472,
+      "pass_at_4": 0.556,
+      "attempts_total": 36,
+      "failed_attempts": 19,
+      "failure_taxonomy": {
+        "syntax_error": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "unknown_fact": {
+          "count": 3,
+          "pct": 15.8
+        },
+        "type_error": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "nitpick_counterexample": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "timeout_or_unclosed": {
+          "count": 12,
+          "pct": 63.2
+        },
+        "audit_failure": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "other": {
+          "count": 4,
+          "pct": 21.1
+        }
+      },
+      "total_cost_usd": 0.386448,
+      "cost_per_accepted_proof": 0.07729,
+      "timing_breakdown": {
+        "llm_s": 237.6886,
+        "check_s": 420.668,
+        "total_wall_s": 198.6912
+      },
+      "tactic_diversity": 0.778,
+      "sketch_validity_rate": null,
+      "subgoal_closure_rate": null,
+      "by_difficulty": {
+        "easy": {
+          "solved": 1,
+          "total": 3,
+          "solve_rate": 0.333
+        },
+        "medium": {
+          "solved": 2,
+          "total": 3,
+          "solve_rate": 0.667
+        },
+        "hard": {
+          "solved": 2,
+          "total": 3,
+          "solve_rate": 0.667
+        }
+      },
+      "escalations": [
+        {
+          "obligation_id": "DEV-01",
+          "name": "admits_none",
+          "statement": "lemma admits_none: \"o_clearance obj = None \\<Longrightarrow> admits obj lbl\"",
+          "attempts": 4,
+          "total_cost_usd": 0.021476,
+          "failure_breakdown": {
+            "timeout_or_unclosed": 3,
+            "other": 1
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "o_clearance obj = None \\<Longrightarrow> case eff_clearance obj of None \\<Rightarrow> True | Some c \\<Rightarrow> lbl \\<subseteq> c"
+          ],
+          "best_partial_sketch": "by (auto simp add: admits_def split: option.splits)",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "DEV-02",
+          "name": "admits_empty",
+          "statement": "lemma admits_empty: \"admits obj {}\"",
+          "attempts": 4,
+          "total_cost_usd": 0.019488,
+          "failure_breakdown": {
+            "timeout_or_unclosed": 3,
+            "other": 1
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [
+            "by (simp add: option.case_eq_if)"
+          ],
+          "remaining_subgoals": [
+            "case eff_clearance obj of None \\<Rightarrow> True | Some c \\<Rightarrow> {} \\<subseteq> c"
+          ],
+          "best_partial_sketch": "by (auto simp add: admits_def)",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "DEV-04",
+          "name": "admits_mono",
+          "statement": "lemma admits_mono: \"\\<lbrakk> admits obj l2; l1 \\<subseteq> l2 \\<rbrakk> \\<Longrightarrow> admits obj l1\"",
+          "attempts": 4,
+          "total_cost_usd": 0.039384,
+          "failure_breakdown": {
+            "timeout_or_unclosed": 2,
+            "other": 2
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "case eff_clearance obj of None \\<Rightarrow> True | Some c \\<Rightarrow> l2 \\<subseteq> c \\<Longrightarrow> l1 \\<subseteq> l2 \\<Longrightarrow> case eff_clearance obj of None \\<Rightarrow> True | Some c \\<Rightarrow> l1 \\<subseteq> c"
+          ],
+          "best_partial_sketch": "by (auto simp add: admits_def dest: subsetD)",
+          "retrieved_premises": []
+        },
+        {
+          "obligation_id": "DEV-07",
+          "name": "flow_admissible_taint_cutoff",
+          "statement": "lemma flow_admissible_taint_cutoff: \"\\<lbrakk> inv_flow_admissible s; m_pds s pd = Some p; \\<forall>cid c obj. m_caps s_new cid = Some c \\<and> c_holder c = pd \\<and> m_objects s_new (c_obj c) = Some obj \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj new_taint \\<rbrakk> \\<Longrightarrow> inv_flow_admissible s_new\"",
+          "attempts": 4,
+          "total_cost_usd": 0.060816,
+          "failure_breakdown": {
+            "timeout_or_unclosed": 4
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "\\<And>cid c obj pda. \\<forall>cid c obj pd. m_caps s cid = Some c \\<and> c_holder c \\<noteq> monitor_pd \\<and> m_objects s (c_obj c) = Some obj \\<and> m_pds s (c_holder c) = Some pd \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj (p_taint pd) \\<Longrightarrow> m_pds s pd = Some p \\<Longrightarrow> \\<forall>cid c obj. m_caps s_new cid = Some c \\<and> c_holder c = pd \\<and> m_objects s_new (c_obj c) = Some obj \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj new_taint \\<Longrightarrow> m_caps s_new cid = Some c \\<Longrightarrow> c_holder c \\<noteq> monitor_pd \\<Longrightarrow> m_objects s_new (c_obj c) = Some obj \\<Longrightarrow> m_pds s_new (c_holder c) = Some pda \\<Longrightarrow> Write \\<in> c_rights c \\<Longrightarrow> admits obj (p_taint pda)",
+            "\\<And>cid c obj pda. \\<forall>cid c obj pd. m_caps s cid = Some c \\<and> c_holder c \\<noteq> monitor_pd \\<and> m_objects s (c_obj c) = Some obj \\<and> m_pds s (c_holder c) = Some pd \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj (p_taint pd) \\<Longrightarrow> m_pds s pd = Some p \\<Longrightarrow> \\<forall>cid c obj. m_caps s_new cid = Some c \\<and> c_holder c = pd \\<and> m_objects s_new (c_obj c) = Some obj \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj new_taint \\<Longrightarrow> m_caps s_new cid = Some c \\<Longrightarrow> c_holder c \\<noteq> monitor_pd \\<Longrightarrow> m_objects s_new (c_obj c) = Some obj \\<Longrightarrow> m_pds s_new (c_holder c) = Some pda \\<Longrightarrow> Call \\<in> c_rights c \\<Longrightarrow> admits obj (p_taint pda)"
+          ],
+          "best_partial_sketch": "(* Warning: this will probably not check. As stated, s_new and new_taint look like free variables, with no premise linking them to s, pd or p. Other holders in s_new are then unconstrained and the goal is likely false. It probably needs a premise such as s_new = s\\<lparr>m_pds := (m_pds s)(pd \\<mapsto> p\\<lparr>p_taint := new_taint\\<rparr>)\\<rparr>, using the theory's actual field names. The definitions were not supplied, so this is untested. *)\n  apply (simp add: inv_flow_admissible_def)\n  apply (auto split: if_splits option.splits)\n  done",
+          "retrieved_premises": []
+        }
+      ]
+    },
+    {
+      "name": "sketcher_parallel_4_rag",
+      "config": {
+        "name": "sketcher_parallel_4_rag",
+        "strategies": [
+          "simp_auto",
+          "blast_force",
+          "induction",
+          "sledgehammer_isar"
+        ],
+        "max_workers": 4,
+        "use_retrieval": true,
+        "top_k_premises": 6,
+        "use_sketcher": true,
+        "use_nitpick": true,
+        "use_sledgehammer": true,
+        "use_feedback": true,
+        "budget": {
+          "max_attempts": 6,
+          "max_cost_usd": 0.5,
+          "max_wall_s": 60.0,
+          "check_timeout_s": 30.0,
+          "tool_timeout_s": 10
+        },
+        "tool_version": "0.2.0"
+      },
+      "solved": 7,
+      "total": 9,
+      "solve_rate": 0.778,
+      "pass_at_1": 0.778,
+      "pass_at_4": 0.778,
+      "attempts_total": 19,
+      "failed_attempts": 12,
+      "failure_taxonomy": {
+        "syntax_error": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "unknown_fact": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "type_error": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "nitpick_counterexample": {
+          "count": 1,
+          "pct": 8.3
+        },
+        "timeout_or_unclosed": {
+          "count": 5,
+          "pct": 41.7
+        },
+        "audit_failure": {
+          "count": 5,
+          "pct": 41.7
+        },
+        "other": {
+          "count": 1,
+          "pct": 8.3
+        }
+      },
+      "total_cost_usd": 0.279004,
+      "cost_per_accepted_proof": 0.039858,
+      "timing_breakdown": {
+        "llm_s": 104.1254,
+        "check_s": 194.6695,
+        "total_wall_s": 181.4666
+      },
+      "tactic_diversity": 0.632,
+      "sketch_validity_rate": 0.889,
+      "subgoal_closure_rate": 0.875,
+      "by_difficulty": {
+        "easy": {
+          "solved": 2,
+          "total": 3,
+          "solve_rate": 0.667
+        },
+        "medium": {
+          "solved": 3,
+          "total": 3,
+          "solve_rate": 1.0
+        },
+        "hard": {
+          "solved": 2,
+          "total": 3,
+          "solve_rate": 0.667
+        }
+      },
+      "escalations": [
+        {
+          "obligation_id": "DEV-01",
+          "name": "admits_none",
+          "statement": "lemma admits_none: \"o_clearance obj = None \\<Longrightarrow> admits obj lbl\"",
+          "attempts": 6,
+          "total_cost_usd": 0.094304,
+          "failure_breakdown": {
+            "nitpick_counterexample": 1,
+            "timeout_or_unclosed": 4,
+            "other": 1
+          },
+          "nitpick_counterexample": "Goal: o_clearance obj = None \\<Longrightarrow> (o_kind obj = Buffer \\<longrightarrow> lbl \\<subseteq> o_label obj) \\<and> (o_kind obj = Store \\<longrightarrow> lbl \\<subseteq> o_label obj)\nNitpick found a counterexample:\n  Free variables:\n    lbl = {s\\<^sub>2}\n    obj =\n      \\<lparr>o_name = s\\<^sub>1, o_kind = Store, o_label = {}, o_clearance = None,\n         o_external = True, o_contents = s\\<^sub>2, o_response = s\\<^sub>1,\n         o_server = o\\<^sub>1, o_sink = o\\<^sub>2,\n         o_filter = (\\<lambda>x. _)(s\\<^sub>1 := True, s\\<^sub>2 := False), o_mapped = {},\n         o_badges = {}, o_queue = l\\<^sub>1, o_inflight = l\\<^sub>2, o_received = l\\<^sub>1\\<rparr>\n  Skolem constant:\n    ??.less_eq_fun.x = s\\<^sub>2",
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "\\<And>x. o_clearance obj = None \\<Longrightarrow> o_kind obj = Buffer \\<Longrightarrow> x \\<in> lbl \\<Longrightarrow> x \\<in> o_label obj",
+            "\\<And>x. o_clearance obj = None \\<Longrightarrow> o_kind obj = Store \\<Longrightarrow> x \\<in> lbl \\<Longrightarrow> x \\<in> o_label obj"
+          ],
+          "best_partial_sketch": "(* WARNING: this proof is expected to fail, because the statement is false as given.\n   For o_kind obj = Buffer or Store with o_clearance obj = None, eff_clearance obj = Some (o_label obj),\n   so admits obj lbl reduces to lbl \\<subseteq> o_label obj. Nitpick refutes this with\n   o_kind obj = Store, o_label obj = {} and lbl nonempty.\n   Suggested repair: add the assumptions o_kind obj \\<noteq> Buffer and o_kind obj \\<noteq> Store,\n   after which the proof line below should succeed. *)\n  by (auto simp: admits_def eff_clearance_def split: option.splits if_splits)",
+          "retrieved_premises": [
+            "admits",
+            "eff_clearance",
+            "mk_obj",
+            "cfg_set_obj",
+            "add_object",
+            "shape"
+          ]
+        },
+        {
+          "obligation_id": "DEV-07",
+          "name": "flow_admissible_taint_cutoff",
+          "statement": "lemma flow_admissible_taint_cutoff: \"\\<lbrakk> inv_flow_admissible s; m_pds s pd = Some p; \\<forall>cid c obj. m_caps s_new cid = Some c \\<and> c_holder c = pd \\<and> m_objects s_new (c_obj c) = Some obj \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj new_taint \\<rbrakk> \\<Longrightarrow> inv_flow_admissible s_new\"",
+          "attempts": 6,
+          "total_cost_usd": 0.1149,
+          "failure_breakdown": {
+            "audit_failure": 5,
+            "timeout_or_unclosed": 1
+          },
+          "nitpick_counterexample": null,
+          "sledgehammer_hints": [],
+          "remaining_subgoals": [
+            "\\<And>cid c obj pda. \\<forall>cid c obj pd. m_caps s cid = Some c \\<and> c_holder c \\<noteq> monitor_pd \\<and> m_objects s (c_obj c) = Some obj \\<and> m_pds s (c_holder c) = Some pd \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj (p_taint pd) \\<Longrightarrow> m_pds s pd = Some p \\<Longrightarrow> \\<forall>cid c obj. m_caps s_new cid = Some c \\<and> c_holder c = pd \\<and> m_objects s_new (c_obj c) = Some obj \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj new_taint \\<Longrightarrow> m_caps s_new cid = Some c \\<Longrightarrow> c_holder c \\<noteq> monitor_pd \\<Longrightarrow> m_objects s_new (c_obj c) = Some obj \\<Longrightarrow> m_pds s_new (c_holder c) = Some pda \\<Longrightarrow> Write \\<in> c_rights c \\<Longrightarrow> admits obj (p_taint pda)",
+            "\\<And>cid c obj pda. \\<forall>cid c obj pd. m_caps s cid = Some c \\<and> c_holder c \\<noteq> monitor_pd \\<and> m_objects s (c_obj c) = Some obj \\<and> m_pds s (c_holder c) = Some pd \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj (p_taint pd) \\<Longrightarrow> m_pds s pd = Some p \\<Longrightarrow> \\<forall>cid c obj. m_caps s_new cid = Some c \\<and> c_holder c = pd \\<and> m_objects s_new (c_obj c) = Some obj \\<and> (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow> admits obj new_taint \\<Longrightarrow> m_caps s_new cid = Some c \\<Longrightarrow> c_holder c \\<noteq> monitor_pd \\<Longrightarrow> m_objects s_new (c_obj c) = Some obj \\<Longrightarrow> m_pds s_new (c_holder c) = Some pda \\<Longrightarrow> Call \\<in> c_rights c \\<Longrightarrow> admits obj (p_taint pda)"
+          ],
+          "best_partial_sketch": "(* NOT PROVED: the goal does not follow from the stated premises, so it is abandoned with oops.\n   s_new and new_taint are free variables, and no premise relates s_new to s.\n   The third premise constrains only caps held by pd. Another non-monitor PD q ~= pd may hold a\n   Write/Call cap in s_new to an object that does not admit q's taint. All premises can then hold\n   while inv_flow_admissible s_new fails. For pd itself, nothing says that its taint in s_new\n   is new_taint.\n   (The definition of inv_flow_admissible was truncated in the context; this reading assumes its\n   conclusion is admits obj (taint of the holder) for Write/Call caps.)\n   Suggested repair, as additional assumptions:\n     1. the PD record of pd in s_new has taint new_taint;\n     2. for every q ~= pd, m_pds s_new q = m_pds s q;\n     3. every cap in s_new with holder ~= pd is present unchanged in s;\n     4. m_objects s_new agrees with m_objects s on the objects of those caps.\n   With these, unfold inv_flow_admissible_def and split on c_holder c = pd: the third premise\n   with 1 closes the equal case, and inv_flow_admissible s with 2-4 closes the other.\n   Alternatively, define s_new as the concrete result of folding taint_cut_one and derive 1-4. *)\noops",
+          "retrieved_premises": [
+            "inv_flow_admissible",
+            "taint_cut_one",
+            "flow_admissibility_nonvacuous",
+            "check_flow_admissibility_nonvacuous",
+            "cut_loop",
+            "transfer_issue_core"
+          ]
+        }
+      ]
+    }
+  ],
+  "llm": {
+    "model": "anthropic/claude-opus-5.6",
+    "base_url": "https://openrouter.ai/api/v1",
+    "input_cost_per_1m": 4.0,
+    "output_cost_per_1m": 20.0,
+    "max_tokens": 8000,
+    "send_sampling": false,
+    "extra_body": {
+      "provider": {
+        "order": [
+          "anthropic"
+        ],
+        "allow_fallbacks": false
+      }
+    },
+    "max_cost_usd": 2.0
+  },
+  "run_cost_usd": 0.761424
+}

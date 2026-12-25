@@ -34,7 +34,7 @@ A separate test with a $0.06 limit stopped after 3 obligations and $0.02, becaus
 
 From `DEV-06` of the second configuration, one of the two workers answered every check with `java.lang.IllegalStateException: Timer already cancelled.` Stopping a session had killed a timer that all sessions on that server share. The errors were counted as failed attempts in the category `other`: 8 in `parallel_4_no_rag` and 18 in `sketcher_parallel_4_rag`. `single_no_rag` was not affected.
 
-The 26 saved proofs were checked again afterwards, without Nitpick or Sledgehammer and at no model cost. [`recheck.json`](recheck.json) has the results: 18 are correct. The solved counts above do not change, because each obligation concerned was also solved by another attempt. The pass rates, failure taxonomy and sketch validity are wrong, and the cost of the last configuration is probably too high, because correct proofs were rejected and tried again. No `AI4` or `AI6` measurement is recorded from this run for that reason.
+The 26 saved proofs were checked again afterwards, without Nitpick or Sledgehammer and at no model cost. [`recheck.json`](recheck.json) has the results: 18 are correct. The solved counts above do not change, because each obligation concerned was also solved by another attempt. The pass rates, failure taxonomy and sketch validity are wrong, and the cost of the last configuration is probably too high, because correct proofs were rejected and tried again. No `AI4` or `AI6` measurement is recorded from this run for that reason. The [repeat run](../2026-12-25-dev-opus-5.6-repeat/notes.md) replaces them.
 
 ## Failures the mock did not show
 
