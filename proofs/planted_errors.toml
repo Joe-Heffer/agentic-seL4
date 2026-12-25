@@ -377,6 +377,82 @@ replace = '''
   shows "False \<longrightarrow> low_equiv L (run'''
 
 # ---------------------------------------------------------------------------
+# The flow system and what a sanitiser releases (THM-08)
+# ---------------------------------------------------------------------------
+
+[[theory]]
+id = "flow_give_to_untainted"
+description = "In the flow system, a tainted domain can pass a capability to a less tainted one"
+file = "Agentic_Flow_System.thy"
+find = '\<not> y_taint s p \<subseteq> y_taint s q \<or> unsafe g s q'
+replace = 'unsafe g s q'
+caught_by = "high_silent"
+
+[[theory]]
+id = "flow_copy_adds_rights"
+description = "In the flow system, a copy can have rights that the original lacks"
+file = "Agentic_Flow_System.thy"
+find = 'if R \<noteq> {} \<and> R \<subseteq> k_rights c then'
+replace = 'if R \<noteq> {} then'
+caught_by = "sys_ok_dom"
+
+[[theory]]
+id = "flow_write_without_right"
+description = "In the flow system, a domain can write to memory that it may not write"
+file = "Agentic_Flow_System.thy"
+find = 'if Write \<in> k_rights c \<and> is_mem g x then'
+replace = 'if is_mem g x then'
+caught_by = "high_silent"
+
+[[theory]]
+id = "sanitiser_skips_filter"
+description = "A sanitiser forwards every message"
+file = "Agentic_Flow_System.thy"
+find = '''if ok d then tell {p} (Data [''delivered''])'''
+replace = '''if True then tell {p} (Data [''delivered''])'''
+caught_by = "high_silent"
+
+[[theory]]
+id = "tight_config_allows_all"
+description = "A tight configuration may have a clearance above the label"
+file = "Agentic_Flow_System.thy"
+find = 'g_clear g x = Some C \<and> C \<subseteq> g_label g x'
+replace = 'g_clear g x = Some C'
+caught_by = "high_outbound"
+
+[[theory]]
+id = "sole_caller_allows_all"
+description = "Any domain may hold the capability behind a call"
+file = "Agentic_Flow_System.thy"
+find = 'holds s q x b Call \<longrightarrow> q = p"'
+replace = 'holds s q x b Call \<longrightarrow> q = q"'
+caught_by = "sys_ok_backed"
+
+[[theory]]
+id = "observer_ignores_objects"
+description = "The observer sees no object"
+file = "Agentic_Flow_System.thy"
+find = '"yobj_view g L s x \<equiv> if g_label g x \<subseteq> L'
+replace = '"yobj_view g L s x \<equiv> if False'
+caught_by = "sanitised_declassification_nonvacuous"
+
+[[theory]]
+id = "release_skips_filter"
+description = "A release need not have passed the filter"
+file = "Agentic_Declassification.thy"
+find = 'Some Sanitiser \<and> ok d then'
+replace = 'Some Sanitiser then'
+caught_by = "release_filtered"
+
+[[theory]]
+id = "releases_are_invisible"
+description = "No release counts as visible"
+file = "Agentic_Declassification.thy"
+find = 'if g_label g snk \<subseteq> L then Some (snk, d)'
+replace = 'if False then Some (snk, d)'
+caught_by = "high_silent"
+
+# ---------------------------------------------------------------------------
 # Errors that Isabelle accepts, which only proofs/audit.py catches
 # ---------------------------------------------------------------------------
 

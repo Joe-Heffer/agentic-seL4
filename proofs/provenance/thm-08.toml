@@ -1,0 +1,6 @@
+theorem = "sanitised_declassification"
+# The session's rules bar exact model identifiers from pushed files.
+model = "Claude (exact identifier not recorded here)"
+prompt = "yes, start on THM-08 on top of #114. (The agent proved the open lemmas of the skeleton. The statement was already there.)"
+tool_version = "Claude Code cloud session; checked with Isabelle2025-2"
+date = 2026-12-25
