@@ -456,7 +456,7 @@ caught_by = "high_silent"
 id = "flow_wipe_shows_taint"
 description = "A buffer in the flow system is wiped at once, even if that tells its server about the client's taint"
 file = "Agentic_Flow_System.thy"
-caught_by = "high_raise"
+caught_by = "settle_consistent"
 
 [[theory.edit]]
 find = 'y_mem := \<lambda>x. if (\<exists>p. client g s x p \<and> y_taint t p \<subseteq> g_label g x)'
@@ -522,7 +522,7 @@ find = '''Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> s)'''
 replace = '''Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> tell UNIV Done s)'''
-caught_by = "revoke_consistent"
+caught_by = "private_sup"
 
 [[theory]]
 id = "extra_assumption_confidentiality"
