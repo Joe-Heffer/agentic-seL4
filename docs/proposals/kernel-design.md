@@ -1,6 +1,6 @@
 # Proposals for the open kernel questions (#62)
 
-**Status: questions 1 to 3 were accepted on 2026-12-25, and so were question 6 and, for question 7, options 2 and 1. Questions 4, 8, 9 and 10 were then settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Joe asked for these to be decided from existing practice and sensible assumptions. The reasons are in the [sandbox specification](../spec/sandbox.md). Questions 5, 11 and 12 are proposals and are not decided.** Question 10 is decided and not implemented. These are draft answers to the questions in [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) and to the [open questions in the sandbox specification](../spec/sandbox.md#open-questions), for Joe to accept, change or reject.
+**Status: questions 1 to 3 were accepted on 2026-12-25, and so were question 6 and, for question 7, options 2 and 1. Questions 4, 8, 9 and 10 were then settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Question 5 was accepted as recommended on 2026-12-25. Joe asked for these to be decided from existing practice and sensible assumptions. The reasons are in the [sandbox specification](../spec/sandbox.md). Questions 11 and 12 are proposals and are not decided.** Question 10 is decided and not implemented. These are draft answers to the questions in [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) and to the [open questions in the sandbox specification](../spec/sandbox.md#open-questions), for Joe to accept, change or reject.
 
 The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buffer, revoke it, show that access is gone and the buffer is wiped, as in RC-001).
 
@@ -367,13 +367,13 @@ Treat `call` on an endpoint as including `write`, so that clean-up always drains
 
 ## Existing text that the evidence contradicts
 
-The specification is corrected for buffers (question 3). The others need correcting once the matching question is decided.
+The specification, notes and model comment below have been corrected to match the accepted decisions.
 
-| Where | Statement | Evidence |
+| Where | Earlier statement | Evidence |
 | --- | --- | --- |
-| [`sandbox.md`](../spec/sandbox.md#operations), `narrow` | Mint a reduced copy, revoke, delete the old slot, move the new one in | Works for endpoints with extra steps. Not needed for buffers |
-| [`capabilities-and-cdt.md`](../capabilities-and-cdt.md) | A copy is always derived from its source, and `Mutate` can change a badge | Copies are often siblings (`D1`), and `Mutate` refuses endpoint capabilities |
-| [`monitor.py`](../../sandbox/model/agentic_model/monitor.py), comment in `narrow` | Revoke, then `Mutate` with reduced rights | `Mutate` takes no rights |
+| [`sandbox.md`](../spec/sandbox.md#operations), `narrow` | Mint a reduced copy, revoke, delete the old slot, move the new one in | Corrected (question 5): revoke intermediate, cancel badged sends if needed, copy back reduced rights; remap buffers |
+| [`capabilities-and-cdt.md`](../capabilities-and-cdt.md) | A copy is always derived from its source, and `Mutate` can change a badge | Corrected: copies are often siblings (`D1`), and `Mutate` takes no rights and refuses endpoint capabilities |
+| [`monitor.py`](../../sandbox/model/agentic_model/monitor.py), comment in `narrow` | Revoke, then `Mutate` with reduced rights | Corrected: `Mutate` takes no rights |
 
 ## Not confirmed
 

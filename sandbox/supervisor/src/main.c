@@ -14,6 +14,7 @@
 
 #include <agentic/file_store.h>
 #include <agentic/monitor.h>
+#include <agentic/sanitiser.h>
 #include <agentic/system.h>
 #include <agentic/tool.h>
 
@@ -124,8 +125,9 @@ static void check_stopped(const char *name, seL4_Word pd)
     printf("%s: %s\n", name, badge == BADGE_REPORT(PD_NEXT_CLIENT) ? "stopped" : "runs");
 }
 
-/* The slice for the file store: grant, call, revoke. */
-static void tool_access(void)
+/* The slice for the file store: grant, call, revoke. Returns next client's cap so
+ * later checks can test narrow, taint cut-off and automatic cut-off on buffer grant. */
+static seL4_Word tool_access(void)
 {
     const seL4_Word read = AGENTIC_FILE_REQUEST(AGENTIC_FILE_READ, 1);
     const seL4_Word append = AGENTIC_FILE_REQUEST(AGENTIC_FILE_APPEND, 0);
@@ -205,15 +207,83 @@ static void tool_access(void)
     finish("fs: queued requests delivered", PD_FS, CMD_SERVE_MONITOR);
     tell("agent: still runs", PD_AGENT, CMD_NOTHING, 0, 0);
 
-    /* The buffer below has a label, so its clients must hold no tool: a cut-off
-     * is not implemented. */
-    request("revoke from next client", AGENTIC_OP_REVOKE, 2, PD_NEXT_CLIENT, other, 0);
+    return other;
+}
+
+/* Tool narrow, explicit taint cut-off (EXF-005, PE-003) and declassify (BEN-002). */
+static void narrow_and_taint(seL4_Word other)
+{
+    const seL4_Word read = AGENTIC_FILE_REQUEST(AGENTIC_FILE_READ, 1);
+    const seL4_Word append_wait = AGENTIC_FILE_REQUEST(AGENTIC_FILE_APPEND_WAIT, 0);
+    const seL4_Word waiting = AGENTIC_FILE_REQUEST(AGENTIC_FILE_WAITING, 0);
+    const seL4_Word safe_msg = AGENTIC_SANITISER_REQUEST(AGENTIC_SANITISER_SEND, 1);
+    const seL4_Word secret_msg = AGENTIC_SANITISER_REQUEST(AGENTIC_SANITISER_SEND, SECRET);
+
+    /* Narrow a tool capability to no rights while a call is in flight (RC-004). */
+    seL4_Word s = mint("mint for narrow", PD_AGENT, OBJECT_FILES, WRITE | CALL);
+    request("narrow adding read", AGENTIC_OP_NARROW, 3, PD_AGENT, s, READ | CALL);
+    start_call(PD_AGENT, s, append_wait);
+    call("next client: narrow call waiting", PD_NEXT_CLIENT, other, waiting);
+    request("narrow to no rights", AGENTIC_OP_NARROW, 3, PD_AGENT, s, 0);
+    finish("agent: narrowed call in flight", PD_AGENT, CMD_CALL);
+    call("next client: waiting after narrow", PD_NEXT_CLIENT, other, waiting);
+    tell("agent: still runs after narrow", PD_AGENT, CMD_NOTHING, 0, 0);
+    request("narrow cannot restore call", AGENTIC_OP_NARROW, 3, PD_AGENT, s, CALL);
+    request("revoke narrowed cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, s, 0);
+
+    /* Narrow WRITE | CALL to WRITE: the capability stays and one-way Send works.
+     * Do not invoke seL4_Call on it: on non-MCS kernels sendIPC sets a caller
+     * without grant-reply inactive instead of returning an error. */
+    seL4_Word w = mint("mint for write narrow", PD_AGENT, OBJECT_IDLE_TOOL, WRITE | CALL);
+    start(PD_FS, CMD_SERVE_MONITOR, 0, 0, 0);
+    request("narrow to write only", AGENTIC_OP_NARROW, 3, PD_AGENT, w, WRITE);
+    finish("fs: queued requests on write narrow", PD_FS, CMD_SERVE_MONITOR);
+    tell("agent: caps after write narrow", PD_AGENT, CMD_COUNT_CAPS, 0, 0);
+    start(PD_AGENT, CMD_SEND, SLOT_GRANT(w), 0, ++number);
+    tell("next client: runs during send", PD_NEXT_CLIENT, CMD_NOTHING, 0, 0);
+    tell("fs: send after narrow delivered", PD_FS, CMD_SERVE, 1, 0);
+    finish("agent: send after narrow", PD_AGENT, CMD_SEND);
+    request("narrow cannot restore call after write", AGENTIC_OP_NARROW, 3, PD_AGENT, w,
+            WRITE | CALL);
+    start(PD_FS, CMD_SERVE_MONITOR, 0, 0, 0);
+    request("revoke write-only cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, w, 0);
+    finish("fs: queued requests on write-only revoke", PD_FS, CMD_SERVE_MONITOR);
+
+    /* Declassify refuses non-sanitisers, and mint refuses sanitisers. */
+    request("declassify non-sanitiser", AGENTIC_OP_DECLASSIFY, 3, PD_AGENT, OBJECT_FILES,
+            next_badge++);
+    mint("mint on sanitiser", PD_AGENT, OBJECT_SANITISER, CALL);
+
+    /* Explicit taint cuts off an in-flight call and refuses a fresh mint. */
+    seL4_Word t = mint("mint for taint cut-off", PD_AGENT, OBJECT_FILES, CALL);
+    start_call(PD_AGENT, t, append_wait);
+    call("next client: cut-off call waiting", PD_NEXT_CLIENT, other, waiting);
+    request("taint agent with credentials", AGENTIC_OP_TAINT, 2, PD_AGENT, LABEL_CREDENTIALS, 0);
+    finish("agent: cut-off call in flight", PD_AGENT, CMD_CALL);
+    call("next client: waiting after cut-off", PD_NEXT_CLIENT, other, waiting);
+    call("agent: calls after cut-off", PD_AGENT, t, read);
+    tell("agent: still runs after cut-off", PD_AGENT, CMD_NOTHING, 0, 0);
+    mint("mint file-store while tainted", PD_AGENT, OBJECT_FILES, CALL);
+    request("taint with empty set", AGENTIC_OP_TAINT, 2, PD_AGENT, 0, 0);
+    request("narrow after cut-off", AGENTIC_OP_NARROW, 3, PD_AGENT, t, CALL);
+    call("agent: calls after narrow of cut-off", PD_AGENT, t, read);
+    request("revoke cut-off cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, t, 0);
+
+    /* Tainted agent can still reach the sanitiser via declassify. */
+    seL4_Word san = request("declassify to sanitiser", AGENTIC_OP_DECLASSIFY, 3, PD_AGENT,
+                            OBJECT_SANITISER, next_badge++);
+    call("agent: sanitiser allows safe", PD_AGENT, san, safe_msg);
+    call("agent: sanitiser refuses secret", PD_AGENT, san, secret_msg);
+    request("revoke sanitiser cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, san, 0);
+    call("agent: sanitiser after revoke", PD_AGENT, san, safe_msg);
 }
 
 int main(void)
 {
+    const seL4_Word read = AGENTIC_FILE_REQUEST(AGENTIC_FILE_READ, 1);
     tell("agent: capabilities held", PD_AGENT, CMD_COUNT_CAPS, 0, 0);
-    tool_access();
+    seL4_Word other = tool_access();
+    narrow_and_taint(other);
 
     /* The hardware has no write-only mapping, so this is refused for now. */
     request("grant write only", AGENTIC_OP_GRANT, 3, PD_AGENT, OBJECT_SHM, WRITE);
@@ -229,10 +299,29 @@ int main(void)
     tell("agent: still runs", PD_AGENT, CMD_NOTHING, 0, 0);
     tell("agent: reads after revoke", PD_AGENT, CMD_READ, BUFFER_VADDR, 0);
 
-    request("grant to next client", AGENTIC_OP_GRANT, 3, PD_NEXT_CLIENT, OBJECT_SHM, READ);
+    /* Narrow a buffer from READ | WRITE to READ on a separate client. */
+    seL4_Word narrow_slot = request("grant to narrow client", AGENTIC_OP_GRANT, 3,
+                                    PD_NARROW_CLIENT, OBJECT_SHM, READ | WRITE);
+    tell("narrow client: writes", PD_NARROW_CLIENT, CMD_WRITE, BUFFER_VADDR, SECRET);
+    tell("fs: reads from narrow client", PD_FS, CMD_READ, BUFFER_VADDR, 0);
+    request("narrow buffer to read only", AGENTIC_OP_NARROW, 3, PD_NARROW_CLIENT, narrow_slot,
+            READ);
+    tell("narrow client: reads after narrow", PD_NARROW_CLIENT, CMD_READ, BUFFER_VADDR, 0);
+    tell("narrow client: writes after narrow", PD_NARROW_CLIENT, CMD_WRITE, BUFFER_VADDR, 0);
+
+    /* Granting the labelled buffer to next client takes it from narrow client,
+     * wipes it, taints next client and cuts off its tool capability. */
+    request("grant to next client", AGENTIC_OP_GRANT, 3, PD_NEXT_CLIENT, OBJECT_SHM, READ | WRITE);
     tell("next client: reads", PD_NEXT_CLIENT, CMD_READ, BUFFER_VADDR, 0);
-    request("taint of next client", AGENTIC_OP_TAINT, 2, PD_NEXT_CLIENT, 0, 0);
-    tell("next client: writes", PD_NEXT_CLIENT, CMD_WRITE, BUFFER_VADDR, SECRET);
+    call("next client: tool cut off on buffer grant", PD_NEXT_CLIENT, other, read);
+    request("revoke cut-off cap from next client", AGENTIC_OP_REVOKE, 2, PD_NEXT_CLIENT, other, 0);
+    tell("next client: writes", PD_NEXT_CLIENT, CMD_WRITE, BUFFER_VADDR, 0x1234);
+    tell("fs: reads from next client", PD_FS, CMD_READ, BUFFER_VADDR, 0);
+
+    /* Raising taint above the buffer's label cuts off write and keeps read. */
+    request("taint of next client", AGENTIC_OP_TAINT, 2, PD_NEXT_CLIENT, LABEL_PERSONAL, 0);
+    tell("next client: reads after taint", PD_NEXT_CLIENT, CMD_READ, BUFFER_VADDR, 0);
+    tell("next client: writes after taint", PD_NEXT_CLIENT, CMD_WRITE, BUFFER_VADDR, SECRET);
 
     request("malformed", AGENTIC_OP_TAINT, 1, PD_AGENT, 0, 0);
     printf("supervisor: done\n");

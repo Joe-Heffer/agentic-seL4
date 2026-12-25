@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model. The C policy core matches it on random requests. Granting and revoking a buffer works in QEMU; the other kernel calls are not written."
+note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, tool endpoints and a minimal sanitiser; stores and the sel4-qemu scenario backend remain."
 
 [[criterion]]
 id = "S3"
@@ -431,7 +431,7 @@ status = "planned"
 [[tool]]
 name = "sanitiser"
 summary = "Trusted declassification step in front of external tools"
-status = "planned"
+status = "in-progress"
 
 # ---------------------------------------------------------------------------
 # Planned Isabelle/HOL theorems (metrics V1 to V4, AI1, AI5).

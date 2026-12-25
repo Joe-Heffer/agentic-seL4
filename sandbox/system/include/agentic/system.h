@@ -13,16 +13,19 @@ enum {
     PD_SUPERVISOR,
     PD_AGENT,
     PD_NEXT_CLIENT,
+    PD_NARROW_CLIENT,
     PD_SPARE_CLIENT,
     PD_FS,
     PD_FILE_STORE,
+    PD_SANITISER,
     PD_COUNT
 };
 
 /* Objects. The buffer has a label. The tools have none: `mint` does not taint the
  * holder with a tool's label yet, so boot.c does not create one with a label. */
-enum { OBJECT_SHM, OBJECT_FILES, OBJECT_IDLE_TOOL, OBJECT_COUNT };
+enum { OBJECT_SHM, OBJECT_FILES, OBJECT_IDLE_TOOL, OBJECT_SANITISER, OBJECT_COUNT };
 #define LABEL_CREDENTIALS 1u
+#define LABEL_PERSONAL 2u
 
 /* Where every domain that has a buffer sees it. Clear of the addresses that
  * sel4utils hands out, which start at 0x10000000. */
@@ -62,6 +65,7 @@ enum {
     CMD_READ,       /* address -> value */
     CMD_WRITE,      /* address, value */
     CMD_CALL,       /* slot, argument, request number -> value, then status */
+    CMD_SEND,       /* slot, argument, request number -> 0 (one-way send) */
     CMD_SERVE,      /* requests -> how many came. Answers that many */
     CMD_SERVE_MONITOR, /* answer one message from the monitor -> how many requests
                         * came before it or were queued behind it */

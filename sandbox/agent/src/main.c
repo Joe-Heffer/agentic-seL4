@@ -104,6 +104,10 @@ int main(void)
             result = copy(address);
         } else if (command == CMD_CALL) {
             result = call(address, value, extra, &status);
+        } else if (command == CMD_SEND) {
+            seL4_SetMR(0, value);
+            seL4_SetMR(1, extra);
+            seL4_Send(address, seL4_MessageInfo_new(AGENTIC_TOOL_REQUEST, 0, 0, 2));
         } else if (command == CMD_SERVE) {
             result = serve(address);
         } else if (command == CMD_SERVE_MONITOR) {

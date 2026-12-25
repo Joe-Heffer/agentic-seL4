@@ -32,8 +32,8 @@ endfunction()
 add_process(supervisor ${SANDBOX}/supervisor/src/main.c)
 add_process(agent ${SANDBOX}/agent/src/main.c)
 
-# Only the file store is started. The others are built so that they keep compiling
-# (#67, #68).
+# Only the file store and sanitiser are started. The others are built so that
+# they keep compiling (#67, #68).
 set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
 file(GLOB tool_sources CONFIGURE_DEPENDS ${SANDBOX}/tools/*/tool.c)
 foreach(source ${tool_sources})
@@ -44,7 +44,8 @@ endforeach()
 add_process(network ${SANDBOX}/network/src/network.c ${TOOL_RUNTIME})
 
 include(cpio)
-MakeCPIO(archive.o "$<TARGET_FILE:supervisor>;$<TARGET_FILE:agent>;$<TARGET_FILE:file-store>")
+MakeCPIO(archive.o
+         "$<TARGET_FILE:supervisor>;$<TARGET_FILE:agent>;$<TARGET_FILE:file-store>;$<TARGET_FILE:sanitiser>")
 
 add_executable(
   monitor archive.o src/boot.c ${SANDBOX}/monitor/src/core.c ${SANDBOX}/monitor/src/serve.c

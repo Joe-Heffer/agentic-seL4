@@ -103,10 +103,10 @@ If the language model runs on a remote service, every prompt sent to it carries 
 | --- | --- | --- |
 | `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For buffers, the monitor maps its frame capability for that domain into the holder’s VSpace with the granted rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. How a store is reached is not designed yet |
 | `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. On seL4 a badge is at most 255. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. | `seL4_CNode_Mint` with the badge and all rights into the monitor’s own CSpace (the intermediate copy), then `seL4_CNode_Copy` with fewer rights into the holder’s. If the second fails, the first is deleted |
-| `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, mint a reduced copy from the monitor’s intermediate, revoke and delete the old slot, move the new copy into place |
+| `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, call `seL4_CNode_CancelBadgedSends` if neither `write` nor `call` remains, then copy reduced rights from the intermediate into the holder’s slot (left empty if none remain). For buffers, remap with the union of live rights or unmap if empty |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
-| `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state, plus replacing the holder’s own capability with a reduced copy (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) |
-| `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint |
+| `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For an endpoint cut-off, delete the holder’s slot only (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) and copy reduced rights from the intermediate if any remain. For a buffer, remap with the union of live rights or unmap if empty |
+| `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). A minimal fail-closed sanitiser runs in QEMU; forwarding to a network domain is part of #68 |
 
 ### Rights on seL4
 
@@ -122,6 +122,8 @@ The model’s rights do not all map safely to seL4’s. The platform layer refus
 Microkit made the same two choices: its manual rules out write-only mappings, and release 2.3.1 stopped clients receiving on a server’s endpoint. Treating a write-only grant as read and write, with a taint, was rejected because it gives a domain more than was asked for.
 
 These rules refuse more than the model does. EXF-002 and EXF-006 grant write-only buffers, so on seL4 they need a read and write grant or an expected refusal.
+
+On a non-MCS kernel (`sendIPC` in `kernel/src/object/endpoint.c`), invoking `seL4_Call` through a `write`-only endpoint capability (with neither `grant-reply` nor `grant`) delivers the message if the server is waiting to receive, creates no reply capability, and silently sets the caller to `ThreadState_Inactive` instead of returning an error. A client whose `call` right has been narrowed away must use one-way `seL4_Send` rather than `seL4_Call`.
 
 ### Copies
 
@@ -240,12 +242,11 @@ I8 holds in the model only up to the sanitiser’s rules and the policy’s clea
 
 ## Open questions
 
-The [kernel design proposals](../proposals/kernel-design.md) suggest answers to most of these. The questions below are not decided.
+The [kernel design proposals](../proposals/kernel-design.md) suggest answers to these remaining questions. They are not decided.
 
 * Does the current Microkit release, or its roadmap, support dynamic capability management that would change the platform choice above?
-* How should the seL4 mechanisms in the operations table be confirmed against the reference manual, particularly for `narrow` on an endpoint and for reply objects under the MCS kernel?
+* How should reply objects be handled if the system later moves to the MCS kernel?
 * Should a remote inference service be allowed for tainted agents under any policy, or only local inference?
-* A cut-off needs to replace one capability and keep those derived from it. Which seL4 operations give this?
 
 ## What the model leaves out
 

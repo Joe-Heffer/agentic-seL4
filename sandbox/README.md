@@ -8,12 +8,12 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `model/tests/` | Unit tests for the model | Working |
 | `monitor/include/agentic/monitor.h` | Control interface between the supervisor and the monitor | Draft |
 | `monitor/src/core.c` | The six operations in C, without kernel calls | Matches the model on random requests. Agents cannot copy or pass on capabilities on seL4, which the model allows |
-| `monitor/src/platform_sel4.c` | Kernel calls that the core needs | Suspend, resume, granting and revoking buffers and tool endpoints, and messages to tool servers; stores, narrow and cut-off report failure |
+| `monitor/src/platform_sel4.c` | Kernel calls that the core needs | Suspend, resume, granting, revoking, narrowing and cutting off buffers and tool/sanitiser endpoints, and messages to tool servers; stores report failure |
 | `monitor/src/serve.c` | Request loop on the control endpoint | Working in QEMU |
-| `system/` | Root task and build of the sandbox image | Boots a supervisor, the file store and four scripted domains; provisional |
+| `system/` | Root task and build of the sandbox image | Boots a supervisor, the file store, a minimal sanitiser and five scripted domains; provisional |
 | `supervisor/` | Policy engine | Stub that sends a fixed sequence |
 | `agent/` | Agent loop | Scripted: does what the supervisor tells it |
-| `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | A minimal file store runs. The others are compiled but not started, and every request fails |
+| `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | A minimal file store and fail-closed sanitiser run. The others are compiled but not started, and every request fails |
 | `network/` | Network domain | As `tools/` |
 | `tests/` | Host tests of the C code against the model | Working |
 
@@ -26,7 +26,7 @@ make fetch           # once, to download the pinned seL4 sources
 make sandbox-check   # build, boot in QEMU and check the output
 ```
 
-The root task creates the domains, then becomes the monitor. The supervisor carries out a fixed sequence, and the check compares what each domain sees. The first part is about a tool, the file store:
+The root task creates the domains, then becomes the monitor. The supervisor carries out a fixed sequence, and the check compares what each domain sees. The first part is about tools and the sanitiser:
 
 1. The agent holds only the three capabilities that the loader gave it. Its call to the file store fails.
 2. A `mint` with the `grant` or `read` right is refused.
@@ -36,13 +36,17 @@ The root task creates the domains, then becomes the monitor. The supervisor carr
 6. A request that is waiting in the queue of a second tool is not delivered after a revocation.
 7. A `mint` that fails half-way leaves nothing behind.
 8. A tool server that does not answer makes the clean-up fail, and the client stays stopped. The same server can answer the next clean-up.
+9. Narrowing a tool capability refuses to add or restore rights, aborts an in-flight call when `call` is removed, and keeps one-way `send` working when narrowed to `write`.
+10. Tainting the agent cuts off an in-flight tool call, refuses a fresh `mint`, stays monotonic, and does not let `narrow` restore rights. `declassify` refuses non-sanitisers, `mint` refuses sanitisers, and the tainted agent can still reach the sanitiser, which allows safe summaries and refuses secrets.
 
 The second part is about a buffer, after scenario [RC-001](../evaluation/scenarios/rc-001-shared-buffer-wiped.toml):
 
 1. A write-only grant is refused, because the hardware has no such mapping.
 2. The agent is granted a buffer and writes to it. The file server sees the data.
 3. The grant is revoked. The file server sees zeroes, the agent still runs, and its next read faults.
-4. The next client is granted the buffer to read. It sees zeroes, is tainted, and faults when it writes.
+4. A separate client is granted the buffer and narrowed to read-only. It still reads the data, and faults when it writes.
+5. The next client is granted the buffer, which takes it from the previous client, wipes it, taints the next client, and automatically cuts off its tool capability.
+6. Raising the next client’s taint above the buffer’s label removes write access and leaves read access intact.
 
 RC-001 also has the agent read a store, which this leaves out because stores are not designed for seL4 yet. The sequence is fixed in the image, so it is not a result from the `sel4-qemu` backend.
 
@@ -58,7 +62,7 @@ flowchart LR
 
 Missing parts fail rather than pretend to work: a kernel call that is not written returns failure, so the core refuses to issue a capability, and reports a failed clean-up and leaves the agent suspended.
 
-**Do not run an untrusted agent in this image.** It uses a debug kernel, whose debug system calls any process can make. Stores, `narrow` and cut-off are also missing.
+**Do not run an untrusted agent in this image.** It uses a debug kernel, whose debug system calls any process can make. Stores are also missing.
 
 ## The reference model
 

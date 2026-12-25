@@ -207,9 +207,9 @@ class Monitor:
             raise Denied("narrow cannot add rights")
         issued, rights = rights, rights & cap.rights
         removed = cap.rights - rights
-        # Descendants may hold any of the removed rights, so they go. In seL4
-        # this is a Revoke on the slot followed by a Mutate (or re-Mint from the
-        # monitor's copy) with the reduced rights.
+        # Descendants may hold any of the removed rights, so they go. On seL4
+        # this revokes the monitor's intermediate copy and copies back reduced
+        # rights (or remaps a buffer with the union of live grants).
         victims = [self.caps[c] for c in self._descendants(cap_id)]
         with self._suspended({cap.holder} | {v.holder for v in victims}):
             self._delete(victims)

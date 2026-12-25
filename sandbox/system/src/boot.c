@@ -192,6 +192,11 @@ static void add_frame(agentic_object_id_t object, seL4_CPtr original, agentic_pd
     agentic_plat_set_frame(object, pd, frame, vspace_root, BUFFER_VADDR);
 }
 
+static bool is_tool_server(agentic_pd_id_t pd)
+{
+    return pd == PD_FILE_STORE || pd == PD_SANITISER;
+}
+
 static void create_buffer(agentic_object_id_t object, agentic_pd_id_t server)
 {
     vka_object_t frame;
@@ -199,7 +204,7 @@ static void create_buffer(agentic_object_id_t object, agentic_pd_id_t server)
     ZF_LOGF_IFERR(error, "cannot create a buffer");
 
     for (agentic_pd_id_t pd = 0; pd < PD_COUNT; pd++) {
-        if (pd != PD_SUPERVISOR && pd != PD_FILE_STORE) {
+        if (pd != PD_SUPERVISOR && !is_tool_server(pd)) {
             add_frame(object, frame.cptr, pd);
         }
     }
@@ -214,8 +219,9 @@ static void create_buffer(agentic_object_id_t object, agentic_pd_id_t server)
 
 int main(void)
 {
-    static const char *const names[PD_COUNT] = {"supervisor",   "agent", "next client",
-                                                "spare client", "fs",    "file-store"};
+    static const char *const names[PD_COUNT] = {"supervisor",    "agent",       "next client",
+                                                "narrow client", "spare client", "fs",
+                                                "file-store",    "sanitiser"};
     const seL4_CapRights_t receive = seL4_CanRead;
     const seL4_CapRights_t send = seL4_CanWrite;
     /* Calling needs write, and grant-reply for the other side to answer. */
@@ -236,6 +242,8 @@ int main(void)
     /* Tools have an empty label, and an empty clearance to match it. */
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, 0, PD_FILE_STORE);
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, 0, PD_FS);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_SANITISER, 0, AGENTIC_LABEL_ALL,
+                                  PD_SANITISER);
     ZF_LOGF_IF(!ok, "the system description does not fit the monitor");
 
     error = vka_alloc_endpoint(&vka, &control);
@@ -251,7 +259,7 @@ int main(void)
     give(PD_SUPERVISOR, SLOT_REPORTS, reports.cptr, receive, 0);
 
     for (agentic_pd_id_t pd = 0; pd < PD_COUNT; pd++) {
-        if (pd != PD_SUPERVISOR && pd != PD_FILE_STORE) {
+        if (pd != PD_SUPERVISOR && !is_tool_server(pd)) {
             vka_object_t commands;
             error = vka_alloc_endpoint(&vka, &commands);
             ZF_LOGF_IFERR(error, "cannot create a commands endpoint");
@@ -273,6 +281,8 @@ int main(void)
     }
     create_tool_server(PD_FILE_STORE, OBJECT_FILES, names[PD_FILE_STORE], "file-store",
                        reports.cptr);
+    create_tool_server(PD_SANITISER, OBJECT_SANITISER, names[PD_SANITISER], "sanitiser",
+                       reports.cptr);
     give(PD_FS, SLOT_SERVE, create_tool(OBJECT_IDLE_TOOL, PD_FS), receive, 0);
     /* Fill the slot of FS's first grant, so that the check can make an install fail
      * after its first kernel call. */
@@ -285,7 +295,7 @@ int main(void)
 
     printf("monitor: ready\n");
     for (int pd = PD_COUNT - 1; pd >= 0; pd--) {
-        bool tool = pd == PD_FILE_STORE;
+        bool tool = is_tool_server(pd);
         error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? 3 : 0,
                                           tool ? tool_argv : NULL, 1);
         ZF_LOGF_IFERR(error, "cannot start %s", names[pd]);

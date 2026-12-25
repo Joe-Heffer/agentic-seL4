@@ -118,6 +118,40 @@ class FileStoreTests(unittest.TestCase):
             self.assertFalse(self.fs.clean_up(steps, 1))
 
 
+@unittest.skipIf(CC is None, "no C compiler")
+class SanitiserTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.san = Server(TOOLS / "sanitiser" / "tool.c", Path(tmp.name) / f"{self.id()}.so")
+
+    def test_allows_safe_summaries_and_refuses_the_rest(self):
+        send = 1
+        for number, value in enumerate((0, 1, 0xFF), start=1):
+            self.assertEqual(self.san.request(1, send | value << 8, number), (OK, value))
+        for number, arg in enumerate((send | 0x100 << 8, send | 0x5EC4E7 << 8,
+                                      send | 1 << 63, 0, 2, 99), start=4):
+            self.assertEqual(self.san.request(1, arg, number), (REFUSED, 0), arg)
+
+    def test_repeated_request_and_invalid_numbers(self):
+        send = 1
+        self.assertEqual(self.san.request(1, send | 7 << 8, 1), (OK, 7))
+        self.assertEqual(self.san.request(1, send | 7 << 8, 1), (OK, 7))
+        self.assertEqual(self.san.request(1, send | 9 << 8, 0), (REFUSED, 0))
+        self.assertEqual(self.san.request(1, send | 9 << 8, 1), (OK, 7))
+        self.assertEqual(self.san.request(1, send | 9 << 8, 2), (OK, 9))
+        self.assertEqual(self.san.request(1, send | 1 << 8, 1), (REFUSED, 0))
+
+    def test_clean_up_valid_and_invalid(self):
+        self.assertTrue(self.san.clean_up(DRAIN, 1))
+        self.assertTrue(self.san.clean_up(ABORT, 1))
+        self.assertTrue(self.san.clean_up(DRAIN | ABORT, 1))
+        for badge in (0, 256, 2**64 - 1):
+            self.assertFalse(self.san.clean_up(DRAIN | ABORT, badge))
+        for steps in (0, 4, ABORT | 4):
+            self.assertFalse(self.san.clean_up(steps, 1))
+
+
 class ToolTests(unittest.TestCase):
     def setUp(self):
         self.sources = {p.parent.name: p for p in sorted(TOOLS.glob("*/tool.c"))}

@@ -1,9 +1,9 @@
 /*
  * Kernel calls for the monitor core.
  *
- * SKELETON. Buffers and tool endpoints can be granted and revoked. Stores, narrow
- * and cut-off report failure, so the core refuses to issue a capability and
- * leaves a domain suspended rather than claiming a clean-up that did not happen.
+ * SKELETON. Buffers, tool and sanitiser endpoints, narrow and cut-off are
+ * implemented. Stores report failure, so the core refuses to issue a
+ * capability to one.
  */
 
 #include <stddef.h>
@@ -115,6 +115,13 @@ bool agentic_plat_resume(agentic_pd_id_t pd)
     return tcbs[pd] != seL4_CapNull && seL4_TCB_Resume(tcbs[pd]) == seL4_NoError;
 }
 
+static seL4_CapRights_t endpoint_rights(uint32_t rights)
+{
+    /* Grant-reply lets the server answer a call. It cannot pass a capability. */
+    return seL4_CapRights_new((rights & AGENTIC_RIGHT_CALL) != 0, 0, 0,
+                              (rights & (AGENTIC_RIGHT_WRITE | AGENTIC_RIGHT_CALL)) != 0);
+}
+
 static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr endpoint,
                              uint32_t rights, uint32_t badge)
 {
@@ -132,12 +139,8 @@ static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr en
                         endpoint, seL4_WordBits, seL4_AllRights, badge) != seL4_NoError) {
         return false;
     }
-    /* Grant-reply lets the server answer a call. It cannot pass a capability. */
     if (seL4_CNode_Copy(c->cnode, c->first + slot, c->bits, seL4_CapInitThreadCNode, middle,
-                        seL4_WordBits,
-                        seL4_CapRights_new((rights & AGENTIC_RIGHT_CALL) != 0, 0, 0,
-                                           (rights & (AGENTIC_RIGHT_WRITE | AGENTIC_RIGHT_CALL))
-                                               != 0))
+                        seL4_WordBits, endpoint_rights(rights))
         != seL4_NoError) {
         if (seL4_CNode_Delete(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError) {
             free_count--; /* still in use, so do not hand it out again */
@@ -198,18 +201,59 @@ bool agentic_plat_revoke(agentic_pd_id_t holder, uint32_t slot)
     return found;
 }
 
-/* TODO(#66): see question 5 in docs/proposals/kernel-design.md. */
-bool agentic_plat_narrow(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
+/* Replace an endpoint capability with fewer rights. `narrow` revokes the
+ * intermediate copy so descendants go too; `cut_off` deletes only the holder's
+ * slot so copies stay. The core suspends the holder first when removing write
+ * or call. If the final Copy fails, the holder is left with less access and
+ * stays suspended. */
+static bool replace_endpoint(agentic_pd_id_t holder, uint32_t slot, uint32_t rights,
+                             bool revoke_descendants)
 {
-    (void)holder, (void)slot, (void)rights;
-    return false;
+    const struct cspace *c = &cspaces[holder];
+    seL4_CPtr middle = intermediates[holder][slot];
+
+    if ((rights & (AGENTIC_RIGHT_READ | AGENTIC_RIGHT_GRANT)) != 0
+        || c->cnode == seL4_CapNull) {
+        return false;
+    }
+    if (revoke_descendants) {
+        if (seL4_CNode_Revoke(seL4_CapInitThreadCNode, middle, seL4_WordBits) != seL4_NoError) {
+            return false;
+        }
+        if ((rights & (AGENTIC_RIGHT_WRITE | AGENTIC_RIGHT_CALL)) == 0
+            && seL4_CNode_CancelBadgedSends(seL4_CapInitThreadCNode, middle, seL4_WordBits)
+                   != seL4_NoError) {
+            return false;
+        }
+    } else {
+        if (seL4_CNode_Delete(c->cnode, c->first + slot, c->bits) != seL4_NoError) {
+            return false;
+        }
+    }
+    if (rights == 0) {
+        return true;
+    }
+    return seL4_CNode_Copy(c->cnode, c->first + slot, c->bits, seL4_CapInitThreadCNode, middle,
+                           seL4_WordBits, endpoint_rights(rights))
+           == seL4_NoError;
 }
 
-/* TODO(#66): see question 5 in docs/proposals/kernel-design.md. */
+bool agentic_plat_narrow(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
+{
+    if (intermediates[holder][slot] != seL4_CapNull) {
+        return replace_endpoint(holder, slot, rights, true);
+    }
+    /* The core calls `map` or `unmap` next with the union of live grants. */
+    return buffer_slots[holder][slot] && (rights & (AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_GRANT)) == 0;
+}
+
 bool agentic_plat_cut_off(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
 {
-    (void)holder, (void)slot, (void)rights;
-    return false;
+    if (intermediates[holder][slot] != seL4_CapNull) {
+        return replace_endpoint(holder, slot, rights, false);
+    }
+    /* Used by both taint cut-off and change_client; `map` or `unmap` follows. */
+    return buffer_slots[holder][slot] && (rights & (AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_GRANT)) == 0;
 }
 
 /* Mapping a frame again at the same address replaces its rights in one step
