@@ -23,6 +23,8 @@ Usage: scripts/isabelle.sh <command>
 Commands:
   build       Build and check the ${ISABELLE_SESSION} Isabelle/HOL session (quick_and_dirty=false)
   skeleton    Check the proof skeleton (${ISABELLE_SESSION}_Skeleton), where sorry is allowed
+  afp         Check THM-08 as an instance of the AFP's bounded-deducibility security
+              (needs scripts/fetch-proof-sources.sh afp)
   crosscheck  Compare the semantics with the reference model, on scenarios and planted errors
   planted [I/N]
               Plant each error in proofs/planted_errors.toml and check that a proof
@@ -117,6 +119,19 @@ cmd_skeleton() {
         -D "@ROOT@/proofs/theories/skeleton"
     printf 'skeleton: %s sorry placeholder(s) remain, so nothing in it counts as proved\n' \
         "$(python3 "$ROOT/proofs/audit.py" --json | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["sorries"]))')"
+}
+
+# A session of its own, because Agentic_seL4 imports no library but HOL.
+cmd_afp() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for afp: $*"
+    fi
+    local version entry
+    version="$(sed -n 's/^ARG AFP_VERSION=\(.*\)$/\1/p' "$ROOT/proofs/docker/Dockerfile")"
+    entry="workspace/proof-sources/afp-$version/thys/Bounded_Deducibility_Security"
+    [ -f "$ROOT/$entry/ROOT" ] || die "$entry not found (run scripts/fetch-proof-sources.sh afp)"
+    run_build "${ISABELLE_SESSION}_AFP" -d "@ROOT@/proofs/theories" -d "@ROOT@/$entry" \
+        -D "@ROOT@/proofs/afp" -o quick_and_dirty=false
 }
 
 # Every session but the baseline is expected to fail, so the build's exit status
@@ -227,6 +242,9 @@ main() {
     case "$cmd" in
         build)
             cmd_build "$@"
+            ;;
+        afp)
+            cmd_afp "$@"
             ;;
         crosscheck)
             cmd_crosscheck "$@"

@@ -31,6 +31,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `benchmarks/sandbox/` | Plan and checker for P1/P2 performance results |
 | `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness, and the held-out facts (`holdout.toml`) |
 | `proofs/refinement/` | Unchecked start of the refinement proof for `core.c` (`THM-11`) |
+| `proofs/afp/` | `THM-08` as an instance of the AFP’s bounded-deducibility security, in a session of its own |
 | `benchmarks/retrieval/` | Known-item queries for premise search |
 | `agentlog/` | Activity log of the agents working on the project (`python3 -m agentlog`) |
 | `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `fetch-proof-sources.sh`, `install-linters.sh`, `setup-env.sh`, and `test.sh` |
@@ -75,6 +76,7 @@ make test          # full fast suite: scripts, model, scenarios, proofs, monitor
 make scenarios     # run agent-escape scenarios against the reference model
 make crosscheck-proofs  # run the scenarios on the Isabelle semantics and compare with the model (needs Docker)
 make check-skeleton  # check the proof skeleton, where sorry is allowed (needs Docker)
+make check-afp     # check THM-08 against the AFP definition (needs Docker and the network)
 make audit-proofs  # static audit of theories, plan.toml theorems, AI provenance, and proof style
 make references    # rebuild the reference list from docs/references.bib
 make check-citations  # compare docs/related-work.md with publishers’ records (needs the network)

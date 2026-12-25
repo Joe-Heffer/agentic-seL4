@@ -252,6 +252,66 @@ find = '\<not> y_taint s p \<subseteq> y_taint s q \<or> unsafe g s q (k_obj c) 
 replace = '\<not> y_taint s p \<subseteq> y_taint s q \<or>'
 caught_by = "sys_ok_dom"
 
+[[theory]]
+id = "flow_sanitiser_forwards_everything"
+description = "A sanitiser in the flow system passes on messages that its filter rejects"
+file = "Agentic_Flow_System.thy"
+find = 'if ok d then tell'
+replace = 'if True then tell'
+caught_by = "sanitiser_call"
+
+[[theory]]
+id = "flow_sanitiser_changes_message"
+description = "A sanitiser in the flow system sends on more than the message it accepted"
+file = "Agentic_Flow_System.thy"
+find = '(put snk d s) else tell'
+replace = '(put snk (d @ d) s) else tell'
+caught_by = "sanitiser_call"
+
+[[theory]]
+id = "flow_give_to_untainted"
+description = "A tainted domain in the flow system can pass a capability to a less tainted one"
+file = "Agentic_Flow_System.thy"
+find = '\<not> y_taint s p \<subseteq> y_taint s q \<or> unsafe'
+replace = 'unsafe'
+caught_by = "high_dom"
+
+# ---------------------------------------------------------------------------
+# Definitions that decide what THM-08 says
+# ---------------------------------------------------------------------------
+
+[[theory]]
+id = "release_ignores_filter"
+description = "A message counts as released even if the filter rejects it"
+file = "Agentic_Declassification.thy"
+find = 'Some Sanitiser \<and> ok d then'
+replace = 'Some Sanitiser then'
+caught_by = "release_filtered"
+
+[[theory]]
+id = "tight_ignores_label"
+description = "A tight configuration can clear an object for labels it does not carry"
+file = "Agentic_Flow_System.thy"
+find = '(\<exists>C. g_clear g x = Some C \<and> C \<subseteq> g_label g x)'
+replace = '(\<exists>C. g_clear g x = Some C)'
+caught_by = "high_no_outbound"
+
+[[theory]]
+id = "calls_can_be_shared"
+description = "A call in flight can be backed by a capability that another domain holds"
+file = "Agentic_Flow_System.thy"
+find = 'holds s q x b Call \<longrightarrow> q = p"'
+replace = 'holds s q x b Call \<longrightarrow> q = q"'
+caught_by = "sole_low_callers"
+
+[[theory]]
+id = "flow_observer_sees_no_objects"
+description = "The observer of the flow system cannot see any object, so no release is visible"
+file = "Agentic_Flow_System.thy"
+find = 'then Some (y_mem s x, y_recv s x, y_resp s x, y_queue s x, y_calls s x) else None'
+replace = 'then None else None'
+caught_by = "sanitised_declassification_nonvacuous"
+
 # ---------------------------------------------------------------------------
 # Weakened statements, which only Agentic_Checks.thy catches
 # ---------------------------------------------------------------------------

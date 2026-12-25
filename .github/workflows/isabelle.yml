@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "proofs/theories/**"
+      - "proofs/afp/**"
       - "proofs/audit.py"
       - "proofs/ml_guard.py"
       - "proofs/planted.py"
@@ -22,11 +23,13 @@ on:
       - "proofs/docker/**"
       - "project/plan.toml"
       - "scripts/isabelle.sh"
+      - "scripts/fetch-proof-sources.sh"
       - ".github/workflows/isabelle.yml"
       - "!**/*.md"
   pull_request:
     paths:
       - "proofs/theories/**"
+      - "proofs/afp/**"
       - "proofs/audit.py"
       - "proofs/ml_guard.py"
       - "proofs/planted.py"
@@ -41,6 +44,7 @@ on:
       - "proofs/docker/**"
       - "project/plan.toml"
       - "scripts/isabelle.sh"
+      - "scripts/fetch-proof-sources.sh"
       - ".github/workflows/isabelle.yml"
       - "!**/*.md"
   workflow_dispatch:
@@ -105,6 +109,13 @@ jobs:
             echo ""
             echo "* $(tail -n 1 skeleton.log)"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check THM-08 against the AFP definition of bounded-deducibility security
+        env:
+          ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
+        run: |
+          scripts/fetch-proof-sources.sh afp
+          scripts/isabelle.sh afp
 
       - name: Compare the semantics with the reference model
         env:

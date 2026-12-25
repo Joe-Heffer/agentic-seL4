@@ -13,6 +13,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * `Agentic_Preservation.thy` proves that I1 to I7 hold in every state the monitor can reach (`THM-01` to `THM-07`). It rests on `Agentic_Core_Invariant.thy` and `Agentic_Actions.thy`. See [Capability invariants](#capability-invariants-thm-01-to-thm-07).
 * `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
+* `Agentic_Declassification.thy` bounds what a domain above an observer can show it by what the sanitisers released (`THM-08`). See [Declassification](#declassification-o8).
 * [`skeleton/`](../../proofs/theories/skeleton/) states the remaining theorems, with `sorry` where a proof is missing. See [Proof skeleton](#proof-skeleton).
 * `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
@@ -26,14 +27,18 @@ flowchart LR
     Pres --> Bridge["Agentic_Flow_View.thy,<br/>Agentic_Flow_Bridge.thy<br/>(every run of the semantics<br/>is a run of the flow system)"]
     Dyn --> Flow["Agentic_Flow_System.thy"]
     Flow --> Bridge
-    Bridge --> Skel["skeleton/<br/>(THM-08 to THM-11)"]
+    Flow --> Decl["Agentic_Declassification.thy<br/>(THM-08 &amp; witness)"]
+    Bridge --> Skel["skeleton/<br/>(THM-09 to THM-11)"]
+    Decl --> Skel
+    Decl --> Audit
+    Decl --> BD["proofs/afp/<br/>(THM-08 as an instance<br/>of the AFP definition)"]
     Pres --> Audit
     Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
     HOL --> Unw["Agentic_Unwinding.thy"]
     Unw --> Dyn
     Inv --> Dyn["Agentic_Dynamic_Flow.thy<br/>(THM-12 &amp; witness)"]
     Dyn --> Audit["proofs/audit.py<br/>+ proofs/provenance/"]
-    AFP["AFP:<br/>Bounded_Deducibility_Security"] -. "planned: THM-08" .-> Skel
+    AFP["AFP:<br/>Bounded_Deducibility_Security"] --> BD
     L4V["seL4 l4v<br/>(post-split)"] -. "planned: THM-11 / C7" .-> Skel
 ```
 
@@ -106,7 +111,7 @@ The bridge starts from a booted state in which no badge has been used (`unused_b
 
 Clean-up by badge leaks when two domains hold a capability with the same badge. Suppose a domain q passes a `call` capability on tool x to p, and p has a call in flight on x. Later, q reads a secret and can choose to raise its own taint so that its own copy is cut off. The supervisor revokes p’s capability. If q still holds its own, p’s call survives, and the reply later taints p. If q has lost its own, the call is aborted and p stays untainted. An observer then learns one bit from whether p can still reach the network. This happens in the reference model with every object `tight` (`test_shared_call_capability_leaks` in [`test_monitor.py`](../../sandbox/model/tests/test_monitor.py)).
 
-`THM-08` to `THM-10` therefore assume `sole_caller`: every call in flight is backed by a capability that its caller alone holds. `THM-09` assumes it in every state of both runs (`calls_unshared`). It follows if no request issues `grant` on a tool (`no_passing_unshared`), because a badge then has one holder. The seL4 system [never gives that right out](sandbox.md#copies), so it meets the condition.
+`THM-08` to `THM-10` therefore assume `sole_caller`: every call in flight is backed by a capability that its caller alone holds. `needed_sole_caller` in `Agentic_Checks.thy` proves that `THM-08` is false without it. `THM-09` assumes it in every state of both runs (`calls_unshared`). It follows if no request issues `grant` on a tool (`no_passing_unshared`), because a badge then has one holder. The seL4 system [never gives that right out](sandbox.md#copies), so it meets the condition.
 
 Cleaning up by the capability that made the call would remove the leak without a condition. The reference model keeps clean-up by badge, because the badge is all that the kernel and a tool server see of a client.
 
@@ -167,15 +172,30 @@ The condition cannot simply be dropped. `label_upgrade_leaks` proves that with a
 * **Passing capabilities on** follows the same rule as `transfer` in the reference model, but moves rights between domains without a derivation tree.
 * **The schedule and the supervisor’s requests are the same in both runs.** A supervisor that reacts to secret data, and timing channels, are not covered.
 * **Revocation acts on one domain and object at a time.** The cascade through the derivation tree, message queues, in-flight calls, suspension and automatic buffer wiping are left to `THM-07` and `THM-10`.
-* **Sanitiser routes** (`declassify`) are left to `THM-08` and `THM-09`.
+* **Sanitiser routes** (`declassify`) are the subject of [`THM-08`](#declassification-o8) and `THM-09`.
 * **There is no refinement proof** from this model to the reference model or to seL4 (`THM-11`).
 
 ## Declassification (O8)
 
-Strict non-interference forbids any flow from labelled data to external services, which prevents useful tasks such as reporting redacted summaries (scenario BEN-002). Declassification is therefore modelled explicitly as release through a trusted sanitiser (`THM-08`), drawing on declassification theory and [bounded-deducibility security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) from the [Archive of Formal Proofs](https://www.isa-afp.org/):
+Strict non-interference forbids any flow from labelled data to external services, which prevents useful tasks such as reporting redacted summaries (scenario BEN-002). Declassification is therefore modelled explicitly as release through a trusted sanitiser, which is the only outbound route permitted to a tainted domain (invariant I8).
 
-* The sanitiser is the only outbound route permitted to a tainted domain (invariant I8).
-* The formal bound specifies what an external observer may deduce across allowed sanitiser outputs, keeping the sanitiser’s application-layer filtering assumptions explicit (challenge C4 in [objectives.md](../project/objectives.md)).
+`Agentic_Declassification.thy` proves `sanitised_declassification` (`THM-08`). It concerns one action by a domain whose taint is above an observer’s level L. If the observer sees any change, then a sanitiser’s filter accepted a message, and the observer sees what it would see if that message alone had been delivered. The theorem assumes the state invariant `sys_ok`, the [`sole_caller` condition](#shared-call-capabilities) and a `tight` configuration. `Agentic_Checks.thy` has a counterexample for each hypothesis.
+
+### Bounded-deducibility security
+
+`high_run_bounded` extends `THM-08` to a run in which only domains above L act. It is stated in the form of [bounded-deducibility security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) from the [Archive of Formal Proofs](https://www.isa-afp.org/) (AFP): a secret can be replaced by any other within a bound, and the observations stay the same. `sanitiser_bd_secure` in [`proofs/afp/`](../../proofs/afp/) shows that this is an instance of the AFP’s `Abstract_BD_Security`:
+
+| Parameter | Instance |
+| --- | --- |
+| Trace | A starting state that satisfies `sys_ok`, and a schedule along which `sole_caller` holds |
+| Secret value (`V`) | The starting state, the schedule and the messages released to the observer |
+| Observation (`O`) | The schedule, and everything the observer sees before the run and after each event |
+| Bound (`B`) | Another valid starting state that looks the same to the observer and gives the same releases |
+| Trigger condition (`TT`) | Every event is an action by a domain above L |
+
+* **The filter is an assumption** (challenge C4 in [objectives.md](../project/objectives.md)). `g_san` holds an arbitrary predicate on messages. The theorems say that nothing else is released, not that the filter is wise.
+* **Requests and domains within L are excluded** by the trigger condition. Runs that contain them are the subject of `THM-09`, which is not proved.
+* **The AFP theory is in a session of its own**, `Agentic_seL4_AFP`, checked by `make check-afp`. `Agentic_seL4` [imports no library but HOL](#keeping-ml-out-of-theories), and `THM-08` does not depend on the AFP.
 
 ## Refinement, Microkit and upstream l4v (C6, C7)
 
@@ -218,7 +238,7 @@ These limits remain:
 * The audit reads Isabelle’s syntax with its own scanner. A difference between the two that nobody has found could still hide a command.
 * The lists hold the commands and methods of `Isabelle2025-2`. A unit test fails when the project moves to another version, and a person must then review the new commands.
 * Isabelle, its HOL library and Poly/ML are trusted, and no second program checks the proofs. Tools that a proof calls, such as `metis`, run Isabelle’s own ML.
-* The proof skeleton and `proofs/refinement/` are separate sessions. The skeleton’s theories are audited in the same way, but its `ROOT` allows `sorry`. `proofs/refinement/` is not audited. Nothing in either counts as proved.
+* The proof skeleton, `proofs/afp/` and `proofs/refinement/` are separate sessions. `proofs/afp/` is built with `quick_and_dirty=false`, but `audit.py` does not read it. The skeleton’s theories are audited in the same way, but its `ROOT` allows `sorry`. `proofs/refinement/` is not audited. Nothing in any of them counts as proved in the register.
 
 ### Keeping statements and definitions fixed
 
@@ -298,5 +318,6 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 * Should the reference model refuse to `narrow` the monitor’s original capabilities, as it refuses to `revoke` them? At present narrowing one breaks I4. `Agentic_Semantics.thy` refuses.
 * Should the monitor enforce the [`sole_caller` condition](#shared-call-capabilities), or should the reference model stop passing capabilities on, as the seL4 system does?
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
-* How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
+* How should the [bounded-deducibility instance](#bounded-deducibility-security) be specialised to the concrete sanitiser interface in `monitor.h`?
+* Should `ml_guard.py` allow named AFP theories, so that `Agentic_Declassification.thy` can import `Abstract_BD_Security` itself?
 * What contamination-check protocol should govern the held-out seL4 and AFP benchmark for AI2?

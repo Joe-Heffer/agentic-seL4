@@ -11,7 +11,7 @@
  *)
 
 theory Agentic_Checks
-  imports Agentic_Dynamic_Flow Agentic_Preservation
+  imports Agentic_Dynamic_Flow Agentic_Declassification Agentic_Preservation
 begin
 
 section \<open>THM-01 to THM-07\<close>
@@ -217,6 +217,143 @@ proof -
   then show ?thesis using full_reachable full_step by blast
 qed
 
+section \<open>THM-08\<close>
+
+lemma check_sanitised_declassification:
+  assumes "sys_ok g s" and "sole_caller s" and "tight_config g" and "\<not> y_taint s p \<subseteq> L"
+    and "\<not> ylow g L s (ystep g prog (Go p) s)"
+  shows "\<exists>snk d x ok.
+    release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+    ylow g L (put snk d s) (ystep g prog (Go p) s)"
+  by (fact sanitised_declassification[OF assms])
+
+lemma check_sanitised_declassification_nonvacuous:
+  "sys_ok x_config (yrun x_config x_agent x_before (yboot (x_data v) (\<lambda>_. '''')))"
+  "sole_caller (yrun x_config x_agent x_before (yboot (x_data v) (\<lambda>_. '''')))"
+  "tight_config x_config"
+  "\<not> y_taint (yrun x_config x_agent x_before (yboot (x_data v) (\<lambda>_. ''''))) ''agent'' \<subseteq> {}"
+  "\<not> ylow x_config {} (yrun x_config x_agent x_before (yboot (x_data v) (\<lambda>_. '''')))
+     (ystep x_config x_agent (Go ''agent'') (yrun x_config x_agent x_before (yboot (x_data v) (\<lambda>_. ''''))))"
+  by (fact sanitised_declassification_nonvacuous)+
+
+text \<open>
+  A store within the observer's view, a store above it, and a tool that takes label a.
+  Domain p always does the same thing, and none of these systems has a sanitiser.
+\<close>
+
+definition d_config :: "label option \<Rightarrow> config" where
+  "d_config C \<equiv> \<lparr>g_kind = [''low'' \<mapsto> Store, ''high'' \<mapsto> Store, ''tool'' \<mapsto> Tool],
+    g_label = \<lambda>x. if x = ''low'' then {} else if x = ''high'' then {''b''} else {''a''},
+    g_clear = \<lambda>x. if x = ''low'' then C else if x = ''high'' then Some {''b''} else Some {''a''},
+    g_server = \<lambda>_. None, g_san = \<lambda>_. None, g_answer = \<lambda>_ _ _. []\<rparr>"
+
+definition d_state :: "(nat \<Rightarrow> kcap option) \<Rightarrow> message list \<Rightarrow> sys" where
+  "d_state caps calls \<equiv> (yboot (\<lambda>_. '''') (\<lambda>_. ''''))\<lparr>
+    y_taint := \<lambda>q. if q = ''p'' then {''a''} else {}, y_caps := \<lambda>q. if q = ''p'' then caps else Map.empty,
+    y_next := \<lambda>_. 3, y_calls := \<lambda>x. if x = ''tool'' then calls else []\<rparr>"
+
+definition d_cap :: "obj_id \<Rightarrow> right \<Rightarrow> badge option \<Rightarrow> kcap" where
+  "d_cap x r b \<equiv> \<lparr>k_obj = x, k_rights = {r}, k_issued = {r}, k_badge = b, k_line = []\<rparr>"
+
+lemma d_tight: "tight_config (d_config (Some {}))"
+  by (simp add: tight_config_def open_sanitisers_def d_config_def)
+
+lemma d_no_release: "release (d_config C) prog e s = None"
+  by (simp add: release_def d_config_def split: sys_event.split dom_action.split option.split)
+
+lemmas d_defs = d_config_def d_state_def d_cap_def yboot_def
+
+lemma d_ok:
+  "sys_ok (d_config None) (d_state [1 \<mapsto> d_cap ''low'' Write None] [])"
+  "sys_ok (d_config C) (d_state Map.empty [])"
+  "sys_ok (d_config C) (d_state [1 \<mapsto> d_cap ''tool'' Call (Some 7), 2 \<mapsto> d_cap ''high'' Read None] [(7, ''r'', ''m'')])"
+  by (auto simp: d_defs sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def client_def
+      holds_def outbound_def clears_def monitor_pd_def split: if_split_asm)
+
+lemma d_sole: "sole_caller (d_state caps [])"
+  by (simp add: sole_caller_def d_state_def yboot_def)
+
+lemma d_high: "\<not> y_taint (d_state caps calls) ''p'' \<subseteq> {}"
+  by (simp add: d_state_def)
+
+lemma d_write:
+  "\<not> ylow (d_config C) {} (d_state [1 \<mapsto> d_cap ''low'' Write None] [])
+     (ystep (d_config C) (\<lambda>_ _ _ _. DWrite 1 ''x'') (Go ''p'') (d_state [1 \<mapsto> d_cap ''low'' Write None] []))"
+proof
+  assume "ylow (d_config C) {} (d_state [1 \<mapsto> d_cap ''low'' Write None] [])
+     (ystep (d_config C) (\<lambda>_ _ _ _. DWrite 1 ''x'') (Go ''p'') (d_state [1 \<mapsto> d_cap ''low'' Write None] []))"
+  from ylow_objD[OF this, of "''low''"] show False
+    by (simp add: yobj_view_def d_defs is_mem_def tell_def Let_def)
+qed
+
+lemma needed_sys_ok_release:
+  "\<not> (\<forall>g s p L prog. sole_caller s \<and> tight_config g \<and> (\<not> y_taint s p \<subseteq> L) \<and>
+     (\<not> ylow g L s (ystep g prog (Go p) s)) \<longrightarrow>
+     (\<exists>snk d x ok. release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+       ylow g L (put snk d s) (ystep g prog (Go p) s)))"
+  using d_sole d_tight d_high d_write d_no_release by (metis option.distinct(1))
+
+text \<open>
+  Domain p holds a capability with the badge of a call that r has in flight. By reading
+  the store above L it loses the capability, and r's call goes with it.
+\<close>
+
+lemma needed_sole_caller:
+  "\<not> (\<forall>g s p L prog. sys_ok g s \<and> tight_config g \<and> (\<not> y_taint s p \<subseteq> L) \<and>
+     (\<not> ylow g L s (ystep g prog (Go p) s)) \<longrightarrow>
+     (\<exists>snk d x ok. release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+       ylow g L (put snk d s) (ystep g prog (Go p) s)))"
+proof -
+  let ?g = "d_config (Some {})" and ?prog = "\<lambda>_ _ _ _. DRead 2"
+  let ?s = "d_state [1 \<mapsto> d_cap ''tool'' Call (Some 7), 2 \<mapsto> d_cap ''high'' Read None] [(7, ''r'', ''m'')]"
+  have after: "y_calls (ystep ?g ?prog (Go ''p'') ?s) ''tool'' = []"
+    by (auto simp: d_defs is_mem_def Let_def raise_def settle_calls tell_def holds_def cut_kcap_def clears_def
+        monitor_pd_def split: if_split_asm)
+  have low: "y_taint (ystep ?g ?prog (Go ''p'') ?s) ''r'' = {}"
+    by (simp add: d_defs is_mem_def Let_def raise_def tell_def monitor_pd_def)
+  have before: "y_calls ?s ''tool'' = [(7, ''r'', ''m'')]" "y_taint ?s ''r'' = {}"
+    by (simp_all add: d_state_def yboot_def)
+  have "\<not> ylow ?g {} ?s (ystep ?g ?prog (Go ''p'') ?s)"
+  proof
+    assume "ylow ?g {} ?s (ystep ?g ?prog (Go ''p'') ?s)"
+    from ylow_domD[OF this, of "''r''"]
+    have "(\<lambda>x. filter (\<lambda>m. fst (snd m) = ''r'') (y_calls ?s x)) =
+        (\<lambda>x. filter (\<lambda>m. fst (snd m) = ''r'') (y_calls (ystep ?g ?prog (Go ''p'') ?s) x))"
+      using low before(2) by (simp add: ydom_view_def del: ystep.simps)
+    from fun_cong[OF this, of "''tool''"] show False
+      using after before(1) by (simp del: ystep.simps)
+  qed
+  then show ?thesis using d_ok(3) d_tight d_high d_no_release by (metis option.distinct(1))
+qed
+
+lemma needed_tight_config:
+  "\<not> (\<forall>g s p L prog. sys_ok g s \<and> sole_caller s \<and> (\<not> y_taint s p \<subseteq> L) \<and>
+     (\<not> ylow g L s (ystep g prog (Go p) s)) \<longrightarrow>
+     (\<exists>snk d x ok. release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+       ylow g L (put snk d s) (ystep g prog (Go p) s)))"
+  using d_ok(1) d_sole d_high d_write d_no_release by (metis option.distinct(1))
+
+lemma needed_high_domain:
+  "\<not> (\<forall>g s p L prog. sys_ok g s \<and> sole_caller s \<and> tight_config g \<and>
+     (\<not> ylow g L s (ystep g prog (Go p) s)) \<longrightarrow>
+     (\<exists>snk d x ok. release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+       ylow g L (put snk d s) (ystep g prog (Go p) s)))"
+proof -
+  let ?g = "d_config (Some {})" and ?s = "d_state Map.empty []"
+  have "\<not> ylow ?g {''a''} ?s (ystep ?g (\<lambda>_ _ _ _. DRead 1) (Go ''p'') ?s)"
+  proof
+    assume "ylow ?g {''a''} ?s (ystep ?g (\<lambda>_ _ _ _. DRead 1) (Go ''p'') ?s)"
+    from ylow_domD[OF this, of "''p''"] show False by (simp add: ydom_view_def d_defs tell_def)
+  qed
+  then show ?thesis using d_ok(2) d_sole d_tight d_no_release by (metis option.distinct(1))
+qed
+
+lemma needed_visible_change:
+  "\<not> (\<forall>g s p L prog. sys_ok g s \<and> sole_caller s \<and> tight_config g \<and> (\<not> y_taint s p \<subseteq> L) \<longrightarrow>
+     (\<exists>snk d x ok. release g prog (Go p) s = Some (snk, d) \<and> g_san g x = Some (snk, ok) \<and> ok d \<and>
+       ylow g L (put snk d s) (ystep g prog (Go p) s)))"
+  using d_ok(2) d_sole d_tight d_high d_no_release by (metis option.distinct(1))
+
 section \<open>THM-12\<close>
 
 lemma check_dynamic_permission_noninterference:
@@ -296,6 +433,9 @@ ML \<open>
       check_taint_monotonic check_taint_monotonic_nonvacuous needed_steps_taint
       check_revocation_cleanup check_revocation_cleanup_nonvacuous
       needed_reachable_cleanup needed_step_cleanup needed_live_cleanup
+      check_sanitised_declassification check_sanitised_declassification_nonvacuous
+      needed_sys_ok_release needed_sole_caller needed_tight_config needed_high_domain
+      needed_visible_change
       check_dynamic_permission_noninterference
       check_dynamic_permission_noninterference_nonvacuous
       needed_tight needed_flow_ok_s needed_flow_ok_t needed_low_equiv};
@@ -465,6 +605,11 @@ ML \<open>
     @{thms revocation_cleanup}
     @{thms revocation_cleanup_nonvacuous}
     @{thms needed_reachable_cleanup needed_step_cleanup needed_live_cleanup};
+  check_statement "THM-08"
+    @{thms sanitised_declassification}
+    @{thms sanitised_declassification_nonvacuous}
+    @{thms needed_sys_ok_release needed_sole_caller needed_tight_config needed_high_domain
+      needed_visible_change};
   check_statement "THM-12"
     @{thms dynamic_permission_noninterference}
     @{thms dynamic_permission_noninterference_nonvacuous}

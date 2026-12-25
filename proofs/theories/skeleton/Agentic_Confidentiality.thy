@@ -5,7 +5,7 @@
  *)
 
 theory Agentic_Confidentiality
-  imports Agentic_Declassification
+  imports Agentic_seL4.Agentic_Flow_Bridge Agentic_seL4.Agentic_Declassification
 begin
 
 section \<open>Leaves: the same request has the same visible effect\<close>
@@ -188,19 +188,6 @@ text \<open>
   provided the sanitisers released the same visible messages, and provided no call in
   flight was ever backed by a capability that another domain held as well.
 \<close>
-
-definition calls_unshared :: "config \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> sys_event list \<Rightarrow> sys \<Rightarrow> bool" where
-  "calls_unshared g prog es s \<equiv> \<forall>n. sole_caller (yrun g prog (take n es) s)"
-
-lemma calls_unshared_Cons:
-  assumes "calls_unshared g prog (e # es) s"
-  shows "sole_caller s" "calls_unshared g prog es (ystep g prog e s)"
-proof -
-  show "sole_caller s" using assms[unfolded calls_unshared_def, THEN spec[of _ 0]] by (simp add: yrun_def)
-  have "sole_caller (yrun g prog (take n es) (ystep g prog e s))" for n
-    using assms[unfolded calls_unshared_def, THEN spec[of _ "Suc n"]] by (simp add: yrun_def)
-  then show "calls_unshared g prog es (ystep g prog e s)" by (simp add: calls_unshared_def)
-qed
 
 theorem dynamic_confidentiality:
   assumes "tight_config g" "sys_ok g s" "sys_ok g t" "ylow g L s t"
