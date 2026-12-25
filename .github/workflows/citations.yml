@@ -1,0 +1,23 @@
+name: Citations
+
+# Needs Crossref, arXiv and the AFP, so it runs only when the list or the
+# checker changes.
+on:
+  pull_request:
+    paths:
+      - docs/related-work.md
+      - docs/references.bib
+      - scripts/citations.py
+      - .github/workflows/citations.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  citations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/citations.py --online

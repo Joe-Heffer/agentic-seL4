@@ -7,7 +7,9 @@ The research that this project’s design builds on or resembles, and what the p
 | Feature | Earlier work | What differs here |
 | --- | --- | --- |
 | Capabilities as the only source of authority | Dennis and Van Horn [1]; seL4 [2] | Nothing: the kernel provides this |
-| Least privilege, and a small trusted monitor that checks requests | Saltzer and Schroeder [3] | The policy engine (supervisor) is outside the trusted base for safety properties |
+| Least privilege, and a small trusted monitor that checks requests | Saltzer and Schroeder [3]; the reference monitor of Anderson [39] | The monitor is also the only holder of the original capabilities, and cleans up after revocation |
+| Choosing what to grant (supervisor) apart from carrying it out (monitor) | Policy/mechanism separation in Hydra [40]; Flask, where security servers decide and object managers enforce [41] | The monitor enforces rules of its own on taint and clearance, so the supervisor is outside the trusted base for safety properties. It is still assumed that its requests do not depend on secret data |
+| A small trusted component that limits a complex untrusted one | The Simplex architecture, Sha [42]; applied to security by Mohan et al. [43] | Simplex switches to a safe controller. The monitor refuses the request |
 | Badged capabilities that identify a tool’s client | seL4 badges [2]; the confused deputy problem [4] | Badges also select which queued messages and calls to cancel on revocation |
 | Labels as sets of categories, joined by union, with flow allowed when L ⊆ C | Denning’s lattice model [5] | Applied to agents, tools and remote inference |
 | Tainting a domain when it reads, and restricting its outbound channels | Asbestos [6], HiStar [7] and Flume [8] | Enforced by revoking seL4 capabilities. A taint is never lowered |
@@ -42,11 +44,15 @@ The research that this project’s design builds on or resembles, and what the p
 | AI-assisted proof generation | Whole-proof generation and repair in Baldur [26]; proof sketches in Draft, Sketch, and Prove [27] | Every accepted proof also passes the project’s auditor and has a provenance record |
 | Planted errors that a proof must catch | Mutation analysis for Coq [33]; the draft standard of a Lean quantum topology library [34] requires tests that reject deliberately wrong definitions | A short, hand-picked list, applied to the theories and the Python model, with the lemma or test that must fail named for each |
 | Restating proved theorems and checking their axioms | The quantum topology library [34] has a check file per result that compares the proof with its statement and prints its axioms | Isabelle’s `Thm_Deps.all_oracles` fails the build. A text snapshot also covers the definitions |
-| Rejecting code that can bypass the proof checker | `lean4checker` [39], now part of Lean, replays a compiled module and ensures that the kernel accepts every declaration | Isabelle has no such replay step here, so the audit rejects ML in the source before the build. This is weaker, as it trusts Isabelle and a source scanner |
+| Rejecting code that can bypass the proof checker | `lean4checker` [44], now part of Lean, replays a compiled module and ensures that the kernel accepts every declaration | Isabelle has no such replay step here, so the audit rejects ML in the source before the build. This is weaker, as it trusts Isabelle and a source scanner |
 | A counterexample for each hypothesis | No specific source identified yet for the rule. Detecting vacuous passes is studied in model checking [35] | Required for every proved theorem. Isabelle checks that each counterexample denies the theorem without that hypothesis |
 | Benchmarks from seL4 proofs (planned, AI2) | Selene [28] | To be decided with the benchmark |
 
 ## References
+
+This list is generated from [`references.bib`](references.bib). Do not edit it by hand.
+
+<!-- references:start -->
 
 1. J. B. Dennis and E. C. Van Horn. Programming semantics for multiprogrammed computations. *Communications of the ACM*, 1966. [doi:10.1145/365230.365252](https://doi.org/10.1145/365230.365252)
 2. G. Klein et al. seL4: formal verification of an OS kernel. *SOSP*, 2009. [doi:10.1145/1629575.1629596](https://doi.org/10.1145/1629575.1629596)
@@ -81,16 +87,25 @@ The research that this project’s design builds on or resembles, and what the p
 31. F. Haftmann and T. Nipkow. Code generation via higher-order rewrite systems. *Functional and Logic Programming*, 2010. [doi:10.1007/978-3-642-12251-4_9](https://doi.org/10.1007/978-3-642-12251-4_9)
 32. T. Ridge et al. SibylFS: formal specification and oracle-based testing for POSIX and real-world file systems. *SOSP*, 2015. [doi:10.1145/2815400.2815411](https://doi.org/10.1145/2815400.2815411)
 33. A. Celik et al. Mutation analysis for Coq. *Automated Software Engineering*, 2019. [doi:10.1109/ASE.2019.00057](https://doi.org/10.1109/ASE.2019.00057)
-34. D. Jordan, S. Longpre et al. Quantum topology in Lean 4, 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
+34. D. Jordan, S. Longpre et al. Quantum topology in Lean 4. 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
 35. O. Kupferman and M. Y. Vardi. Vacuity detection in temporal model checking. *International Journal on Software Tools for Technology Transfer*, 2003. [doi:10.1007/s100090100062](https://doi.org/10.1007/s100090100062)
 36. I. Whiteside et al. Towards formal proof script refactoring. *Intelligent Computer Mathematics*, 2011. [doi:10.1007/978-3-642-22673-1_18](https://doi.org/10.1007/978-3-642-22673-1_18)
 37. W. M. McKeeman. Differential testing for software. *Digital Technical Journal*, 1998. [dblp entry](https://dblp.org/rec/journals/dtj/McKeeman98.html)
 38. R. A. DeMillo, R. J. Lipton and F. G. Sayward. Hints on test data selection: help for the practicing programmer. *Computer*, 1978. [doi:10.1109/C-M.1978.218136](https://doi.org/10.1109/C-M.1978.218136)
-39. leanprover. lean4checker. [Repository](https://github.com/leanprover/lean4checker)
+39. J. P. Anderson. Computer security technology planning study, volume 2. Electronic Systems Division, US Air Force, 1972. [doi:10.21236/ad0772806](https://doi.org/10.21236/ad0772806)
+40. R. Levin et al. Policy/mechanism separation in Hydra. *SOSP*, 1975. [doi:10.1145/800213.806531](https://doi.org/10.1145/800213.806531)
+41. R. Spencer et al. The Flask security architecture: system support for diverse security policies. *USENIX Security*, 1999; DTIC report, 2006. [doi:10.21236/ada443108](https://doi.org/10.21236/ada443108)
+42. L. Sha. Using simplicity to control complexity. *IEEE Software*, 2001. [doi:10.1109/ms.2001.936213](https://doi.org/10.1109/ms.2001.936213)
+43. S. Mohan et al. S3A: secure system Simplex architecture for enhanced security of cyber-physical systems. 2012. [arXiv:1202.5722](https://arxiv.org/abs/1202.5722)
+44. leanprover. lean4checker. 2023. [Repository](https://github.com/leanprover/lean4checker)
+
+<!-- references:end -->
 
 ## Adding an entry
 
 * Look for earlier work before designing a feature, and reuse its terms and results where they fit.
+* Add the entry to the end of [`references.bib`](references.bib), with a DOI, arXiv identifier (`eprint`) or `url`. Run `make references`, then cite it by its number in the table. Entries are numbered in file order.
 * Cite only sources you have looked up. Check the title, authors and identifier against the publisher, Crossref, arXiv or the AFP, never from memory.
+* Run `make check-citations`. It compares the title, first author and year of each entry with the record at Crossref or arXiv, and the title with the AFP. It names the entries it cannot compare; check those by hand. It does not show that a source says what the table says it does, so read the source before describing it.
 * Say what differs here. If you find no earlier work, write “No specific source identified yet”; do not claim that the idea is new.
 * Follow the source’s licence, and keep its notices, when copying code or proofs.

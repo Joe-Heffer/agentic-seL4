@@ -63,13 +63,7 @@ Measured on 2026-12-24 in a session with 4 CPUs and 15 GB of memory:
 
 Images and `workspace/` are lost when the session’s container is reclaimed.
 
-`scripts/install-linters.sh` installs ShellCheck, actionlint and markdownlint-cli2 at the versions CI uses, in about 11 seconds. To have them in every new session, call it from the environment’s setup script, which starts in the directory above the checkout:
-
-```sh
-if [ -f agentic-seL4/scripts/install-linters.sh ]; then
-  bash agentic-seL4/scripts/install-linters.sh
-fi
-```
+The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, which installs `pre-commit`, its Git hook and any missing linters. It also sets `SEL4_CA_BUNDLE`, so the `export` above is only needed where the hook has not run. The Docker daemon still has to be started by hand.
 
 ## The sandbox image
 
