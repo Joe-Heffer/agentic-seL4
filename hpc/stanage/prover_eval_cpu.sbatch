@@ -12,8 +12,10 @@
 #
 # Offline smoke test (no LLM API required):
 #   PROVER_MOCK=1 sbatch hpc/stanage/prover_eval_cpu.sbatch
-# Live evaluation against an OpenAI-compatible endpoint:
-#   LLM_BASE_URL=https://... LLM_MODEL=... OPENAI_API_KEY=... sbatch hpc/stanage/prover_eval_cpu.sbatch
+# Live evaluation against an OpenAI-compatible endpoint (export OPENAI_API_KEY
+# in the submitting shell via `read -rs` rather than on the command line, and
+# set LLM_INPUT_COST and LLM_OUTPUT_COST in USD per 1M tokens so the cap works):
+#   LLM_BASE_URL=https://... LLM_MODEL=... LLM_INPUT_COST=... LLM_OUTPUT_COST=... sbatch hpc/stanage/prover_eval_cpu.sbatch
 # Note: verify outbound network access from compute nodes if calling external APIs;
 # for 100% offline proving with local open-weights models use prover_eval_gpu.sbatch.
 

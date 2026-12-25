@@ -9,16 +9,16 @@ Workflow for running live prover evaluations (`AI1`–`AI6`) and seL4 performanc
 
 ## Hard rejections (never allow)
 
-* **Never report mock results** (`--mock`, `PROVER_MOCK=1`, `BUILD_MOCK=1`) as evidence of prover performance. Mock runs are pipeline smoke tests only. Snakemake adds the `mock-baseline` model from `hpc/workflow/config.yaml` to every sweep, even with your own `--configfile`: leave its rows of `comparison.md` and `comparison.json` out of anything you report.
+* **Never report mock results** (`--mock`, `PROVER_MOCK=1`, `BUILD_MOCK=1`, `mock: true` such as `hpc/profiles/local-mock/config.yaml`) as evidence of prover performance. Mock runs are pipeline smoke tests only. Snakemake adds the `mock-baseline` model from `hpc/workflow/config.yaml` to every sweep, even with your own `--configfile`: leave its rows of `comparison.md` and `comparison.json` out of anything you report.
 * **Never report QEMU timings as `P1` or `P2` results.** `P1` and `P2` require real hardware (`sel4-hw`, using the seL4 cycle counter for `P1`, with inference time reported separately for `P2`).
-* **Never store or process restricted or sensitive data, prompts, or secrets on Stanage.** Stanage filestores are not encrypted at rest. The sole exception is an LLM provider API key for a hosted-model job (`prover_eval_cpu.sbatch` or the Snakemake `api` backend): export it in the submitting shell environment only (for example via `read -rs`), never write it to any file, script, Slurm config, shell history, or `notes.md`, and use a spending-limited key.
+* **Never store or process restricted or sensitive data, prompts, or secrets on Stanage.** Stanage filestores are not encrypted at rest. The sole exception is an LLM provider API key for a hosted-model job (`prover_eval_cpu.sbatch` or the Snakemake `api` backend): export it in the submitting shell environment only (for example via `read -rs`), never write it to any file, script, Slurm config, shell history, or `notes.md`, and use a spending-limited key. In a Snakemake config, `api_key_env` holds the environment variable name (such as `OPENAI_API_KEY`), never the key itself.
 
 ## Workflow
 
 ### 1. Choose the execution environment
 
-* **Local run:** small prover runs with `python3 -m proofs.prover eval` ([options](../../../proofs/prover/README.md)). A live run needs a running Isabelle server ([set-up](../../../proofs/docker/README.md)).
-* **Stanage HPC:** multi-model or multi-suite prover sweeps via Snakemake ([`hpc/README.md`](../../../hpc/README.md)), or standalone Slurm + Apptainer jobs ([`hpc/stanage/README.md`](../../../hpc/stanage/README.md)).
+* **Local run:** small prover runs with `python3 -m proofs.prover eval` (run `python3 -m proofs.prover eval --help` for live flags; overview in [`proofs/prover/README.md`](../../../proofs/prover/README.md)). A live run needs a running Isabelle server ([set-up](../../../proofs/docker/README.md)), `--isabelle-session Agentic_seL4` (the CLI defaults to `HOL`), and `--output <dir>` (without it, nothing is written to disk).
+* **Stanage HPC:** multi-model or multi-suite prover sweeps via Snakemake ([`hpc/README.md`](../../../hpc/README.md)), or standalone Slurm + Apptainer jobs ([`hpc/stanage/README.md`](../../../hpc/stanage/README.md)). Offline GPU jobs (`prover_eval_gpu.sbatch` / Snakemake `vllm`) need no API key; hosted CPU jobs (`prover_eval_cpu.sbatch` / `api`) need outbound network access and an env-var-only key.
 * **seL4 benchmarks:** `P1` and `P2` cannot be run yet, because the hardware target and the measuring programs do not exist (issue #70). Stop and tell the person who asked. [`benchmarks/README.md`](../../../benchmarks/README.md) gives the procedure to follow once they do.
 
 ### 2. Check the benchmark before paying for a run
@@ -37,7 +37,7 @@ Confirm the model, the worst-case cost and the Slurm resource request with a hum
 
 ### 4. Record the run’s provenance
 
-No single file holds everything, and local runs write no manifest. **Before starting**, write a `notes.md` to keep with the results, containing:
+No single file holds everything, and local runs write no manifest. Use a fresh output directory for each run: rerunning into the same directory overwrites `summary.json` and `*.attempts.jsonl` while appending to `runs.sqlite`. **Before starting**, write a `notes.md` to keep with the results, containing:
 
 * the full commit (`git rev-parse HEAD`) and uncommitted changes (`git status --porcelain`);
 * the exact model ID, and the checkpoint revision for open weights;
@@ -62,15 +62,15 @@ Keep it with the files that the run writes:
 
 * Check which models answered. If `mock-worker` or `mock-sketcher` appears, the results are not evidence:
 
-```sh
-grep -oh '"model": "[^"]*"' <results-dir>/*.attempts.jsonl | sort | uniq -c
-```
+  ```sh
+  grep -oh '"model": "[^"]*"' <results-dir>/*.attempts.jsonl | sort | uniq -c
+  ```
 
-* Copy the results into the repository and commit them, because `workspace/` is git-ignored and Stanage fastdata is not backed up. Prover runs go in `benchmarks/results/proving/<run>/`. `P1` and `P2` results go in `benchmarks/results/YYYY-MM-DD-<what>.json` and must pass `python3 benchmarks/sandbox/results.py`.
-* Add headline figures as `[[measurement]]` entries in `project/plan.toml` (`metric`, `value`, unquoted `date`, `backend`, and `source` giving the committed file’s path). Name the suite in `value`.
+* Copy the results into the repository and commit them, because `workspace/` is git-ignored and Stanage fastdata is not backed up. Prover runs go in `benchmarks/results/proving/<run>/` (`notes.md`, `summary.json`, `*.attempts.jsonl`, `runs.sqlite`, and `run_manifest.json` if present; include logs only when documenting a failed or partial run). `P1` and `P2` results go in `benchmarks/results/YYYY-MM-DD-<what>.json` and must pass `python3 benchmarks/sandbox/results.py`.
+* Add headline figures as `[[measurement]]` entries in `project/plan.toml` (`metric`, `value`, unquoted `date`, `backend`, and `source` giving the committed file’s path) for manual metrics: `AI4` and `AI6`, plus `AI2`, `AI3`, `P1`, and `P2` once available ([`docs/project/metrics.md`](../../../docs/project/metrics.md)). `AI1` and `AI5` are computed automatically from `[[theorem]]` and `proofs/provenance/`. Name the suite in `value`.
 * Regenerate the progress report and run the fast suite:
 
-```sh
-make progress
-make test
-```
+  ```sh
+  make progress
+  make test
+  ```
