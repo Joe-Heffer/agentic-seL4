@@ -39,6 +39,18 @@ seL4_CPtr agentic_load_tool_server(agentic_pd_id_t pd, agentic_object_id_t objec
 void agentic_load_buffer(agentic_object_id_t object, agentic_pd_id_t server, uint32_t domains,
                          seL4_Word vaddr);
 
+/* A buffer that a tool server uses for the clients whose badges select it. Call this
+ * once for each of the server's buffers, in the order of agentic_tool_buffer. */
+void agentic_load_tool_buffer(agentic_object_id_t object, agentic_pd_id_t server, uint32_t domains,
+                              seL4_Word vaddr);
+
+/* A store that the domains in the bit mask can be granted. It has no server. */
+void agentic_load_store(agentic_object_id_t object, uint32_t domains, seL4_Word vaddr,
+                        seL4_Word first_word);
+
+/* A page that a tool server writes and another domain reads, both from the start. */
+void agentic_load_sink(agentic_pd_id_t server, agentic_pd_id_t reader);
+
 seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd);
 void agentic_load_start(agentic_pd_id_t pd, bool tool);
 

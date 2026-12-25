@@ -108,3 +108,31 @@ bool agentic_tool_next_answer(uint64_t *badge, struct agentic_tool_reply *reply)
     }
     return false;
 }
+
+static uint8_t *tool_buffers;
+static size_t tool_buffer_count;
+static uint8_t *tool_sink;
+
+void agentic_tool_set_buffers(void *base, size_t count)
+{
+    tool_buffers = (uint8_t *)base;
+    tool_buffer_count = base != NULL ? count : 0;
+}
+
+uint8_t *agentic_tool_buffer(uint64_t index)
+{
+    if (tool_buffers == NULL || index >= tool_buffer_count) {
+        return NULL;
+    }
+    return tool_buffers + index * AGENTIC_TOOL_BUF_SIZE;
+}
+
+void agentic_tool_set_sink(void *sink)
+{
+    tool_sink = (uint8_t *)sink;
+}
+
+uint8_t *agentic_tool_sink(void)
+{
+    return tool_sink;
+}

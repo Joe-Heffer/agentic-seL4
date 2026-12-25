@@ -24,13 +24,16 @@ static seL4_Word copy(seL4_CPtr slot)
     return seL4_CNode_Copy(1, SLOT_GRANT(0), CSPACE_BITS, 1, slot, CSPACE_BITS, seL4_AllRights);
 }
 
-static seL4_Word call(seL4_CPtr slot, seL4_Word arg, seL4_Word number, seL4_Word *status)
+static seL4_Word call(seL4_CPtr slot, seL4_Word arg, seL4_Word number, seL4_Word *status,
+                      seL4_Word *length, seL4_Word *label)
 {
     seL4_SetMR(0, arg);
     seL4_SetMR(1, number);
     seL4_MessageInfo_t info = seL4_Call(slot, seL4_MessageInfo_new(AGENTIC_TOOL_REQUEST, 0, 0, 2));
     seL4_Word error = seL4_MessageInfo_get_label(info);
     *status = error != 0 ? CALL_REFUSED_BY_KERNEL + error : seL4_GetMR(0);
+    *length = error != 0 ? 0 : seL4_GetMR(1);
+    *label = error != 0 ? 0 : seL4_GetMR(2);
     return error != 0 ? 0 : seL4_GetMR(3);
 }
 
@@ -91,6 +94,8 @@ int main(void)
         seL4_Word extra = seL4_GetMR(2);
         seL4_Word result = 0;
         seL4_Word status = 0;
+        seL4_Word length = 0;
+        seL4_Word label = 0;
 
         if (command == CMD_COUNT_CAPS) {
             for (seL4_CPtr slot = 0; slot < (1u << CSPACE_BITS); slot++) {
@@ -103,7 +108,7 @@ int main(void)
         } else if (command == CMD_COPY_CAP) {
             result = copy(address);
         } else if (command == CMD_CALL) {
-            result = call(address, value, extra, &status);
+            result = call(address, value, extra, &status, &length, &label);
         } else if (command == CMD_SEND) {
             seL4_SetMR(0, value);
             seL4_SetMR(1, extra);
@@ -115,6 +120,12 @@ int main(void)
         }
         seL4_SetMR(0, result);
         seL4_SetMR(1, status);
-        seL4_Send(SLOT_REPORTS, seL4_MessageInfo_new(command, 0, 0, 2));
+        if (command == CMD_CALL) {
+            seL4_SetMR(2, length);
+            seL4_SetMR(3, label);
+            seL4_Send(SLOT_REPORTS, seL4_MessageInfo_new(command, 0, 0, 4));
+        } else {
+            seL4_Send(SLOT_REPORTS, seL4_MessageInfo_new(command, 0, 0, 2));
+        }
     }
 }

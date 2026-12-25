@@ -14,8 +14,8 @@
  * repeat its own requests, which it could do anyway.
  *
  * Status: draft. Nothing acts on the label in a reply. The monitor is to taint a
- * client when it is given the capability (docs/spec/sandbox.md), and until it does,
- * boot.c creates only tools whose data has no label.
+ * client when it is given the capability (docs/spec/sandbox.md). Until it does,
+ * labelled data may leave a server only through a buffer with that label.
  */
 
 #ifndef AGENTIC_TOOL_H
@@ -30,6 +30,14 @@
 #define AGENTIC_TOOL_CLIENT_BITS 8 /* badges are below 2^8, as in core.h */
 #define AGENTIC_TOOL_CLIENTS (1u << AGENTIC_TOOL_CLIENT_BITS)
 #define AGENTIC_TOOL_MONITOR_BADGE AGENTIC_TOOL_CLIENTS
+
+/* Per-client shared buffers are 4 KiB pages. The monitor does not check that a badge
+ * matches the buffer that its holder was granted (docs/spec/sandbox.md, "Local tool
+ * protection domains"). The top 2 bits of an 8-bit badge
+ * select buffer 0..3 (1..63 -> 0, 64..127 -> 1, 128..191 -> 2, 192..255 -> 3). */
+#define AGENTIC_TOOL_BUF_SIZE 4096u
+#define AGENTIC_TOOL_BUF_SHIFT 6u
+#define AGENTIC_TOOL_BUFFERS (AGENTIC_TOOL_CLIENTS >> AGENTIC_TOOL_BUF_SHIFT)
 
 typedef enum agentic_tool_op {
     AGENTIC_TOOL_REQUEST = 1, /* client: what the tool defines, request number */
@@ -96,5 +104,12 @@ void agentic_tool_answer(uint64_t badge, struct agentic_tool_reply reply);
 
 /* For the runtime: take the next answer to send, if there is one. */
 bool agentic_tool_next_answer(uint64_t *badge, struct agentic_tool_reply *reply);
+
+/* Optional per-client shared buffers and outbound sink page, registered by the
+ * runtime or host tests. */
+void agentic_tool_set_buffers(void *base, size_t count);
+uint8_t *agentic_tool_buffer(uint64_t index);
+void agentic_tool_set_sink(void *sink);
+uint8_t *agentic_tool_sink(void);
 
 #endif /* AGENTIC_TOOL_H */

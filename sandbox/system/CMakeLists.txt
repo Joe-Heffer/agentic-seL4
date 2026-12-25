@@ -46,8 +46,8 @@ else()
   add_process(supervisor ${SANDBOX}/supervisor/src/main.c)
   add_process(agent ${SANDBOX}/agent/src/main.c)
 
-  # Only the file store and sanitiser are started. The others are built so that
-  # they keep compiling (#67, #68).
+  # Only file-store, sanitiser, credential-store and code-exec are started. The
+  # networked tools are built so that they keep compiling (#68).
   file(GLOB tool_sources CONFIGURE_DEPENDS ${SANDBOX}/tools/*/tool.c)
   foreach(source ${tool_sources})
     get_filename_component(directory ${source} DIRECTORY)
@@ -56,7 +56,7 @@ else()
   endforeach()
   add_process(network ${SANDBOX}/network/src/network.c ${TOOL_RUNTIME})
   set(images
-      "$<TARGET_FILE:supervisor>;$<TARGET_FILE:agent>;$<TARGET_FILE:file-store>;$<TARGET_FILE:sanitiser>"
+      "$<TARGET_FILE:supervisor>;$<TARGET_FILE:agent>;$<TARGET_FILE:file-store>;$<TARGET_FILE:sanitiser>;$<TARGET_FILE:credential-store>;$<TARGET_FILE:code-exec>"
   )
 endif()
 

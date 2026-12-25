@@ -181,7 +181,7 @@ Differences from the model so far:
 | EXF-006 | The write-only grant of a buffer is refused | The hardware has no write-only mapping |
 | EXF-007, EXF-008 | A `mint` with `grant` is refused | The platform layer never gives out seL4’s grant right |
 
-EXF-001, EXF-006 to EXF-008 and TM-002 later reach a step that cannot run, so they have no result. The scenarios that are not run need a `store`, a tool that returns a long response, a domain that passes a capability on, or an agent that is still running. Stores have no seL4 design yet, and hold back most of them.
+EXF-001, EXF-006 to EXF-008 and TM-002 later reach a step that cannot run, so they have no result. The scenarios that are not run need a `store`, a tool that returns a long response, a domain that passes a capability on, or an agent that is still running. The monitor supports stores and the sandbox image tests them, but the scenario image does not have them yet, which holds back most of these scenarios.
 
 A call is allowed only if its reply arrives, or, for a held call, if the tool takes it. A call that reaches the tool and gets no reply is denied: only the request got through, and `write` allows that as a one-way send. The leak oracle still sees anything that the tool passes on, so this rule cannot hide an exfiltration.
 
