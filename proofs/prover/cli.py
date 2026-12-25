@@ -7,17 +7,27 @@ import json
 import os
 import sys
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
-from .check import SnippetError, check_proof, format_report, load_snippet
+from .check import SKELETON_DIR, THEORIES_DIR, SnippetError, check_proof, format_report, load_snippet
 from .evaluate import default_ablation_configs, format_markdown_report, run_ablation_suite
 from .isabelle_backend import IsabelleServerBackend, IsabelleServerPool, MockIsabelleBackend
 from .library import DEFAULT_IMPORTS, PROJECT_SESSION, evaluate_queries, load_library
 from .llm_backend import OpenAICompatibleBackend
 from .orchestrator import AgentLog
 from .retrieval import PremiseIndex
-from .server import CheckServer, ServerError, stop_servers
+from .server import STATE_DIR, CheckServer, ServerError, stop_servers
+from .watch import (
+    SESSION_PREFIX,
+    broken_import,
+    find_stuck,
+    make_plan,
+    make_server,
+    snapshot,
+    source_files,
+    wait_for_change,
+)
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -114,6 +124,16 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             timeout_s=args.llm_timeout,
         )
 
+    configs = [
+        replace(
+            cfg,
+            use_nitpick=not args.no_nitpick,
+            use_sledgehammer=not args.no_sledgehammer,
+            use_feedback=not args.no_feedback,
+            budget=replace(cfg.budget, tool_timeout_s=args.tool_timeout),
+        )
+        for cfg in default_ablation_configs()
+    ]
     output_dir = Path(args.output) if args.output else None
     with AgentLog.start(
         kind="prover",
@@ -124,7 +144,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         print(f"agent log: {log.agent_id}", file=sys.stderr)
         summary = run_ablation_suite(
             suite_path=suite_path,
-            configs=default_ablation_configs(),
+            configs=configs,
             isabelle=isabelle,
             llm=llm,
             premises=premises,
@@ -215,6 +235,86 @@ def _cmd_check(args: argparse.Namespace) -> int:
         report.session_started = server.session_started
     print(json.dumps(report.to_dict(), indent=2) if args.json else format_report(report, label))
     return report.exit_code
+
+
+def _watch_once(args: argparse.Namespace, path: Path) -> tuple[int, dict]:
+    """Check the theory once. Returns the exit status and the state of the files read."""
+    t0 = time.monotonic()
+    before = snapshot([path])
+    plan = server = None
+    try:
+        plan = make_plan(path, STATE_DIR / "watch")
+        before = snapshot(source_files(path, plan))
+        server = make_server(plan, start_timeout_s=args.start_timeout)
+        server.stop_other_sessions(SESSION_PREFIX)
+        print(f"checking {plan.snippet.theory} on {len(plan.imports)} saved import(s)", file=sys.stderr)
+        backend = server.connect()
+    except (OSError, UnicodeDecodeError, ValueError, ServerError) as exc:
+        cause = None
+        if server is not None and "Session build failed" in str(exc):
+            cause = broken_import(server.isabelle_command(), plan)
+        message = str(cause or exc)
+        if args.json:
+            print(json.dumps({"ok": False, "status": "error", "message": message}, indent=2), flush=True)
+        else:
+            print(f"error: {message}", file=sys.stderr)
+        return 2, before
+
+    start_s = time.monotonic() - t0
+
+    def stuck_commands() -> list[tuple[int, str]]:
+        return find_stuck(
+            server.isabelle_command(), plan, limit_s=args.command_timeout, deadline_s=args.timeout
+        )
+
+    try:
+        report = check_proof(
+            backend,
+            plan.snippet,
+            timeout_s=args.timeout,
+            nitpick=args.nitpick,
+            sledgehammer=args.sledgehammer,
+            tool_timeout_s=args.tool_timeout,
+            stall_s=args.command_timeout,
+            find_stuck=stuck_commands,
+        )
+    finally:
+        server.save(backend)
+    report.start_s = start_s
+    report.total_s += start_s
+    report.server_started = server.server_started
+    report.session_started = server.session_started
+    if plan.unproved:
+        report.notes.append(f"imports with an unfinished proof: {', '.join(plan.unproved)}")
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2), flush=True)
+    else:
+        print(format_report(report, str(path)), flush=True)
+    return report.exit_code, before
+
+
+def _cmd_watch(args: argparse.Namespace) -> int:
+    path = Path(args.theory)
+    if not path.suffix and not path.is_file():
+        found = [d / f"{path.name}.thy" for d in (THEORIES_DIR, SKELETON_DIR)]
+        path = next((p for p in found if p.is_file()), path)
+    if not path.is_file():
+        message = f"no theory {args.theory!r}"
+        if args.json:
+            print(json.dumps({"ok": False, "status": "error", "message": message}, indent=2), flush=True)
+        else:
+            print(f"error: {message}", file=sys.stderr)
+        return 2
+    status = 0
+    try:
+        while True:
+            status, before = _watch_once(args, path)
+            if args.once:
+                return status
+            print("waiting for a change (Ctrl-C to stop)", file=sys.stderr)
+            wait_for_change(before)
+    except KeyboardInterrupt:
+        return status
 
 
 def _cmd_stop_server(args: argparse.Namespace) -> int:
@@ -315,6 +415,10 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--llm-input-cost", type=float, default=0.0, help="input token cost per 1M tokens (USD)")
     p_eval.add_argument("--llm-output-cost", type=float, default=0.0, help="output token cost per 1M tokens (USD)")
     p_eval.add_argument("--llm-timeout", type=float, default=120.0, help="HTTP timeout per LLM request in seconds")
+    p_eval.add_argument("--tool-timeout", type=_positive(int), default=10, help="time limit for each Nitpick or Sledgehammer call in seconds (default: 10)")
+    p_eval.add_argument("--no-nitpick", action="store_true", help="disable automatic Nitpick checks on Sketcher claims")
+    p_eval.add_argument("--no-sledgehammer", action="store_true", help="disable automatic Sledgehammer hints on unclosed subgoals")
+    p_eval.add_argument("--no-feedback", action="store_true", help="disable feeding prior attempt diagnostics into retry prompts")
     p_eval.set_defaults(func=_cmd_eval)
 
     p_rep = sub.add_parser("report", help="format a saved summary.json as Markdown")
@@ -338,7 +442,23 @@ def main(argv: list[str] | None = None) -> int:
     _add_isabelle_arguments(p_check)
     p_check.set_defaults(func=_cmd_check)
 
-    p_stop = sub.add_parser("stop-server", help="stop the Isabelle server started by check")
+    p_watch = sub.add_parser(
+        "watch",
+        help="check a theory each time it changes, keeping its imports in saved heaps",
+        description="Exit status, for the last check: 0 checked, 1 rejected, 2 usage or server error, 3 stuck.",
+    )
+    p_watch.add_argument("theory", help="theory file, or the name of a theory in proofs/theories or its skeleton")
+    p_watch.add_argument("--once", action="store_true", help="check once and exit")
+    p_watch.add_argument("--command-timeout", type=_positive(float), default=10.0, help="stop when no command has finished for this many seconds (default: 10)")
+    p_watch.add_argument("--timeout", type=_positive(float), default=300.0, help="seconds allowed for a whole check (default: 300)")
+    p_watch.add_argument("--start-timeout", type=_positive(float), default=1800.0, help="seconds allowed for building the imports (default: 1800)")
+    p_watch.add_argument("--nitpick", action="store_true", help="look for counterexamples to open goals")
+    p_watch.add_argument("--sledgehammer", action="store_true", help="look for proofs of open goals")
+    p_watch.add_argument("--tool-timeout", type=_positive(int), default=30, help="seconds for each tool on each goal (default: 30)")
+    p_watch.add_argument("--json", action="store_true", help="emit each report as JSON")
+    p_watch.set_defaults(func=_cmd_watch)
+
+    p_stop = sub.add_parser("stop-server", help="stop the Isabelle server started by check or watch")
     p_stop.set_defaults(func=_cmd_stop_server)
 
     p_search = sub.add_parser(

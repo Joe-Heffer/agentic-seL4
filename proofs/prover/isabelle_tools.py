@@ -7,9 +7,21 @@ is one symbol, so this module converts between symbol and character offsets.
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from pathlib import Path
 
+_PROOFS_DIR = Path(__file__).resolve().parent.parent
+if str(_PROOFS_DIR) not in sys.path:
+    sys.path.insert(0, str(_PROOFS_DIR))
+import audit as proof_audit  # noqa: E402
+
+MAX_TOOL_SITES = 3
+_PLACEHOLDER_RE = re.compile(r"\b(sorry|oops)\b")
+_LEMMA_START_RE = re.compile(
+    r"^[ \t]*(?:lemma|theorem|corollary|proposition|schematic_goal)\b", re.MULTILINE
+)
 _SYMBOL_RE = re.compile(r"\\<\^?[A-Za-z][A-Za-z0-9_']*>|\r\n|.", re.DOTALL)
 _GOAL_HEADER_RE = re.compile(r"^goal(?: \(\d+ subgoals?\))?:\s*$", re.MULTILINE)
 _GOAL_ITEM_RE = re.compile(r"^ ?\d+\. ")
@@ -206,3 +218,107 @@ def insert_tools(
     for index in sorted({symbol_to_char_offset(source, o) for o in offsets}, reverse=True):
         source = source[:index] + commands + source[index:]
     return source
+
+
+def find_placeholders(source: str) -> list[tuple[int, int, str]]:
+    """Return ``(symbol_offset, char_index, token)`` for each ``sorry`` or ``oops``."""
+    masked = proof_audit.strip_isabelle_comments_and_strings(source)
+    return [
+        (char_to_symbol_offset(source, m.start()), m.start(), m.group(1))
+        for m in _PLACEHOLDER_RE.finditer(masked)
+    ]
+
+
+def proof_boundaries(source: str) -> list[int]:
+    """Symbol offsets where a previous proof ends (at ``oops`` or a new lemma).
+
+    A proof state from before one of these belongs to another lemma."""
+    masked = proof_audit.strip_isabelle_comments_and_strings(source)
+    lemmas = [char_to_symbol_offset(source, m.start()) for m in _LEMMA_START_RE.finditer(masked)]
+    return [offset for offset, _, token in find_placeholders(source) if token == "oops"] + lemmas
+
+
+def find_open_proofs(
+    theory_name: str,
+    source: str,
+    messages: Iterable[IsabelleMessage],
+    *,
+    include_placeholders: bool = True,
+    fallback_sorry_without_states: bool = False,
+) -> list[OpenProof]:
+    """Find deduplicated open proof sites in ``theory_name`` where tools can run."""
+    own = [m for m in messages if m.theory in (theory_name, None)]
+    placeholders = find_placeholders(source)
+    boundaries = proof_boundaries(source)
+
+    proofs: list[OpenProof] = []
+    for msg in own:
+        if msg.kind != "error" or msg.offset is None:
+            continue
+        line = (
+            msg.line
+            if msg.line is not None
+            else source.count("\n", 0, symbol_to_char_offset(source, msg.offset)) + 1
+        )
+        proofs.append(
+            open_proof_at(own, msg.offset, line, error_text=msg.text, boundaries=boundaries)
+        )
+
+    if include_placeholders:
+        for offset, index, _ in placeholders:
+            line = source.count("\n", 0, index) + 1
+            proofs.append(open_proof_at(own, offset, line, boundaries=boundaries))
+
+    sites: dict[int, OpenProof] = {}
+    for proof in sorted(proofs, key=lambda p: p.offset):
+        if proof.goals:
+            sites.setdefault(proof.state_offset or proof.offset, proof)
+
+    if (
+        not sites
+        and fallback_sorry_without_states
+        and not any(m.kind == "state" for m in own)
+    ):
+        for offset, index, token in placeholders:
+            if token == "sorry":
+                line = source.count("\n", 0, index) + 1
+                sites.setdefault(offset, OpenProof(offset, line, [], None))
+
+    return list(sites.values())
+
+
+def unproved_lemmas(source: str, errors: Iterable[tuple[int | None, str]]) -> set[str]:
+    """Names of lemmas with an error in their statement or proof.
+
+    Isabelle records a lemma before its proof is checked, so Sledgehammer can use one
+    whose proof fails.
+    """
+    code = proof_audit._mask_isabelle(source)[1]
+    masked = proof_audit.strip_isabelle_comments_and_strings(code)
+    begin = re.search(r"\bbegin\b", masked)
+    if begin:  # a fragment's first lemma is on the same line as its added header
+        code = re.sub(r"[^\n]", " ", code[: begin.end()]) + code[begin.end() :]
+        masked = proof_audit.strip_isabelle_comments_and_strings(code)
+    starts = [
+        (masked.count("\n", 0, m.start()) + 1, m.start())
+        for m in proof_audit._TOP_LEVEL_CMD_RE.finditer(masked)
+    ]
+    error_list = list(errors)
+    unproved: set[str] = set()
+    for m in proof_audit._THEOREM_DECL_RE.finditer(code):
+        first = masked.count("\n", 0, m.start()) + 1
+        last = next((line for line, pos in starts if pos > m.start()), sys.maxsize)
+        # An error at the next command counts only if it says that this proof is open.
+        if any(
+            first <= line < max(last, first + 1)
+            or (line == last and message.startswith(_BAD_CONTEXT))
+            for line, message in error_list
+            if line is not None
+        ):
+            unproved.add(m.group(1) or m.group(2))
+    return unproved
+
+
+def suggestion_uses_unproved(suggestion: str, unproved: set[str]) -> list[str]:
+    """Return sorted unproved lemma names referenced by a Sledgehammer suggestion."""
+    return sorted(unproved & set(re.findall(r"[A-Za-z][\w']*", suggestion)))

@@ -21,7 +21,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `experiments/` | Small QEMU experiments that proposals cite; not part of the sandbox |
 | `docs/related-work.md` | Research the design builds on or resembles, with references |
 | `docs/references.bib` | The references themselves; the list in `related-work.md` is generated from it |
-| `sandbox/model/` | Executable Python reference model (`agentic_model`) and unit tests |
+| `sandbox/model/` | Executable Python reference model (`agentic_model`), search for leaks (`leak_search.py`) and unit tests |
 | `sandbox/monitor/` | C monitor: control interface (`include/agentic/monitor.h`), policy core (`src/core.c`) and kernel calls (`src/platform_sel4.c`, mostly stubs) |
 | `sandbox/{supervisor,agent,tools,network}/` | Stubs of the other protection domains; `sandbox/tools/<name>/` matches `[[tool]]` in the register |
 | `sandbox/system/` | Root task and CMake build of the sandbox image |
@@ -86,6 +86,18 @@ To check one Isabelle snippet and see its remaining goals (needs Docker or a loc
 
 ```sh
 python3 -m proofs.prover check <file> --nitpick --sledgehammer
+```
+
+To work on a theory that imports others, keeping the imports in saved heaps (the same requirements):
+
+```sh
+python3 -m proofs.prover watch <theory> --once     # leave out --once to check after each change
+```
+
+To search the reference model for leaks before proving a statement about confidentiality, or after changing `monitor.py`:
+
+```sh
+python3 sandbox/model/leak_search.py
 ```
 
 To find a fact in the project, l4v or the AFP, and whether a proof can use it (needs no Isabelle):

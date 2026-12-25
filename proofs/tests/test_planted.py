@@ -71,12 +71,21 @@ class PlantedTests(unittest.TestCase):
             planted.prepare(Path(tmp) / "out", planted.load())
             listed = {
                 name: (Path(tmp) / "out" / name / "ROOT").read_text(encoding="utf-8").split("  theories\n")[1].split()
-                for name in ("baseline", "taint_without_cutoff", "revoke_leaves_copies", "extra_assumption")
+                for name in (
+                    "baseline",
+                    "taint_without_cutoff",
+                    "revoke_leaves_copies",
+                    "extra_assumption",
+                    "unquoted_hypothesis",
+                    "ml_in_print_translation",
+                )
             }
         self.assertGreater(len(listed["baseline"]), 1)
         self.assertEqual(listed["taint_without_cutoff"], ["Agentic_Dynamic_Flow"])
         self.assertEqual(listed["revoke_leaves_copies"], ["Agentic_Actions"])
         self.assertEqual(listed["extra_assumption"], ["Agentic_Checks"])
+        self.assertEqual(listed["unquoted_hypothesis"], ["Agentic_Checks"])
+        self.assertEqual(listed["ml_in_print_translation"], ["Agentic_Checks"])
 
     def test_shards_cover_every_error_once(self):
         data = planted.load()

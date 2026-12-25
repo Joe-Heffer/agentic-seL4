@@ -22,8 +22,11 @@ Theorems not yet proved are stated in `proofs/theories/skeleton/`, with `sorry` 
 * State the theorem in `proofs/theories/<theory>.thy` without weakening the specification.
 * Run Nitpick on the goal before investing in a proof. Write the statement with `sorry` as its proof and run `python3 -m proofs.prover check <file> --nitpick`. The check still fails because of the `sorry`; look at whether it reports a counterexample. Investigate any counterexample against the Python reference model rather than patching around it.
 
+* For a statement about confidentiality, first run `python3 sandbox/model/leak_search.py`. If it finds a leak, stop and report it. Finding none is not evidence enough to skip the proof.
+
 ### 3. Prove cleanly
 
+* For a theory that imports other project theories, use `python3 -m proofs.prover watch <theory> --once` in place of `check`. It keeps the imports in saved heaps, and names the line of a command that does not finish within `--command-timeout` seconds (10 by default).
 * Check each attempt with `python3 -m proofs.prover check <file>` (`--json` for structured output). It lists the errors by line with the goals that remain, and reuses a running server, so it is quicker than `make check-proofs`. Exit code 3 means the time limit passed, not that the proof is wrong.
 * Add `--sledgehammer` to search for a proof of each open goal. Check a suggestion again after pasting it in.
 * Put helper lemmas in a scratch file outside `proofs/theories/` that imports the theory under development; a fragment without a `theory` header imports `Agentic_Invariants`.

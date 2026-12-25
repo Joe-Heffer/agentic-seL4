@@ -16,6 +16,8 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Preservation.thy` | The invariants I1 to I7 hold in every reachable state (`THM-01` to `THM-07`), with witnesses | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Unwinding.thy` | A locale that extends a one-step non-interference argument to whole runs | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Dynamic_Flow.thy` | Non-interference while permissions change after boot (`THM-12`), with its witness and a proved counterexample | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Flow_System.thy` | The same rules in the form that `THM-08` to `THM-10` use | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Flow_View.thy`, `theories/Agentic_Flow_Bridge.thy` | Every run of the semantics is a run of the flow system | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Checks.thy` | Restates each proved theorem, shows that each hypothesis is needed, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
 | `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py` and `make check-proofs` |
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |
@@ -44,6 +46,7 @@ make check-planted                  # plant deliberate errors and check that eac
 make statements                     # rewrite statements/ after an intended change of meaning
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals
+python3 -m proofs.prover watch <theory> # check a theory each time it changes, with its imports in saved heaps
 ```
 
 Theories may not contain ML, and may import only project files, `Main` and `Complex_Main`. The [specification](../docs/spec/proofs.md#keeping-ml-out-of-theories) says why, and what is allowed. To allow another command, or to change the ML in `Agentic_Checks.thy`, edit `ml_guard.py` and have a person review it.
@@ -100,6 +103,31 @@ The JSON report records the time taken in `start_s`, `check_s`, `tools_s` and `t
 A snippet that imports `Agentic_Invariants` is slower because each check reads the two project theories again.
 
 A snippet that passes here still needs `make check-proofs`, which builds the whole session.
+
+### Working on a proof that spans several theories
+
+`check` reads every project theory that a snippet imports, each time. `watch` saves each import as a heap and checks only the theory being edited:
+
+```sh
+python3 -m proofs.prover watch Agentic_Preservation     # check now, and again after each change
+python3 -m proofs.prover watch scratch.thy --once       # check once and exit, for scripts and agents
+python3 -m proofs.prover watch scratch.thy --once --sledgehammer
+```
+
+* **Input:** a theory file, or the name of a theory in `proofs/theories/` or its `skeleton/`. Imports are found as for `check`.
+* **Heaps:** each import is a session built on the one before it, under `workspace/isabelle-check/watch/`. After a change to an import, Isabelle rebuilds that import and the ones after it. Two theories share the heaps of the imports that they both start with. The heaps are kept until `stop-server` removes the Docker container. With `ISABELLE_NATIVE=1` they stay in `~/.isabelle`.
+* **Stuck commands:** the check stops when no command has finished for `--command-timeout` seconds (default 10). The errors found so far are reported with their goals. A second, short build then finds the line of each stuck command, because the Isabelle server does not say which it is. Raise the limit for a proof that is slow but works.
+* **Unfinished imports:** an import may contain `sorry`, and the report names it. An import that does not build is an error.
+
+The exit codes are those of `check`. On a 4-core Linux container with Isabelle2025-2 (2026-12-25), using Docker, for `Agentic_Preservation.thy` and its five imports:
+
+| | `check` | `watch` |
+| --- | --- | --- |
+| First, building the imports | 47 s | 59 s |
+| Repeat, theory unchanged | 44 s | 10 s |
+| Repeat, after an edit that broke a proof | not measured | 5 s |
+
+A theory that passes here still needs `make check-proofs`.
 
 ## Searching for facts
 
