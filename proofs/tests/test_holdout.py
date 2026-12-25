@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "proofs"))
 
 from prover import cli, evaluate, holdout, orchestrator  # noqa: E402
 from prover.extraction import extract_premises  # noqa: E402
-from prover.isabelle_backend import MockIsabelleBackend  # noqa: E402
+from prover.isabelle_backend import CheckResult, MockIsabelleBackend  # noqa: E402
 
 COMMIT = "a" * 40
 THEORY = r"""(* lemma target: "commented out" *)
@@ -241,6 +241,13 @@ class EvaluationTest(HoldoutTestCase):
                 self.assertEqual(set(held_out), {"model_cutoff", group})
                 self.assertEqual({k: v["total"] for k, v in held_out[group].items()}, {"original": 1, "renamed": 1})
                 self.assertIn("### Held-out lemmas", evaluate.format_markdown_report(summary))
+
+    def test_summary_lists_unsolved_lemmas_without_quoting_them(self):
+        rejected = CheckResult(ok=False, errors=["Failed to finish proof"])
+        with mock.patch.object(MockIsabelleBackend, "check_snippet", return_value=rejected):
+            experiment = self.run_suite(None)["experiments"][0]
+        self.assertEqual(experiment["escalations"], [{"obligation_id": "HO-01"}, {"obligation_id": "HO-01-R"}])
+        self.assertNotIn("size_of", str(experiment))
 
     def test_prompt_shows_the_theory_and_the_audit_reads_only_the_proof(self):
         obligation = self.suite().obligations()[0]

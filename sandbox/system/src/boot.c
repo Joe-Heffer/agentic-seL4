@@ -134,9 +134,9 @@ int main(void)
     agentic_load_tool_buffer(OBJECT_EXEC_BUF_1, PD_CODE_EXEC, scripted, EXEC_BUF1_VADDR);
     agentic_load_sink(PD_SANITISER, PD_FS);
     agentic_load_give(PD_FS, SLOT_SERVE, agentic_load_tool(OBJECT_IDLE_TOOL, PD_FS), receive, 0);
-    /* Fill the slot of FS's first grant, so that the check can make an install fail
-     * after its first kernel call. */
-    agentic_load_give(PD_FS, SLOT_GRANT(1), reports, seL4_NoRights, 0);
+    /* Fill the send slot of FS's first grant, so that the check can make an install
+     * fail after it has filled the call slot. */
+    agentic_load_give(PD_FS, SLOT_SEND(1), reports, seL4_NoRights, 0);
 
     printf("monitor: ready\n");
     for (int pd = PD_COUNT - 1; pd >= 0; pd--) {

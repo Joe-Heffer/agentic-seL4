@@ -16,18 +16,19 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Preservation.thy` | The invariants I1 to I7 hold in every reachable state (`THM-01` to `THM-07`), with witnesses | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Unwinding.thy` | A locale that extends a one-step non-interference argument to whole runs | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Dynamic_Flow.thy` | Non-interference while permissions change after boot (`THM-12`), with its witness and a proved counterexample | Checked by `Isabelle2025-2` |
-| `theories/Agentic_Flow_System.thy` | The same rules in the form that `THM-08` to `THM-10` use | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Flow_System.thy` | The same rules in the form that `THM-08` to `THM-10`, `THM-13` and `THM-14` use | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Flow_View.thy`, `theories/Agentic_Flow_Bridge.thy` | Every run of the semantics is a run of the flow system | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Declassification.thy` | A domain above an observer can show it only what a sanitiser accepted (`THM-08`), with its witness | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Confidentiality.thy` | Confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and revocation not being a covert channel (`THM-10`, `THM-13`, `THM-14`), with witnesses | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Checks.thy` | Restates each proved theorem, shows that each hypothesis is needed, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
 | `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py` and `make check-proofs` |
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |
-| [`theories/skeleton/`](theories/skeleton/README.md) | The remaining theorems, with `sorry` where a proof is missing | Checked by `Isabelle2025-2`; not proved |
+| [`theories/skeleton/`](theories/skeleton/README.md) | What is left: the refinement theorem (`THM-11`) | Checked by `Isabelle2025-2`; not proved |
 | `crosscheck_scenarios.py`, `crosscheck_generate.py` | Comparison of the exported semantics with [`sandbox/model`](../sandbox/model), and its random scenarios | Working |
 | `crosscheck_cases/`, `crosscheck_planted.toml` | Extra edge-case scenarios, and deliberate errors that the comparison must catch | Working |
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `../hpc/stanage/` | Reproducible Slurm + Apptainer workflows for University of Sheffield Stanage HPC (heap builds, CPU/GPU prover pools) | Working |
-| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | `THM-01` to `THM-08`, and `THM-12` |
+| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | `THM-01` to `THM-10`, and `THM-12` to `THM-14` |
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses, session membership, statements, hypotheses and provenance | Working |
 | `ml_guard.py` | The part of the audit that rejects ML in theories, apart from the reviewed blocks of `Agentic_Checks.thy` | Working |
@@ -172,6 +173,6 @@ Search matches words, symbols and operators, so it does well when the query name
 
 ## Starting points from strand 1
 
-* The invariants I1 to I8 in [the sandbox specification](../docs/spec/sandbox.md#invariants) map to planned theorems `THM-01` to `THM-12` in [`project/plan.toml`](../project/plan.toml).
+* The invariants I1 to I8 in [the sandbox specification](../docs/spec/sandbox.md#invariants) map to theorems `THM-01` to `THM-14` in [`project/plan.toml`](../project/plan.toml).
 * The reference model in [`sandbox/model`](../sandbox/model) is the executable statement of the monitor’s operations; `Agentic_Model.thy` follows its structure, and the scenario suite cross-checks the two.
 * The `proof` column of the operations table and the planned theorems table in [progress.md](../docs/project/progress.md) track verification progress.

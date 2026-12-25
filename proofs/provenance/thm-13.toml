@@ -1,0 +1,6 @@
+theorem = "high_revocation_invisible"
+# The session's rules bar exact model identifiers from pushed files.
+model = "Claude (exact identifier not recorded here)"
+prompt = "yes, split THM-10 into three theorems. Make a PR. (The second part of the earlier THM-10, whose proof the agent wrote while working on THM-09.)"
+tool_version = "Claude Code cloud session; checked with Isabelle2025-2"
+date = 2026-12-25

@@ -1,6 +1,6 @@
-# Proposal: contamination checks for the held-out proving benchmark (#32)
+# Contamination checks for the held-out proving benchmark (#32)
 
-**Status: draft. The benchmark and its checks are built, but the rules for reporting AI2 are not agreed.** This document answers [#32](https://github.com/Joe-Heffer/agentic-seL4/issues/32): how to tell whether a model that proves a held-out lemma had seen it before. No `AI2` figure should be recorded until a person has settled the [decisions](#decisions).
+**Status: Joe settled the [decisions](#decisions) on 2026-12-25, as recommended.** This document answers [#32](https://github.com/Joe-Heffer/agentic-seL4/issues/32): how to tell whether a model that proves a held-out lemma had seen it before. No model has been run on the suite yet.
 
 ## Summary
 
@@ -75,22 +75,22 @@ python3 -m proofs.prover holdout --baseline workspace/baseline/l4v --baseline wo
 * **A provider’s cut-off date.** It is taken on trust, and later data may have been used in fine-tuning.
 * **Small numbers.** With 24 lemmas, one lemma moves a rate by about four percentage points. Small differences between forms or models mean little.
 
-## Proposed rules for a run
+## Rules for a run
 
 1. Record the model’s exact identifier, and its training cut-off with a link to where the provider states it, in `notes.md` before starting.
 2. Run the checks above on the commit that will be used, and keep the output with the results.
 3. Use a model without web access or other tools, and do not give it earlier results on the suite.
 4. Use `--no-feedback`, because `pass@k` assumes independent attempts. Sledgehammer may stay on: the cut theory leaves it no held-out fact to find.
-5. Report `pass@1` and `pass@4` for lemmas after the cut-off, in both forms, with the number of lemmas. Give the lemmas on or before the cut-off separately, labelled as possibly seen.
-6. Treat the suite as used up for any model trained after a run has published its proofs. Replace it with a new version, and do not edit this one.
+5. Report `pass@1` and `pass@4` for lemmas after the cut-off, in both forms, with the number of lemmas, which must be [at least 12](#decisions). Say that the kernel proofs are not covered. Give the lemmas on or before the cut-off separately, labelled as possibly seen.
+6. Treat the suite as used up for any model trained after proofs of its lemmas have been published. Replace it with a new version, and do not edit this one.
 
 A live run needs an Isabelle server with the l4v `Lib` heap (`--isabelle-session Lib`). The project’s [server image](../../proofs/docker/README.md) does not build that heap yet. The present budgets are also too small: `eval` allows 30 seconds for each check and 60 for each obligation, and replaying the theory before a lemma took up to 21 seconds with four theories checking at once.
 
 ## Decisions
 
-These are for a person to settle:
+Joe settled these on 2026-12-25, as recommended:
 
-1. **Are the rules above the protocol for AI2?** Recommendation: yes.
-2. **How many lemmas after the cut-off are enough to report a figure?** Recommendation: at least 12. A model with a cut-off of 31 October 2026 would have only 9, so it would need a later version of the suite.
-3. **Is a benchmark from l4v’s libraries enough for AI2, or must it include the kernel proofs?** Recommendation: report this version, say what it covers, and add kernel proofs in a second version once their heaps are built.
-4. **Should proofs found by a run be published?** Recommendation: publish the counts and keep the attempts out of the public repository, because they contain the statements. This differs from the present rule that every `*.attempts.jsonl` is committed.
+1. **The rules above are the protocol for AI2.**
+2. **A figure needs at least 12 lemmas published after the model’s cut-off.** A model with a cut-off of 31 October 2026 would have only 9, so it needs a later version of the suite.
+3. **A benchmark from l4v’s libraries is enough for this version.** Every report must say that it does not cover the kernel proofs. They are to be added in a second version, once their heaps are built.
+4. **Attempts from held-out runs stay out of the public repository, because they contain the statements.** Commit `notes.md`, `summary.json` and the output of the checks. Keep `*.attempts.jsonl`, `runs.sqlite` and logs elsewhere, and say in `notes.md` where they are. The summary of a held-out run lists unsolved lemmas by id only.

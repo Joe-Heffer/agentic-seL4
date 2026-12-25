@@ -25,7 +25,7 @@ A curated list of upstream documentation, repositories, tools and benchmarks rel
 * [Isabelle documentation](https://isabelle.in.tum.de/documentation.html) — official manuals covering Isar, Sledgehammer, Nitpick and the Isabelle server protocol.
 * [Concrete Semantics (Nipkow & Klein)](http://concrete-semantics.org/) — free introductory textbook for learning Isabelle/HOL.
 * [Archive of Formal Proofs (AFP)](https://www.isa-afp.org/) — curated library of Isabelle/HOL developments indexed by `proofs.prover search`.
-* [AFP: Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) — formalisation of declassification bounds and triggers planned for `THM-08` (sanitised release).
+* [AFP: Bounded-Deducibility Security](https://isa-afp.org/entries/Bounded_Deducibility_Security.html) — formalisation of declassification bounds and triggers. `THM-08` (sanitised release) draws on it but does not import it.
 * [`seL4/l4v`](https://github.com/seL4/l4v) — official seL4 verification proofs in Isabelle/HOL (tracked for upstream alignment under challenge `C7` and metric `V6`).
 * [`seL4/verification-manifest`](https://github.com/seL4/verification-manifest) — pinned manifest tracking compatible versions of `isabelle`, `l4v` and `seL4`.
 * [Proofcraft](https://proofcraft.systems/) — formal verification partner maintaining upstream `l4v` and collaborating on `agentic-seL4`.

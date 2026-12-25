@@ -21,4 +21,4 @@ Timings from QEMU are not representative, so `results.py` rejects them.
 ## Proving benchmarks
 
 * [`proving/dev_suite.toml`](proving/dev_suite.toml): frozen stratified obligations from `Agentic_Model` and `Agentic_Invariants` for evaluating the AI proof orchestrator ([`proofs/prover/`](../proofs/prover/)). Run with `python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock`.
-* [`proving/holdout_suite.toml`](proving/holdout_suite.toml): 24 held-out lemmas from l4v and the Archive of Formal Proofs for metric AI2, named but not quoted. [`proving/holdout.toml`](proving/holdout.toml) keeps them out of premise search. No `AI2` figure may be recorded until the [protocol](../docs/proposals/holdout-protocol.md) is agreed.
+* [`proving/holdout_suite.toml`](proving/holdout_suite.toml): 24 held-out lemmas from l4v and the Archive of Formal Proofs for metric AI2, named but not quoted. [`proving/holdout.toml`](proving/holdout.toml) keeps them out of premise search. The [protocol](../docs/proposals/holdout-protocol.md) sets the rules for reporting.

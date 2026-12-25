@@ -2,5 +2,4 @@ session Agentic_seL4_Skeleton = Agentic_seL4 +
   description "Proof skeleton: planned theorems whose leaf lemmas may still be sorry. Nothing here counts as proved."
   options [timeout = 300, quick_and_dirty]
   theories
-    Agentic_Confidentiality
     Agentic_Refinement

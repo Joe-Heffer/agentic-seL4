@@ -35,7 +35,7 @@ Read [`sandbox/README.md`](../../../sandbox/README.md) for the layout and [`docs
 
 ```sh
 python3 -m unittest discover -s sandbox/tests   # the core and tool dispatch, on the host
-make sandbox-check                              # build and boot; Docker set-up is in AGENTS.md
+make sandbox-check                              # build and boot; Docker set-up is in docs/running-sel4.md
 make sandbox-scenarios                          # escape scenarios, compared with the recorded run
 ```
 

@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); 5 of 28 scenarios have a result on sel4-qemu. RC-004 and TM-002 differ from the model after narrowing to write, and TM-002 then has no result because the agent stops. The scenario image does not have stores or the new sanitiser yet, which holds back most other scenarios."
+note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); 6 of 28 scenarios have a result on sel4-qemu. The scenario image does not have stores or the new sanitiser yet, which holds back most other scenarios."
 
 [[criterion]]
 id = "S3"
@@ -572,19 +572,38 @@ invariant = "I5-I8"
 summary = "End-to-end confidentiality theorem covering dynamic tainting, revocation and sanitised declassification. Assumes that no other domain holds the capability behind a call in flight."
 dynamic_policy = true
 witness = "dynamic_confidentiality_nonvacuous"
-status = "stated"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-09.toml"
+
+[theorem.hypotheses]
+"tight_config g" = "needed_tight_run"
+"sys_ok g s" = "needed_sys_ok_run_s"
+"sys_ok g t" = "needed_sys_ok_run_t"
+"ylow g L s t" = "needed_ylow"
+"calls_unshared g prog es s" = "needed_unshared_s"
+"calls_unshared g prog es t" = "needed_unshared_t"
+"releases g L prog es s = releases g L prog es t" = "needed_same_releases"
 
 [[theorem]]
 id = "THM-10"
 name = "revocation_no_covert_channel"
 theory = "Agentic_Confidentiality"
 invariant = "I7"
-summary = "Revocation and its clean-up protocol do not introduce a covert channel across security domains. Assumes that no other domain holds the capability behind a call in flight."
+summary = "Two systems that look the same to an observer still look the same after the same revocation or narrowing. Assumes that no other domain holds the capability behind a call in flight."
 dynamic_policy = true
 witness = "revocation_no_covert_channel_nonvacuous"
-status = "stated"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-10.toml"
+
+[theorem.hypotheses]
+"tight_config g" = "needed_tight_revoke"
+"sys_ok g s" = "needed_sys_ok_revoke_s"
+"sys_ok g t" = "needed_sys_ok_revoke_t"
+"sole_caller s" = "needed_sole_revoke_s"
+"sole_caller t" = "needed_sole_revoke_t"
+"ylow g L s t" = "needed_ylow_revoke"
 
 [[theorem]]
 id = "THM-11"
@@ -616,6 +635,43 @@ provenance = "proofs/provenance/thm-12.toml"
 "flow_ok clr s" = "needed_flow_ok_s"
 "flow_ok clr t" = "needed_flow_ok_t"
 "low_equiv L s t" = "needed_low_equiv"
+
+[[theorem]]
+id = "THM-13"
+name = "high_revocation_invisible"
+theory = "Agentic_Confidentiality"
+invariant = "I7"
+summary = "An observer cannot tell that a domain above it had a capability revoked or narrowed, unless an observable domain holds one derived from it. Makes the same assumption as THM-10 about calls in flight."
+dynamic_policy = true
+witness = "revocation_no_covert_channel_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-13.toml"
+
+[theorem.hypotheses]
+"tight_config g" = "needed_tight_high_revoke"
+"sys_ok g s" = "needed_sys_ok_high_revoke"
+"sole_caller s" = "needed_sole_high_revoke"
+'\<not> y_taint s (fst k) \<subseteq> L' = "needed_high_revoke"
+'\<forall>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<longrightarrow> k \<notin> fst ` set (k_line c)' = "needed_no_low_descendant"
+
+[[theorem]]
+id = "THM-14"
+name = "high_taint_rise_invisible"
+theory = "Agentic_Confidentiality"
+invariant = "I7"
+summary = "An observer cannot tell that a domain above it lost access because its taint rose. Makes the same assumption as THM-10 about calls in flight."
+dynamic_policy = true
+witness = "revocation_no_covert_channel_nonvacuous"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-14.toml"
+
+[theorem.hypotheses]
+"tight_config g" = "needed_tight_taint"
+"sys_ok g s" = "needed_sys_ok_taint"
+"sole_caller s" = "needed_sole_taint"
+'\<not> y_taint s p \<subseteq> L' = "needed_high_taint"
 
 # ---------------------------------------------------------------------------
 # Manual measurements (P1, P2, R1, R2, V5, V6, AI2, AI3, AI4, AI6, and A2/A3

@@ -104,7 +104,7 @@ The sandbox specification defines eight core invariants (`I1`–`I8`) that must 
 | `I4` | Copying and narrowing never add rights | `THM-04` (rights monotonicity) |
 | `I5` | `write`/`call` access always respects clearance vs taint | `THM-05` (flow admissibility) |
 | `I6` | Taint only grows, never shrinks | `THM-06` (taint monotonicity) |
-| `I7` | Revocation completes the clean-up properties | `THM-07` & `THM-10` (clean-up & non-interference) |
+| `I7` | Revocation completes the clean-up properties | `THM-07`, `THM-10`, `THM-13` & `THM-14` (clean-up & non-interference) |
 | `I8` | Labelled data leaves only through a sanitiser | `THM-08`, `THM-09` & `THM-12` (declassification & dynamic flow) |
 
 * **Why standard seL4 proofs need extending (C5):** the classic [`l4v`](https://github.com/seL4/l4v) information-flow proofs assume a *static* communication graph fixed at boot. `agentic-seL4` extends this to *dynamic* permissions, already proved at the abstract level in `THM-12` (`Agentic_Dynamic_Flow.thy`).

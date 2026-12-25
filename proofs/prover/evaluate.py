@@ -368,6 +368,8 @@ def run_ablation_suite(
             if meta.get("kind") == HELD_OUT:
                 public = holdout.Suite(suite_path).public_dates()
                 experiment["held_out"] = holdout.summarise(results, public, model_cutoff, _pass_rates)
+                # Escalations quote the statement, and the summary of a held-out run is published.
+                experiment["escalations"] = [{"obligation_id": r.obligation_id} for r in results if r.escalation]
             experiments.append(experiment)
             if output_dir is not None:
                 store.export_attempts_jsonl(run_id, output_dir / f"{cfg.name}.attempts.jsonl")
