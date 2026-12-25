@@ -266,10 +266,15 @@ AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** 
 
 `IsabelleServerBackend` enables `show_states=true` by default and reuses the shared helpers in `isabelle_tools.py` to run an optional second pass in the same Isabelle session (under a `_tools/` subdirectory, after purging the first pass). `MockIsabelleBackend` mirrors this two-pass behaviour offline.
 
-* **Sketcher Nitpick guard:** `Orchestrator` passes `run_nitpick=True` for Sketcher attempts when `use_nitpick` is enabled. Because an interactive Isabelle server accepts `sorry` with `ok=true`, open `sorry` sites are still checked by Nitpick; a confirmed counterexample rejects the sketch and marks the attempt failed.
-* **Worker Sledgehammer hints:** `Orchestrator` passes `run_sledgehammer=True` for worker attempts when `use_sledgehammer` is enabled. Suggestions that reference an unproved lemma in the same snippet are filtered out before merging.
-* **Bounded graceful fallback:** tool calls run on at most `max_tool_sites` open proofs (default 3) with a per-tool timeout (`tool_timeout_s`, default 10 s). If the second pass times out or drops the connection, the backend cancels the task, stops the session, and preserves the first pass’s errors and subgoals.
-* **Structured retry prompts:** failed attempts record their `subgoals` and `sledgehammer_hints` in `AttemptRecord`, the SQLite `RunStore` (migrating older `attempts` tables in place), JSONL exports, and `needs_human` escalation payloads. When `use_feedback` is enabled, subsequent worker waves receive deterministic formatted diagnostics covering failure category, proof snippet, errors, remaining subgoals, Nitpick counterexamples, and Sledgehammer hints.
+* **Sketcher Nitpick guard:** `Orchestrator` passes `run_nitpick=True` for Sketcher attempts when `use_nitpick` is enabled. Because an interactive Isabelle server accepts `sorry` with `ok=true`, open `sorry` sites are still checked by Nitpick; a confirmed counterexample rejects the sketch and marks the attempt failed. It is reported with the goal it refutes, because a false step does not make the lemma false.
+* **Worker Sledgehammer hints:** `Orchestrator` passes `run_sledgehammer=True` for worker attempts when `use_sledgehammer` is enabled. Suggestions that reference an unproved lemma in the same snippet are filtered out before merging. Hints from different open proofs take turns, so that the few shown in a prompt cover each of them.
+* **Bounded graceful fallback:** tool calls run on at most `max_tool_sites` open proofs (default 3) with a per-tool timeout (`tool_timeout_s`, default 10 s). If the second pass times out or drops the connection, the backend cancels the task, stops the session, and preserves the first pass’s errors and subgoals. `CheckResult.tools_error` and the agent log record why, so that a sketch Nitpick did not finish checking can be told apart from one with no counterexample.
+* **Structured retry prompts:** failed attempts record their `subgoals` and `sledgehammer_hints` in `AttemptRecord`, the SQLite `RunStore` (migrating older `attempts` tables in place), JSONL exports, and `needs_human` escalation payloads. When `use_feedback` is enabled, subsequent worker waves receive deterministic formatted diagnostics covering failure category, proof snippet, errors, remaining subgoals, Nitpick counterexamples, and Sledgehammer hints. The latest counterexample stays in the prompt when newer failures would push it out.
+
+Two limits apply when results are used as evidence:
+
+* **Dependent attempts:** `pass@k` assumes independent attempts. With `use_feedback`, a later wave depends on the earlier ones, so use `--no-feedback` where that estimate matters.
+* **Held-out facts:** Sledgehammer can name any fact in the session, and its hints are not checked against `holdout.toml`. Use `--no-sledgehammer` for a held-out benchmark unless its session leaves those facts out.
 
 ### Monitoring prover runs
 

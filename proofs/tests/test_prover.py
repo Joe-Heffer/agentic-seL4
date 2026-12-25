@@ -45,7 +45,14 @@ from prover import (  # noqa: E402
     run_ablation_suite,
     write_provenance,
 )
-from prover.isabelle_tools import char_to_symbol_offset  # noqa: E402
+from prover.isabelle_backend import CheckResult, _merge_tool_findings  # noqa: E402
+from prover.isabelle_tools import (  # noqa: E402
+    IsabelleMessage,
+    OpenProof,
+    char_to_symbol_offset,
+    find_open_proofs,
+)
+from prover.orchestrator import AttemptRecord  # noqa: E402
 
 
 def setUpModule():
@@ -750,6 +757,7 @@ class FeedbackLoopBackendTests(unittest.TestCase):
 
         self.assertTrue(res.ok)
         self.assertIsNone(res.nitpick_counterexample)
+        self.assertIsNone(res.tools_error)
         self.assertEqual(len(seen_srcs), 2)
 
     def test_worker_sledgehammer_hints_and_unproved_filter(self):
@@ -873,6 +881,7 @@ class FeedbackLoopBackendTests(unittest.TestCase):
         self.assertFalse(res.timed_out)
         self.assertEqual(res.subgoals, ["Q"])
         self.assertIn("Failed to apply proof method", res.errors[0])
+        self.assertIn("time limit passed", res.tools_error or "")
         self.assertIn("session_stop", [c for c, _ in seen_cmds])
 
     def test_keep_session_with_tools_purges_and_keeps_alive(self):
@@ -934,6 +943,33 @@ class FeedbackLoopBackendTests(unittest.TestCase):
             run_sledgehammer=True,
             tool_timeout_s=9,
         )
+
+    def test_findings_name_the_goal_and_cover_each_open_proof(self):
+        source = "theory T imports Main begin\nlemma a: P\n  sorry\nlemma b: Q\n  sorry\nend\n"
+        base = CheckResult(ok=True)
+        messages = [
+            IsabelleMessage("writeln", f"Try this: by {m} (1 ms)", "T", line)
+            for line, m in ((3, "simp"), (3, "auto"), (3, "force"), (5, "blast"))
+        ]
+        messages.append(IsabelleMessage("writeln", "Nitpick found a counterexample: x", "T", 5))
+        sites = [OpenProof(1, 3, ["P"]), OpenProof(2, 5, ["Q"])]
+        _merge_tool_findings("T", source, base, CheckResult(ok=True, messages=messages), sites)
+        self.assertEqual(base.sledgehammer_hints, ["by simp", "by blast", "by auto", "by force"])
+        self.assertEqual(
+            base.nitpick_counterexample, "Goal: Q\nNitpick found a counterexample: x"
+        )
+        self.assertFalse(base.ok)
+
+    def test_goals_of_an_earlier_lemma_are_not_reported(self):
+        source = "theory T imports Main begin\nlemma a: P\n  sorry\nlemma b: oops_typo\nend\n"
+        first = char_to_symbol_offset(source, source.index("lemma a"))
+        error = char_to_symbol_offset(source, source.index("oops_typo"))
+        messages = [
+            IsabelleMessage("state", "goal (1 subgoal):\n 1. P", "T", 2, first),
+            IsabelleMessage("error", "Undefined constant", "T", 4, error),
+        ]
+        sites = find_open_proofs("T", source, messages)
+        self.assertEqual([(site.line, site.goals) for site in sites], [(3, ["P"])])
 
     def test_mock_backend_two_pass_tools(self):
         isa = MockIsabelleBackend()
@@ -1143,6 +1179,21 @@ class FeedbackLoopOrchestratorTests(unittest.TestCase):
 
     def test_format_retry_diagnostics_empty_for_passing(self):
         self.assertIsNone(format_retry_diagnostics([]))
+
+    def test_format_retry_diagnostics_keeps_the_counterexample(self):
+        def attempt(index: int, errors: list[str], ce: str | None = None) -> AttemptRecord:
+            return AttemptRecord(
+                "r", "o", index, "worker", "s", "m", "h", f"proof{index}", "none", False,
+                "other", errors, ce, 0.0, 0.0, 0, 0, 0.0, False, [],
+            )  # fmt: skip
+
+        ce = "Nitpick found a counterexample: x"
+        records = [attempt(0, [ce], ce)] + [attempt(i, ["bad"]) for i in range(1, 7)]
+        text = format_retry_diagnostics(records) or ""
+        self.assertEqual(text.count(ce), 1)  # not repeated among the errors
+        self.assertEqual(text.count("- Attempt "), 4)
+        for shown in ("proof0", "proof4", "proof5", "proof6"):
+            self.assertIn(shown, text)
 
     def test_cli_eval_feedback_flags(self):
         from prover import cli

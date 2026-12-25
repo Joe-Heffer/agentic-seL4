@@ -156,13 +156,17 @@ def format_retry_diagnostics(
     *,
     max_entries: int = 4,
 ) -> str | None:
-    """Format recent failed attempts into deterministic retry-prompt diagnostics."""
-    failed = sorted(
-        (a for a in prior_attempts if not a.ok),
-        key=lambda a: a.attempt_index,
-    )[-max_entries:]
+    """Format recent failed attempts into deterministic retry-prompt diagnostics.
+
+    The latest counterexample is kept even when newer attempts would push it out.
+    """
+    ordered = sorted((a for a in prior_attempts if not a.ok), key=lambda a: a.attempt_index)
+    failed = ordered[-max_entries:]
     if not failed:
         return None
+    refuted = [a for a in ordered if a.nitpick_counterexample]
+    if refuted and refuted[-1] not in failed:
+        failed[0] = refuted[-1]
 
     blocks: list[str] = []
     for a in failed:
@@ -175,7 +179,8 @@ def format_retry_diagnostics(
             lines.append(f"  Attempted proof: {snippet}")
         if a.errors:
             rendered_errors: list[str] = []
-            for err in a.errors[:3]:
+            # The counterexample has its own entry below.
+            for err in [e for e in a.errors if e != a.nitpick_counterexample][:3]:
                 cleaned = _GOAL_BLOCK_RE.sub("", err).strip() if a.subgoals else err.strip()
                 cleaned = _truncate(cleaned or err.strip(), 300)
                 if cleaned and cleaned not in rendered_errors:
@@ -668,6 +673,7 @@ class Orchestrator:
             ok=rec.ok,
             failure=rec.failure_category,
             error=rec.errors[0] if rec.errors else None,
+            tools_error=check.tools_error,
             model=rec.model,
             cost_usd=rec.cost_usd,
             tokens=rec.prompt_tokens + rec.completion_tokens,
