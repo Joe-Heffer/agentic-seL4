@@ -32,6 +32,8 @@ result M6 the same after suspending the sender: 0
 result M7 the server gets the same call twice: 1
 result M8 the caller sees only the second reply: 1
 result M9 without suspension a revoked caller still gets its reply: 1
-result S(3 the server gets the same call twice: 0| not MCS)
+result S1 (stopped caller runs after the reply: 0|not MCS)
+result S2 (once restored it gets the first reply: 1|not MCS)
+result S3 (the server gets the same call twice: 0|not MCS)
 experiment: done"""
 start_completion_text = "experiment: "

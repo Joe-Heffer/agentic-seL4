@@ -20,6 +20,7 @@ Questions 1 to 3 unblock the first end-to-end slice (grant a buffer, revoke it, 
 | 10 | [Labels on replies](#10-labels-on-replies) | Taint the client when the capability is minted, so that no server has to report | Medium |
 | 11 | [Microkit](#11-microkit) | Keep the dedicated monitor | High for release 2.4.0, low for the roadmap |
 | 12 | [Remote inference](#12-remote-inference-for-tainted-agents) | Policy question. Refuse by default | No kernel evidence applies |
+| 13 | [Bounding drain and abort waits](#13-bounding-the-wait-for-drain-and-abort) | Do not block the monitor on `seL4_Call`; bind a timer notification before #66 | High on the kernel behaviour, medium on the mechanism |
 
 ## Evidence used
 
@@ -43,7 +44,7 @@ Questions 1 to 3 unblock the first end-to-end slice (grant a buffer, revoke it, 
 
 **Recommendation.** Use the custom root task for the slice. Changes to `boot.c`:
 
-1. Allocate the agent’s CNode and pass it with `process_config_cnode`.
+1. Allocate the agent’s CNode and pass it with `process_config_cnode`, calling `process_config_create_cnode(config, bits)` first so that `sel4utils` sets the CSpace guard.
 2. Put capabilities into it with `seL4_CNode_Mint`. The helper `sel4utils_mint_cap_to_process` relies on fields that are set only when `sel4utils` creates the CSpace.
 3. Give the agent a fault endpoint with write and grant-reply rights only, separate from the control endpoint. `serve.c` ignores badges today, so a fault sent to the control endpoint would be read as a request.
 4. Create the page tables for the buffer window at boot, and reserve that window. On x86-64 and AArch64, `Page_Map` replaces a page that is already mapped there without reporting an error. The first version of the experiment overwrote the agent’s stack this way. RISC-V returns `seL4_DeleteFirst` instead.
@@ -124,7 +125,7 @@ Move to capDL for the reference design. The capability distribution is then a fi
 | Grant: map | `map` | `Page_Map(client_frame, vspace, vaddr, rights, attributes)` |
 | Grant: let it run | `resume` | `seL4_TCB_Resume(tcb)` |
 | Revoke: stop | `suspend` | `seL4_TCB_Suspend(tcb)` |
-| Revoke: remove access | `revoke`, `unmap` | `Page_Unmap(client_frame)`. It succeeds if the page is already unmapped |
+| Revoke: remove access | `revoke`, `unmap` | `Page_Unmap(client_frame)` when no live memory rights remain for that `(domain, buffer)` pair, or `Page_Map` with the reduced union if another grant remains live. `Page_Unmap` succeeds if the page is already unmapped |
 | Revoke: wipe | `wipe` | Write zeroes through the monitor’s mapping |
 | Revoke: let it run | `resume` | `seL4_TCB_Resume(tcb)` |
 
@@ -136,7 +137,7 @@ The experiment ran this sequence. After the revocation, the agent’s read fault
 
 * **A fault handler.** A domain that touches a revoked buffer stops with a fault until something answers. RC-001 checks that the agent is running, so the slice should check that first and then have the agent touch the buffer.
 * **A second buffer for the vault.** RC-001 begins by reading a `store`. How a store is reached on seL4 is not designed. The slice can use a second labelled buffer.
-* **The rights of all live grants together.** `core.c` passes `map` the rights of the newest grant only. If a domain holds both a read and a read-write grant to one buffer, the last call decides its access. The core should compute the union for the pair of domain and buffer.
+* **The rights of all live grants together.** `core.c` passes `map` the rights of the newest grant only. If a domain holds both a read and a read-write grant to one buffer, the last call decides its access. The symmetric gap applies to `revoke`, `narrow` and `cut_off`: unmapping straight away breaks another live grant, whereas skipping `unmap` when `holder_has` stays true leaves stale write access mapped (violating I4 and I5). The core should recompute the union of remaining live rights for `(domain, buffer)` on every buffer operation and either `Page_Map` with that union or `Page_Unmap` when it is empty.
 * **Cacheable mappings in every domain.** The experiment mapped the buffer as cacheable memory everywhere. The capDL loader’s source describes how an uncached mapping can miss zeroes that are still in the cache.
 
 **Alternatives.**
@@ -161,7 +162,7 @@ The experiment ran this sequence. After the revocation, the agent’s read fault
 | Install | `CNode_Mint(monitor slot ← endpoint, all rights, badge)`, then `CNode_Copy(agent slot ← monitor slot, reduced rights)`. If the second fails, delete the first |
 | Revoke | `CNode_Revoke(monitor slot)`, then the drain in question 8, then `CNode_Delete(monitor slot)` |
 
-The intermediate needs **all** rights, because `CancelBadgedSends` refuses a capability without them (`hasCancelSendRights`, `kernel/src/object/objecttype.c`). It stays in the monitor’s CSpace.
+The intermediate needs **all** rights, because `CancelBadgedSends` refuses a capability without them (`hasCancelSendRights`, `kernel/src/object/objecttype.c`). It stays in the monitor’s CSpace. In `core.c`, `agentic_revoke` calls `agentic_plat_revoke` before `clean_up` calls `agentic_plat_drain`, so either `agentic_plat_revoke` must run `CancelBadgedSends` before `CNode_Delete` (with `agentic_plat_drain` still calling it for `narrow` and `cut_off`, where the intermediate stays live) or deletion of the intermediate slot must wait until after drain.
 
 **Alternatives.** Copy the unbadged endpoint and badge it on the way to the agent. The intermediate would then be a child of the original and could not be a parent.
 
@@ -183,7 +184,7 @@ The intermediate needs **all** rights, because `CancelBadgedSends` refuses a cap
 
 | Operation | Endpoint | Buffer |
 | --- | --- | --- |
-| `narrow` | `CNode_Revoke(intermediate)`, then `CNode_Copy(agent slot ← intermediate, fewer rights)` | `Page_Map` again with fewer rights. `Page_Unmap` if neither read nor write is left |
+| `narrow` | `CNode_Revoke(intermediate)`, then `CNode_Copy(agent slot ← intermediate, fewer rights)` | `Page_Map` again with the union of remaining live rights (question 3). `Page_Unmap` if neither read nor write is left |
 | Cut-off | `CNode_Delete(agent slot)`, then `CNode_Copy(agent slot ← intermediate, fewer rights)` | The same |
 
 * For an endpoint there is a moment when the agent holds **neither** capability. It never holds both. It cannot see the gap, because it is stopped.
@@ -259,7 +260,7 @@ I would take the second and add the first for tools with outside effects.
 * `CancelBadgedSends` removes it (`M4`). The sender then tries again, fails, and goes on (`M5`).
 * Suspending the sender removes it as well (`M6`).
 
-**Recommendation.** After `CNode_Revoke` and before `CNode_Delete`, call `CancelBadgedSends` on the intermediate. Then ask the server to drop what it has already received. The first part needs no cooperation from the server. It is redundant while every holder is suspended, and cheap protection if question 7 removes some suspensions.
+**Recommendation.** After `CNode_Revoke` and before `CNode_Delete`, call `CancelBadgedSends` on the intermediate. Then ask the server to drop what it has already received. The first part needs no cooperation from the server. It is redundant while every holder is suspended, and cheap protection if question 7 removes some suspensions. Because `core.c` currently calls `agentic_plat_revoke` before `agentic_plat_drain`, either `agentic_plat_revoke` must run `CancelBadgedSends` before `CNode_Delete` (with `agentic_plat_drain` still calling it for `narrow` and `cut_off`, where the intermediate stays live) or deletion must wait until after drain (question 4).
 
 **Alternatives.** Rely on suspension alone. This is correct if copies are impossible and the holder is always suspended.
 
@@ -341,6 +342,27 @@ Treat `call` on an endpoint as including `write`, so that clean-up always drains
 
 **Effect on the model and theorems.** None. A clearance is already a parameter.
 
+## 13. Bounding the wait for drain and abort
+
+**Question.** How does the monitor bound its wait for a `drain` or `abort` acknowledgement from a tool server, so that a silent server cannot block it (issue #62, affects #66)?
+
+**Evidence** (verified against pinned seL4 commit `6afa59fb`).
+
+* `seL4_Call` blocks without a timeout until the server receives and replies (`ipc.tex`, “Calling and Replying”). A hung or silent server therefore blocks a direct caller indefinitely.
+* `seL4_NBSend` does not block (`ipc.tex`, “Endpoints”), `seL4_Poll` checks a notification without blocking (`notifications.tex`, “Signalling, Polling and Waiting”), and `seL4_TCB_BindNotification` lets a thread wait on an endpoint and a notification together (`notifications.tex`, “Binding Notifications”).
+* Without MCS, the kernel provides no built-in IPC timeout. With MCS, timeout exceptions (`threads.tex`, “Timeout Exceptions (MCS Only)”) fire when a thread exhausts its scheduling context budget and can be handled through `seL4_TCB_SetTimeoutEndpoint`, though MCS is outside the verified non-MCS configuration in question 2.
+
+**Recommendation.** In the first slice (buffers only), no tool server is called. Before #66, do not let the monitor’s main thread issue an unbounded blocking `seL4_Call` to a tool server: bind a notification (`seL4_TCB_BindNotification`) to a monitor helper or wait path signalled by a timer deadline (or use an asynchronous request/reply pair with a timer notification). If the deadline expires before the server acknowledges, return `AGENTIC_CLEANUP_FAILED` and leave the affected agent suspended.
+
+**Alternatives.**
+
+* Issue a direct blocking `seL4_Call` and rely on tool-server liveness (plus fault-endpoint detection if the server faults). This is simpler, and a wedged server stalls the monitor.
+* Use MCS timeout exceptions, at the cost to the proofs described in question 2.
+
+**Confidence.** High on the kernel behaviour (no built-in `seL4_Call` timeout). Medium on the exact mechanism, because it depends on whether a timer driver is placed in the trusted base for #66.
+
+**Effect on the model and theorems.** None on the model or `THM-01` to `THM-12`. A failed or timed-out acknowledgement already returns `AGENTIC_CLEANUP_FAILED` in `core.c` and leaves the holder suspended.
+
 ## Existing text that the evidence contradicts
 
 These are unchanged. They need correcting once the matching question is decided.
@@ -361,3 +383,4 @@ These are unchanged. They need correcting once the matching question is decided.
 * **Hardware.** QEMU does not model caches, so the wipe’s behaviour with caches is argued from the source only.
 * **More than one core.** All kernels had one core. The second option in question 7 depends on that.
 * **Remedies in question 7.** Only the MCS one was tried, and only for a server with its own scheduling context.
+* **Bounded waits in question 13.** Timer notifications and asynchronous `drain`/`abort` acknowledgements were not tested in the experiment.
