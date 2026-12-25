@@ -6,8 +6,8 @@
 #ifndef AGENTIC_SYSTEM_H
 #define AGENTIC_SYSTEM_H
 
-/* Protection domains. The supervisor and the file store run their own programs.
- * The others run the scripted agent, FS too: it stands in for the server of the
+/* Protection domains. The supervisor, the file store and the sanitiser run their
+ * own programs. The others run the scripted agent, FS too: it stands in for the server of the
  * buffer, and for a tool server that answers only when it is told to. */
 enum {
     PD_SUPERVISOR,

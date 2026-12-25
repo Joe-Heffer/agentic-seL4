@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including capabilities with many descendants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 2024 non-blank lines in 16 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 2039 non-blank lines in 16 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -179,7 +179,7 @@ Results on the `model` backend. Run `make scenarios` for step-by-step output.
 | `sandbox/monitor/src/core.c` | 519 |
 | `sandbox/monitor/src/platform_sel4.c` | 293 |
 | `sandbox/monitor/src/serve.c` | 25 |
-| `sandbox/supervisor/src/main.c` | 290 |
+| `sandbox/supervisor/src/main.c` | 302 |
 | `sandbox/system/include/agentic/system.h` | 66 |
 | `sandbox/system/src/boot.c` | 271 |
 | `sandbox/tools/common/dispatch.c` | 98 |
@@ -187,7 +187,7 @@ Results on the `model` backend. Run `make scenarios` for step-by-step output.
 | `sandbox/tools/include/agentic/file_store.h` | 13 |
 | `sandbox/tools/include/agentic/sanitiser.h` | 12 |
 | `sandbox/tools/include/agentic/tool.h` | 83 |
-| `sandbox/tools/sanitiser/tool.c` | 36 |
+| `sandbox/tools/sanitiser/tool.c` | 39 |
 
 ## Measurements
 

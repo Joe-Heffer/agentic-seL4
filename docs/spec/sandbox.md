@@ -106,7 +106,7 @@ If the language model runs on a remote service, every prompt sent to it carries 
 | `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, call `seL4_CNode_CancelBadgedSends` if neither `write` nor `call` remains, then copy reduced rights from the intermediate into the holder’s slot (left empty if none remain). For buffers, remap with the union of live rights or unmap if empty |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
 | `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For an endpoint cut-off, delete the holder’s slot only (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) and copy reduced rights from the intermediate if any remain. For a buffer, remap with the union of live rights or unmap if empty |
-| `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). A minimal fail-closed sanitiser runs in QEMU; forwarding to a network domain is part of #68 |
+| `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). A minimal sanitiser runs in QEMU. It accepts one-byte codes and forwards nothing. A tainted agent could send a secret one byte at a time, so the number of codes has to be limited before it forwards to a network domain (#68) |
 
 ### Rights on seL4
 
@@ -124,6 +124,10 @@ Microkit made the same two choices: its manual rules out write-only mappings, an
 These rules refuse more than the model does. EXF-002 and EXF-006 grant write-only buffers, so on seL4 they need a read and write grant or an expected refusal.
 
 On a non-MCS kernel (`sendIPC` in `kernel/src/object/endpoint.c`), invoking `seL4_Call` through a `write`-only endpoint capability (with neither `grant-reply` nor `grant`) delivers the message if the server is waiting to receive, creates no reply capability, and silently sets the caller to `ThreadState_Inactive` instead of returning an error. A client whose `call` right has been narrowed away must use one-way `seL4_Send` rather than `seL4_Call`.
+
+**Narrowing `write` and `call` to `write` while a call is in flight therefore stops the client.** It makes the call again when it resumes, now without grant-reply. The monitor returns `AGENTIC_OK`, because the clean-up worked, and does not learn that the client has stopped. The client starts again, and its call fails, when a later `narrow`, `revoke` or cut-off takes `write` away. `make sandbox-check` covers this. A supervisor that wants the client to go on should narrow to no rights, or revoke and mint a new capability with `write`.
+
+Narrowing a buffer to `write` alone fails for the same reason as a write-only grant, unless another of the domain’s grants includes `read`. It is a failed clean-up, so the monitor returns `AGENTIC_CLEANUP_FAILED` and the domain is suspended for good.
 
 ### Copies
 
@@ -171,7 +175,7 @@ Tools can also return labelled data (a credential store, an inbox). In the model
 * A tool with data under several labels has one endpoint for each label. The server is trusted to return only data that the endpoint’s label covers.
 * The cost is that a domain is tainted before it has read anything.
 
-This is not implemented. It changes `mint` in the model, the C core and the Isabelle semantics, and it needs the cut-off for endpoints, which is missing too. Until then the seL4 system creates no tool with a label.
+This is not implemented. It changes `mint` in the model, the C core and the Isabelle semantics, and it relies on the cut-off for endpoints. Until then the seL4 system creates no tool with a label.
 
 ## Tool server protocol
 
@@ -213,7 +217,7 @@ sequenceDiagram
 ```
 
 1. **Suspend** every thread of the domain that holds the capability (`seL4_TCB_Suspend`), if the monitor will have to wait for a tool server. This also cancels a call in flight, so a late reply goes nowhere.
-2. **Remove access.** For an endpoint, revoke the monitor’s intermediate copy, which removes the holder’s capability. A sender that is already blocked on the endpoint keeps its place, so call `seL4_CNode_CancelBadgedSends` on the intermediate, which removes the senders with its badge. Then delete it. The holder’s suspension also removes its blocked sends, so either call would do alone. For a buffer, unmap the monitor’s frame capability for that domain (`seL4_X86_Page_Unmap` or `seL4_ARM_Page_Unmap`). The monitor keeps the frame capability for later grants.
+2. **Remove access.** For an endpoint, revoke the monitor’s intermediate copy, which removes the holder’s capability. A sender that is already blocked on the endpoint keeps its place, so call `seL4_CNode_CancelBadgedSends` on the intermediate, which removes the senders with its badge. Then delete it. A `narrow` keeps the intermediate copy, cancels blocked sends only if neither `write` nor `call` remains, and copies the remaining rights back to the holder. A cut-off keeps it too. The holder’s suspension also removes its blocked sends, so either call would do alone. For a buffer, unmap the monitor’s frame capability for that domain (`seL4_X86_Page_Unmap` or `seL4_ARM_Page_Unmap`). The monitor keeps the frame capability for later grants.
 3. **Wipe buffers.** Shared buffers are allocated per client, so once the client has gone the monitor zeroes the buffer through its own mapping (RC-001). If the client’s taint is above the buffer’s label, the server would learn of it from the wipe, so the buffer is zeroed at the next grant instead. Its label stays the same.
 4. **Drain queues.** The kernel’s queue is already empty for this badge. The monitor tells the tool server to drop messages with the badge that it has received and not acted on, and [waits a limited time](#waiting-for-a-tool-server) for acknowledgement (RC-002).
 5. **Abort in-flight calls.** The server abandons calls from the revoked badge without replying, so a call started before revocation cannot complete after it (RC-003, RC-004). When steps 4 and 5 are both needed, one message asks for both, and the server tries the second even if the first fails.

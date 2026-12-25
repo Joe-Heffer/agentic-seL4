@@ -3,8 +3,11 @@
  *
  * SKELETON (#67). Minimal fail-closed implementation: allow-lists one-word safe
  * summary codes (0 to AGENTIC_SANITISER_MAX_SAFE) and refuses everything else.
- * Does not forward to a network domain yet (#68). Trusted for confidentiality,
- * and counted in metric P3.
+ * Trusted for confidentiality, and counted in metric P3.
+ *
+ * Does not forward to a network domain yet, and must not until the number of codes
+ * is limited too (#68). Each code carries 8 bits, so a tainted agent could send a
+ * secret one byte at a time.
  */
 
 #include <agentic/sanitiser.h>

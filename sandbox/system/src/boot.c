@@ -3,7 +3,7 @@
  *
  * SKELETON. The first implementation uses a custom root task; the reference
  * design moves to capDL (docs/spec/sandbox.md). Each domain's CSpace holds only
- * what this file puts there. Still missing: stores, sanitisers and most tools. The
+ * what this file puts there. Still missing: stores and most tools. The
  * sel4utils loader is too large for the trusted base, and the monitor keeps the
  * root task's authority over all memory.
  */

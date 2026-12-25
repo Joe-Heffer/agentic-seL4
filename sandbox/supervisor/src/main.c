@@ -1,9 +1,10 @@
 /*
  * supervisor: decides which requests to send to the monitor.
  *
- * SKELETON. A fixed sequence for `make sandbox-check`. First a tool: grant it, call
- * it, revoke it, with requests queued and calls in flight. Then a buffer: grant it,
- * revoke it and give it to another client, after scenario RC-001. The policy
+ * SKELETON. A fixed sequence for `make sandbox-check`. First tools: grant, call and
+ * revoke one, with requests queued and calls in flight, then narrow, cut-off and
+ * the sanitiser. Then a buffer: grant it, revoke it, narrow it and give it to
+ * another client, after scenario RC-001. The policy
  * engine replaces it (#68). Outside the trusted base for safety: the monitor's
  * invariants hold whatever is requested here.
  */
@@ -232,8 +233,7 @@ static void narrow_and_taint(seL4_Word other)
     request("revoke narrowed cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, s, 0);
 
     /* Narrow WRITE | CALL to WRITE: the capability stays and one-way Send works.
-     * Do not invoke seL4_Call on it: on non-MCS kernels sendIPC sets a caller
-     * without grant-reply inactive instead of returning an error. */
+     * The agent has no call in flight here; the next part has one. */
     seL4_Word w = mint("mint for write narrow", PD_AGENT, OBJECT_IDLE_TOOL, WRITE | CALL);
     start(PD_FS, CMD_SERVE_MONITOR, 0, 0, 0);
     request("narrow to write only", AGENTIC_OP_NARROW, 3, PD_AGENT, w, WRITE);
@@ -248,6 +248,19 @@ static void narrow_and_taint(seL4_Word other)
     start(PD_FS, CMD_SERVE_MONITOR, 0, 0, 0);
     request("revoke write-only cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, w, 0);
     finish("fs: queued requests on write-only revoke", PD_FS, CMD_SERVE_MONITOR);
+
+    /* The same with a call in flight. The agent makes the call again when it resumes,
+     * and the kernel stops a caller that has no grant-reply right. Taking `write`
+     * away as well restarts it, and the call then fails. */
+    seL4_Word h = mint("mint for call narrowed to write", PD_AGENT, OBJECT_FILES, WRITE | CALL);
+    start_call(PD_AGENT, h, append_wait);
+    call("next client: write-narrow call waiting", PD_NEXT_CLIENT, other, waiting);
+    request("narrow to write, call in flight", AGENTIC_OP_NARROW, 3, PD_AGENT, h, WRITE);
+    check_stopped("agent with a call narrowed to write", PD_AGENT);
+    call("next client: waiting after write narrow", PD_NEXT_CLIENT, other, waiting);
+    request("narrow the rest away", AGENTIC_OP_NARROW, 3, PD_AGENT, h, 0);
+    finish("agent: its call narrowed to write", PD_AGENT, CMD_CALL);
+    request("revoke the stopped call's cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, h, 0);
 
     /* Declassify refuses non-sanitisers, and mint refuses sanitisers. */
     request("declassify non-sanitiser", AGENTIC_OP_DECLASSIFY, 3, PD_AGENT, OBJECT_FILES,

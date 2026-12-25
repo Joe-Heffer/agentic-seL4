@@ -8,7 +8,7 @@ All take a CNode capability to operate on, a slot index and a depth (the number 
 
 | Call | Effect on the destination slot | Effect on the CDT |
 | --- | --- | --- |
-| `seL4_CNode_Copy(dest_root, dest_index, dest_depth, src_root, src_index, src_depth, rights)` | New capability to the same object, rights masked by `rights` | Derived from the source for untyped memory and badged endpoints or notifications; otherwise a sibling of the source |
+| `seL4_CNode_Copy(dest_root, dest_index, dest_depth, src_root, src_index, src_depth, rights)` | New capability to the same object, rights masked by `rights` | Derived from the source if the source is the original capability, untyped memory, or the capability on which an endpoint or notification badge was first set. A copy of any other copy is its sibling |
 | `seL4_CNode_Mint(…, rights, badge)` | As Copy, and sets a badge on an endpoint or notification capability | Derived from the source |
 | `seL4_CNode_Move` / `Mutate` | Capability moves to the new slot (`Mutate` takes no rights and refuses endpoint capabilities) | Position in the tree moves with it |
 | `seL4_CNode_Delete(root, index, depth)` | Slot becomes empty | Removes that one capability; deleting the last capability to an object destroys the object |

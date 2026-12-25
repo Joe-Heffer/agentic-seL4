@@ -70,9 +70,17 @@ agent: send after narrow: 0x0
 supervisor: narrow cannot restore call after write: status 4, value 0
 supervisor: revoke write-only cap: status 0, value 0
 fs: queued requests on write-only revoke: 0x0
+supervisor: mint for call narrowed to write: status 0, value 7
+next client: write-narrow call waiting: tool status 0, value 0x1
+supervisor: narrow to write, call in flight: status 0, value 0
+agent with a call narrowed to write: stopped
+next client: waiting after write narrow: tool status 0, value 0x0
+supervisor: narrow the rest away: status 0, value 0
+agent: its call narrowed to write: no such capability, kernel error 2
+supervisor: revoke the stopped call's cap: status 0, value 0
 supervisor: declassify non-sanitiser: status 1, value 0
 supervisor: mint on sanitiser: status 1, value 0
-supervisor: mint for taint cut-off: status 0, value 7
+supervisor: mint for taint cut-off: status 0, value 8
 next client: cut-off call waiting: tool status 0, value 0x1
 supervisor: taint agent with credentials: status 0, value 1
 agent: cut-off call in flight: no such capability, kernel error 2
@@ -84,13 +92,13 @@ supervisor: taint with empty set: status 0, value 1
 supervisor: narrow after cut-off: status 0, value 0
 agent: calls after narrow of cut-off: no such capability, kernel error 2
 supervisor: revoke cut-off cap: status 0, value 0
-supervisor: declassify to sanitiser: status 0, value 8
+supervisor: declassify to sanitiser: status 0, value 9
 agent: sanitiser allows safe: tool status 0, value 0x1
 agent: sanitiser refuses secret: tool status 1, value 0x0
 supervisor: revoke sanitiser cap: status 0, value 0
 agent: sanitiser after revoke: no such capability, kernel error 2
 supervisor: grant write only: status 7, value 0
-supervisor: grant to agent: status 0, value 10
+supervisor: grant to agent: status 0, value 11
 agent: writes: 0x0
 fs: reads: 0x5ec4e7
 supervisor: revoke from agent: status 0, value 0
