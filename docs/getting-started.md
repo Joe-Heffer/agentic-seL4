@@ -103,6 +103,7 @@ python3 -m proofs.prover search "equiv_valid bind"
 ```sh
 make check-proofs                                       # build the full Agentic_seL4 session
 python3 -m proofs.prover check scratch.thy --nitpick --sledgehammer
+python3 -m proofs.prover watch Agentic_Preservation     # check a theory after each change, on saved heaps
 python3 -m proofs.prover stop-server                    # shut down the reused server when done
 ```
 

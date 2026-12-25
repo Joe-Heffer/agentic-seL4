@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import sys
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT / "proofs"))
 import audit as proof_audit  # noqa: E402
 
 THEORIES_DIR = ROOT / "proofs" / "theories"
+SKELETON_DIR = THEORIES_DIR / "skeleton"
 PROJECT_SESSION = "Agentic_seL4"
 SNIPPET_THEORY = "Snippet"
 MAX_TOOL_SITES = 3
@@ -48,6 +49,7 @@ EXIT_CODES = {
 _HEADER_RE = re.compile(r"\btheory\s+(\"[^\"\n]+\"|[A-Za-z][\w']*)(?=\s)")
 _IMPORTS_RE = re.compile(r"\bimports\b(.*?)\b(?:keywords|abbrevs|begin)\b", re.DOTALL)
 _IMPORT_NAME_RE = re.compile(r"\"([^\"\n]+)\"|([A-Za-z][\w'.]*)")
+_RESULT_RE = re.compile(r"(?:theorem|have|show|hence|thus)\b")
 _PLACEHOLDER_RE = re.compile(r"\b(sorry|oops)\b")
 
 
@@ -115,6 +117,34 @@ def _code_with_strings(source: str) -> str:
     return proof_audit._mask_isabelle(source)[1]
 
 
+def _imports(source: str) -> list[tuple[int, int, str]]:
+    """The start, end and name of each import in a theory header."""
+    code = _code_with_strings(source)
+    m = _IMPORTS_RE.search(code)
+    if m is None:
+        return []
+    found = _IMPORT_NAME_RE.finditer(code, m.start(1), m.end(1))
+    return [(n.start(), n.end(), n.group(1) or n.group(2)) for n in found]
+
+
+def import_names(source: str) -> list[str]:
+    return [name for _, _, name in _imports(source)]
+
+
+def _replace(source: str, edits: Iterable[tuple[int, int, str]]) -> str:
+    for start, end, text in sorted(edits, reverse=True):
+        source = source[:start] + text + source[end:]
+    return source
+
+
+def qualify_imports(source: str, session_of: Mapping[str, str]) -> str:
+    """Name the session of each import listed in ``session_of``, keeping line numbers."""
+    return _replace(
+        source,
+        [(s, e, f"{session_of[name]}.{name}") for s, e, name in _imports(source) if name in session_of],
+    )
+
+
 def load_snippet(
     text: str,
     *,
@@ -125,8 +155,8 @@ def load_snippet(
     """Build a theory from a file or fragment and collect the local theories it needs.
 
     A fragment without a ``theory`` header gets one on its first line, which keeps
-    line numbers unchanged. Imports are looked up beside the snippet and then in
-    ``proofs/theories``, so the snippet is checked against the current sources and
+    line numbers unchanged. Imports are looked up beside the snippet, then in
+    ``proofs/theories`` and its ``skeleton``, so the snippet is checked against the current sources and
     not a prebuilt session. ``qualified_project_imports`` leaves ``Agentic_seL4.X``
     for Isabelle to resolve.
     """
@@ -147,17 +177,13 @@ def load_snippet(
     if missing_end:
         text = f"{text.rstrip()}\nend\n"
 
-    search = [d for d in (source_dir, THEORIES_DIR) if d is not None]
+    search = [d for d in (source_dir, THEORIES_DIR, SKELETON_DIR) if d is not None]
     snippet = Snippet(theory, "", missing_end=missing_end)
 
     def resolve(source: str) -> str:
         """Collect the imports of ``source`` and drop qualifiers that no longer apply."""
-        m = _IMPORTS_RE.search(_code_with_strings(source))
-        if m is None:
-            return source
         edits = []
-        for name_m in _IMPORT_NAME_RE.finditer(_code_with_strings(source), m.start(1), m.end(1)):
-            name = name_m.group(1) or name_m.group(2)
+        for start, end, name in _imports(source):
             qualifier, _, base = name.rpartition(".")
             if "/" in name or (qualifier and qualifier != PROJECT_SESSION):
                 continue
@@ -168,13 +194,11 @@ def load_snippet(
             if path is None:
                 continue
             if qualifier:
-                edits.append((name_m.start(), name_m.end(), base))
+                edits.append((start, end, base))
             if base != theory and base not in snippet.dependencies:
                 snippet.dependencies[base] = ""  # breaks import cycles
                 snippet.dependencies[base] = resolve(path.read_text(encoding="utf-8"))
-        for start, end, base in reversed(edits):
-            source = source[:start] + base + source[end:]
-        return source
+        return _replace(source, edits)
 
     snippet.source = resolve(text)
     return snippet
@@ -182,6 +206,13 @@ def load_snippet(
 
 def _line_at(source: str, index: int) -> int:
     return source.count("\n", 0, index) + 1
+
+
+def _lemma_offsets(snippet: Snippet) -> list[int]:
+    """Where each lemma starts. A proof state from before that belongs to another one."""
+    code = _code_with_strings(snippet.source)
+    starts = proof_audit._THEOREM_DECL_RE.finditer(code)
+    return [char_to_symbol_offset(snippet.source, m.start()) for m in starts]
 
 
 def _failures(
@@ -195,6 +226,7 @@ def _failures(
         for m in _PLACEHOLDER_RE.finditer(masked)
     ]
     abandoned = [offset for offset, _, token in placeholders if token == "oops"]
+    abandoned += _lemma_offsets(snippet)
     end_offset = char_to_symbol_offset(snippet.source, len(snippet.source))
     end_line = _line_at(snippet.source, len(snippet.source.rstrip()))
 
@@ -227,6 +259,18 @@ def _failures(
             # Later errors in a proof that has already failed share its last state.
             sites.setdefault(proof.state_offset or proof.offset, proof)
     return errors, list(sites.values())
+
+
+def _goals_before(snippet: Snippet, messages: list[IsabelleMessage], line: int) -> list[str]:
+    """The goals that a command on ``line`` had to prove, if it never finished."""
+    own = [m for m in messages if m.theory in (snippet.theory, None) and m.offset is not None]
+    # A final `by` reports its result before its proof is done, so its own messages
+    # are left out. Otherwise the goals are the last ones printed up to that line.
+    results = [m.offset for m in own if m.line == line and _RESULT_RE.match(m.text)]
+    following = snippet.source.split("\n", line)[line:]
+    end = len(snippet.source) - len(following[0]) if following else len(snippet.source)
+    offset = results[0] if results else char_to_symbol_offset(snippet.source, end)
+    return open_proof_at(own, offset, line, boundaries=_lemma_offsets(snippet)).goals
 
 
 def _unproved_lemmas(snippet: Snippet, errors: list[ReportedError]) -> set[str]:
@@ -292,11 +336,16 @@ def check_proof(
     nitpick: bool = False,
     sledgehammer: bool = False,
     tool_timeout_s: int = 30,
+    stall_s: float | None = None,
+    find_stuck: Callable[[], list[tuple[int, str]]] | None = None,
 ) -> CheckReport:
     """Check a snippet, then run the requested tools on each proof that is open.
 
     The tools run in a second check, so a snippet that passes costs one check and the
     time limit on the proof itself does not depend on them.
+
+    ``stall_s`` stops the check when nothing has finished for that long. If the check
+    does not finish, ``find_stuck`` returns the line and name of each command to blame.
     """
     t0 = time.monotonic()
     report = CheckReport(status="ok", theory=snippet.theory)
@@ -309,6 +358,7 @@ def check_proof(
         snippet.source,
         timeout_s=timeout_s,
         extra_theories=snippet.dependencies,
+        **({} if stall_s is None else {"stall_s": stall_s}),
     )
     report.check_s = result.elapsed_s
     if result.backend_error:
@@ -320,6 +370,16 @@ def check_proof(
     report.errors, sites = _failures(snippet, result.messages)
     if snippet.missing_end:
         report.errors.append(ReportedError(None, "the theory has no final `end`", []))
+    if result.timed_out and find_stuck is not None:
+        stuck = find_stuck()
+        for line, command in stuck:
+            goals = _goals_before(snippet, result.messages, line)
+            report.errors.append(ReportedError(line, f"`{command}` did not finish", goals))
+        report.errors.sort(key=lambda e: (e.theory is None, e.line or sys.maxsize))
+        if stuck:
+            report.notes.append("later errors may be missing, because the check was stopped")
+        else:
+            report.notes.append("no single command ran for too long when the theory was built again")
     if not result.ok and not result.timed_out and not report.errors:
         report.errors = [ReportedError(None, e, []) for e in result.errors]
     found = tool_findings(m for m in result.messages if m.theory in (snippet.theory, None))

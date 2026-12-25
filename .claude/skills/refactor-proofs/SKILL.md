@@ -40,7 +40,7 @@ Lines saved are a guide, not the goal. Stop if the shorter proof is slower, or h
 
 ### 3. Change one thing at a time
 
-* Try the new form in a scratch file first: `python3 -m proofs.prover check <file>`.
+* Try the new form in a scratch file first: `python3 -m proofs.prover check <file>`, or `watch <file> --once` if it imports large theories.
 * Add `--sledgehammer` to look for a shorter proof of a goal whose proof you replaced with `sorry`. Prefer a suggestion that uses `simp`, `auto` or `blast` with few facts. Avoid `smt`, and `metis` with a long list of facts.
 * Use `auto` only to finish a goal. Name every variable that the proof mentions.
 * Prove the general result, then derive each old lemma from it under its old name. Remove the old name in a later commit, once nothing uses it.

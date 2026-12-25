@@ -205,8 +205,11 @@ class IsabelleServerBackend:
         *,
         timeout_s: float = 30.0,
         extra_theories: Mapping[str, str] | None = None,
+        stall_s: float | None = None,
     ) -> CheckResult:
-        """Check a theory, with ``extra_theories`` placed beside it for its imports."""
+        """Check a theory, with ``extra_theories`` placed beside it for its imports.
+
+        ``stall_s`` ends the check early when nothing has progressed for that long."""
         t0 = time.monotonic()
         parent_dir: str | None = None
         if self.scratch_dir is not None:
@@ -227,7 +230,7 @@ class IsabelleServerBackend:
                 master_dir = str(thy_dir)
 
             try:
-                result = self._check(theory_name, master_dir, timeout_s)
+                result = self._check(theory_name, master_dir, timeout_s, stall_s)
             except TimeoutError:
                 result = CheckResult(
                     ok=False, errors=[f"Timed out after {timeout_s:.1f}s"], timed_out=True
@@ -243,7 +246,9 @@ class IsabelleServerBackend:
             result.elapsed_s = time.monotonic() - t0
             return result
 
-    def _check(self, theory_name: str, master_dir: str, timeout_s: float) -> CheckResult:
+    def _check(
+        self, theory_name: str, master_dir: str, timeout_s: float, stall_s: float | None = None
+    ) -> CheckResult:
         conn = self._connect(timeout_s)
         session_id = self.session_id if self.keep_session else None
         reused = session_id is not None
@@ -256,6 +261,8 @@ class IsabelleServerBackend:
                 # for this long, so it fires a little before the hard deadline.
                 remaining = conn.deadline - time.monotonic()
                 watchdog = max(1, int(remaining - max(1.0, remaining / 10)))
+                if stall_s is not None:
+                    watchdog = min(watchdog, max(1, round(stall_s)))
                 use_args = {
                     "session_id": session_id,
                     "theories": [theory_name],

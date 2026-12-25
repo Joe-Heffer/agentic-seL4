@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 STATE_DIR = ROOT / "workspace" / "isabelle-check"
 DEFAULT_IMAGE = "makarius/isabelle:Isabelle2025-2"
 CONTAINER_PORT = 9999
+CONTAINER_ISABELLE = "/home/isabelle/Isabelle/bin/isabelle"
 
 # show_states prints the goals after each proof command. The delays are how long the
 # server waits before it reports a finished theory; the defaults add two seconds.
@@ -242,6 +243,26 @@ class CheckServer:
             server["sessions"][self._session_key] = {"id": session_id, "digest": digest}
             self.session_started = True
             return backend
+
+    def isabelle_command(self) -> list[str]:
+        """Command prefix that runs ``isabelle`` where the server keeps its heaps."""
+        if server_mode() == "native":
+            return ["isabelle"]
+        return ["docker", "exec", "-i", _server_name(self.state_dir), CONTAINER_ISABELLE]
+
+    def stop_other_sessions(self, prefix: str) -> None:
+        """Stop kept sessions whose name starts with ``prefix``, apart from this one.
+
+        Each holds the memory of a whole Isabelle process."""
+        with _locked_state(self.state_dir) as state:
+            server = state.get(server_mode())
+            if server is None or not _is_reachable(server):
+                return
+            backend = IsabelleServerBackend(server["host"], server["port"], server["password"])
+            for key, saved in list(server["sessions"].items()):
+                if key != self._session_key and json.loads(key)[0].startswith(prefix):
+                    backend.stop_session(saved["id"])
+                    del server["sessions"][key]
 
     def save(self, backend: IsabelleServerBackend) -> None:
         """Record the session the backend ended with, for the next check."""
