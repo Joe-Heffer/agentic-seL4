@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, tool endpoints and a minimal sanitiser; stores and the sel4-qemu scenario backend remain."
+note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, tool endpoints and a minimal sanitiser; 6 of 22 scenarios run on sel4-qemu. Two of them, RC-004 and TM-002, differ from the model after narrowing to write. Stores remain, and hold back most other scenarios."
 
 [[criterion]]
 id = "S3"

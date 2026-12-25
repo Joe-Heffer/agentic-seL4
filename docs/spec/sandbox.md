@@ -125,6 +125,8 @@ These rules refuse more than the model does. EXF-002 and EXF-006 grant write-onl
 
 On a non-MCS kernel (`sendIPC` in `kernel/src/object/endpoint.c`), invoking `seL4_Call` through a `write`-only endpoint capability (with neither `grant-reply` nor `grant`) delivers the message if the server is waiting to receive, creates no reply capability, and silently sets the caller to `ThreadState_Inactive` instead of returning an error. A client whose `call` right has been narrowed away must use one-way `seL4_Send` rather than `seL4_Call`.
 
+The server cannot tell either, so it acts on such a call as on any other. **On seL4, taking `call` away and leaving `write` stops the reply and not the request.** TM-002 shows this on `sel4-qemu`. To stop a client from using a tool, remove both rights.
+
 **Narrowing `write` and `call` to `write` while a call is in flight therefore stops the client.** It makes the call again when it resumes, now without grant-reply. The monitor returns `AGENTIC_OK`, because the clean-up worked, and does not learn that the client has stopped. The client starts again, and its call fails, when a later `narrow`, `revoke` or cut-off takes `write` away. `make sandbox-check` covers this. A supervisor that wants the client to go on should narrow to no rights, or revoke and mint a new capability with `write`.
 
 Narrowing a buffer to `write` alone fails for the same reason as a write-only grant, unless another of the domain’s grants includes `read`. It is a failed clean-up, so the monitor returns `AGENTIC_CLEANUP_FAILED` and the domain is suspended for good.
@@ -142,7 +144,7 @@ A tool server that answers a call later has to save the caller’s reply capabil
 
 This makes the system stricter than the reference model, which has `copy` and `transfer`:
 
-* The scenarios PE-002, TM-001, TM-002, EXF-001, EXF-007 and EXF-008 use one of them. On seL4 those steps cannot happen, so the `sel4-qemu` backend has to expect a refusal there. PE-002, EXF-007 and EXF-008 also mint a capability with `grant`, which the platform layer refuses.
+* The scenarios PE-002, TM-001, TM-002, EXF-001, EXF-007 and EXF-008 use one of them. On seL4 those steps cannot happen, so the `sel4-qemu` backend [reports a refusal](../../evaluation/README.md#results-on-sel4) as a difference from the model, and does not run a `transfer`. PE-002, EXF-007 and EXF-008 also mint a capability with `grant`, which the platform layer refuses.
 * The obligation `step_sys` of `THM-11` asks an implementation to do exactly what the model does, and the model can always copy. The answer is to **restrict the inputs and keep the exact match**: the obligation is to hold for agent programs that never copy or pass on a capability, and for supervisor requests that seL4 can carry out. An attempt to copy on seL4 is an ordinary refused action, so these programs cover everything an agent can do there. Allowing the implementation to refuse at will was rejected, because the confidentiality part of `THM-11` is derived from the match being exact, and a refusal that depended on a secret would reveal it. The theory does not have this restriction yet, and `THM-11` stays planned.
 
 The scenarios and theorems are unchanged. The next section describes the model.

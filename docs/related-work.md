@@ -32,6 +32,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Treating prompt injection as successful | Indirect prompt injection, Greshake et al. [11] | The whole agent domain is assumed compromised |
 | Information-flow control for agents | CaMeL [12] and Fides [13] | Those systems track flows in the layer around the model. This project confines the whole agent with kernel-enforced capabilities, at the coarser grain of a protection domain |
 | Agent-escape scenarios | AgentDojo [14] and InjecAgent [15], credited per scenario in `inspired_by` | Scenarios test containment after compromise, not whether an injection succeeds |
+| Running the scenarios on the seL4 monitor and comparing each step with the model | SibylFS [32], which tests real file systems against a model; differential testing [37] | Differences are recorded and reviewed, and a new one fails CI. Leaks are read outside the guest, not from the system under test |
 
 ## Formal proving
 

@@ -69,6 +69,8 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 `make sandbox-check` builds the project’s own system from [`sandbox/`](../sandbox/README.md#the-sandbox-image) with the same container and pinned sources, boots it in QEMU and checks its output against `sandbox/system/check_texts.py`. `make sandbox-simulate` boots it interactively. Build output is in `workspace/sandbox_build/`, and only `pc99` is supported.
 
+`make sandbox-scenarios` builds a second image in `workspace/sandbox-scenarios_build/`, with the same monitor, and runs the [escape scenarios](../evaluation/README.md#results-on-sel4) on it. Once built, all of them take about 4 s with 4 CPUs.
+
 ## Pinning the image
 
 The workflow and scripts use `trustworthysystems/camkes:latest`, so the manifest pins the sources but not the toolchain. If an image update breaks a build, pin it by digest, for example `trustworthysystems/camkes@sha256:…`, in `.github/workflows/sel4-smoke.yml`, `.devcontainer/devcontainer.json` and the `SEL4_IMAGE` default in `scripts/sel4.sh`. `scripts/test.sh` fails if the three disagree.

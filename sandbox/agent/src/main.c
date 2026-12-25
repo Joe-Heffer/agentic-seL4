@@ -2,8 +2,8 @@
  * agent: runs the agent loop and holds its context. Assumed fully compromised.
  *
  * SKELETON. A scripted agent that does what the supervisor tells it, so that
- * `make sandbox-check` can see what it is able to do. The scenario backend will
- * extend it (#64). Whether the real loop is a small native program or a guest
+ * `make sandbox-check` can see what it is able to do. The scenario backend has its
+ * own (evaluation/sel4/domain.c). Whether the real loop is a small native program or a guest
  * system is not decided (#68).
  *
  * Commands and reports are separate one-way messages. Suspending a thread that

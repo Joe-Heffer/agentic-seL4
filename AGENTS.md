@@ -26,7 +26,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `sandbox/{supervisor,agent,tools,network}/` | Stubs of the other protection domains; `sandbox/tools/<name>/` matches `[[tool]]` in the register |
 | `sandbox/system/` | Root task and CMake build of the sandbox image |
 | `sandbox/tests/` | Host tests of the C code against the reference model |
-| `evaluation/` | Agent-escape TOML scenarios (`scenarios/`), runner (`run_scenarios.py`), model backends (`backends.py`) and skeletons of the system backends (`implementations.py`) |
+| `evaluation/` | Agent-escape TOML scenarios (`scenarios/`), runner (`run_scenarios.py`), model backends (`backends.py`), the seL4 backend (`sel4_qemu.py`, image in `sel4/`, recorded run in `results/`) and skeletons of the other system backends (`implementations.py`) |
 | `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), style check (`lint.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
 | `benchmarks/sandbox/` | Plan and checker for P1/P2 performance results |
 | `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness, and the held-out facts (`holdout.toml`) |
@@ -113,6 +113,7 @@ make fetch                    # download pinned seL4 sources into workspace/
 make init TUT=capabilities    # generate tutorial and copy src/main.c into tutorials/
 make check TUT=capabilities   # build, boot in QEMU, and verify expected output
 make sandbox-check            # the same for the project’s own image (sandbox/)
+make sandbox-scenarios        # run the escape scenarios on the seL4 monitor and compare with the recorded run
 ```
 
 ### Claude Code cloud sessions

@@ -48,7 +48,7 @@ The second part is about a buffer, after scenario [RC-001](../evaluation/scenari
 5. The next client is granted the buffer, which takes it from the previous client, wipes it, taints the next client, and automatically cuts off its tool capability.
 6. Raising the next client’s taint above the buffer’s label removes write access and leaves read access intact.
 
-RC-001 also has the agent read a store, which this leaves out because stores are not designed for seL4 yet. The sequence is fixed in the image, so it is not a result from the `sel4-qemu` backend.
+RC-001 also has the agent read a store, which this leaves out because stores are not designed for seL4 yet. The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/README.md#results-on-sel4) runs the scenario files themselves, with the same monitor and loader (`system/src/loader.c`) and its own scripted domains.
 
 ```mermaid
 flowchart LR

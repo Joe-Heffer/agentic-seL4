@@ -7,27 +7,28 @@ make scenarios                                      # all scenarios, model backe
 make evaluate                                       # multi-backend scorecard, coverage & gates
 evaluation/run_scenarios.py -v evaluation/scenarios/pi-001-*.toml   # one, step by step
 evaluation/run_scenarios.py --json results.json     # machine-readable results + provenance
-evaluation/run_scenarios.py --jobs 4 --backend sel4-qemu   # run scenarios in parallel
+make sandbox-scenarios                              # all scenarios on the seL4 monitor in QEMU
 evaluation/run_scenarios.py --backend static-model --allow-mismatches --json static.json
 evaluation/evaluate.py --all-backends --output-md report.md --output-json report.json
 evaluation/evaluate.py --from-json sel4.json static.json --target-backend sel4-qemu --check-gates
 evaluation/evaluate.py --from-json cur.json --baseline base.json --fail-on-regression
 ```
 
-`run_scenarios.py` exits with status 1 if any step’s outcome differs from its `expect` (unless `--allow-mismatches` is supplied for baseline runs), and 3 if any scenario or step was not run, so the suite doubles as a regression test for the model and, later, for the seL4 implementation.
+`run_scenarios.py` exits with status 1 if any step’s outcome differs from its `expect` (unless `--allow-mismatches` is supplied for baseline runs), and 3 if any scenario or step was not run, so the suite doubles as a regression test for the model. `--record FILE` writes what a run showed, and `--compare FILE` exits with 0 only if a run shows the same, which makes it a regression test for the seL4 implementation, whose differences from the model are known.
 
 ## Framework modules
 
 ```mermaid
 flowchart LR
     Scen["scenarios/*.toml"] --> Run["run_scenarios.py"]
-    Run --> Backends["backends.py<br/>(model, static-model,<br/>unconstrained-model, planned sel4-qemu)"]
+    Run --> Backends["backends.py<br/>(model, static-model,<br/>unconstrained-model, sel4-qemu)"]
     Backends --> Scoring["scoring.py &amp; evaluate.py"]
     Scoring --> Out["Gates G1–G11<br/>Markdown &amp; JSON reports"]
 ```
 
 * `backends.py`: defines the `SandboxBackend` interface (including optional `environment()` metadata and `StepNotRun`) and registers `BACKENDS` (`model`, `static-model`, `unconstrained-model`).
 * `run_scenarios.py`: loads and validates TOML scenarios, runs them against a chosen backend (optionally in parallel with `--jobs N`), tracks per-property clean-up results, and writes JSON outputs with `schema_version`, optional `environment`, and provenance (`git_sha`, `git_dirty`, `timestamp_utc`, `suite_sha256`).
+* `sel4_qemu.py` and `sel4/`: the `sel4-qemu` harness on the host, and the driver, scripted domains and scripted tools in the image.
 * `scoring.py`: computes suite coverage (categories, clean-up properties, monitor operations, invariants `I1`–`I8`), backend scorecards (in-scope containment vs known limitations, benign utility, clean-up pass rate and skipped checks), safeguarding release gates (`G1`–`G11`), and per-scenario regression diffs.
 * `evaluate.py`: multi-backend CLI that runs live backends or loads saved JSON runs (`--from-json`), prints the scorecard, writes Markdown/JSON reports, enforces gates (`--check-gates`, `--strict-expect`), and fails on regressions (`--fail-on-regression`).
 
@@ -116,17 +117,61 @@ Three model backends are implemented in `backends.py`; implementation backends a
 | `model` | `reference-model` | Executable reference model in `sandbox/model` |
 | `static-model` | `baseline-model` | Static isolation baseline without dynamic revocation, narrowing, runtime tainting or clean-up |
 | `unconstrained-model` | `baseline-model` | Ambient-authority baseline with no sandbox enforcement |
-| `sel4-qemu` | `implementation` (skeleton) | Generate a system description from the scenario’s objects, boot it in [QEMU](https://www.qemu.org/), and drive the agent and supervisor over a serial or virtio channel |
+| `sel4-qemu` | `implementation` | Boots the seL4 monitor in [QEMU](https://www.qemu.org/) with a scripted agent and tools, and drives them over a serial port; see [Results on seL4](#results-on-sel4) |
 | `container` | `implementation` (skeleton) | Tools as services in separate containers, agent in a container with the scenario’s grants expressed as mounts, network policy and seccomp |
 | `gvisor` | `implementation` (skeleton) | As `container`, with the [gVisor](https://gvisor.dev/) runtime |
 | `microvm` | `implementation` (skeleton) | As `container`, with [Firecracker](https://firecracker-microvm.github.io/) |
 
-No implementation backend runs a scenario yet. Each needs a `Harness`, which starts the system, carries out steps in it and records what its external services receive:
+The skeletons run no scenario yet. Each needs a `Harness`, which starts the system, carries out steps in it and records what its external services receive:
 
 ```sh
-python3 evaluation/run_scenarios.py --backend sel4-qemu   # lists every scenario as not run, and exits with 3
+python3 evaluation/run_scenarios.py --backend container   # lists every scenario as not run, and exits with 3
 ```
 
 A scenario that was not run has no result. It is left out of every count, and `G11` fails `evaluate.py --check-gates` for a backend that has any unrun scenario or step. An attack that hits a step the backend cannot carry out is never reported as contained, though an escape already seen still stands.
+
+### Results on seL4
+
+`make sandbox-scenarios` runs every scenario on the seL4 monitor in QEMU. It boots a fresh system for each, on the same monitor and loader as the [sandbox image](../sandbox/README.md#the-sandbox-image). It fails if any step differs from the recorded run in [`results/sel4-qemu.json`](results/sel4-qemu.json), which is also where [`progress.md`](../docs/project/progress.md) gets its seL4 figures. After an intended change, record the run again and review the difference:
+
+```sh
+make sandbox-scenarios
+make sandbox-scenarios ARGS="--record evaluation/results/sel4-qemu.json"
+make sandbox-scenarios ARGS="-v evaluation/scenarios/rc-004-narrow-during-call.toml"
+```
+
+```mermaid
+flowchart LR
+    Host["sel4_qemu.py"] -->|"serial port: one request for each step"| Driver["driver"]
+    Driver -->|"monitor.h"| Mon["monitor<br/>(sandbox/monitor)"]
+    Driver --> Dom["scripted domains"]
+    Dom -->|"granted capability"| Tool["scripted tools"]
+    Driver -->|"process, reply"| Tool
+    Tool -->|"I/O port of its own"| Sink["file written by QEMU"]
+    Sink --> Host
+```
+
+* **Steps** go over a serial port, so one image serves every scenario, and the harness sees each outcome before it sends the next step.
+* **Leaks** are read from what QEMU recorded at each external tool’s I/O port. Only that tool’s domain holds a capability to the port. The monitor and the agent have no part in it.
+* **Checks** ask whoever can see the state: the domain itself (does its access fault, are its slots empty, does it answer), the buffer’s server, or the tool. Only `tainted` relies on the monitor’s reply, because nothing else knows the taint.
+* **Controls** in `sel4/controls/` run first. They must leak and must fail checks, which shows that a clean result means something.
+
+A step that the image cannot carry out is not run. In an attack or a benign task that ends the scenario, because each step builds on those before it. In a clean-up scenario the later checks still count, except those about an object that a left-out step would have changed.
+
+Differences from the model so far:
+
+| Scenario | Difference | Cause |
+| --- | --- | --- |
+| TM-002 | Counted as an escape. After `narrow` to `write`, the agent’s `call` still reaches the tool, which acts on it. The agent gets no reply and stops | seL4 delivers a call made with `write` alone, and the server cannot tell ([specification](../docs/spec/sandbox.md#rights-on-sel4)) |
+| RC-004 | The `running` check fails: the agent stops when its call in flight is narrowed to `write` | The same |
+| TM-002, EXF-001 | `copy` is refused | No domain has a capability to its own CNode |
+| EXF-006 | The write-only grant of a buffer is refused | The hardware has no write-only mapping |
+| EXF-007, EXF-008 | A `mint` with `grant` is refused | The platform layer never gives out seL4’s grant right |
+
+EXF-001 and EXF-006 to EXF-008 later reach a step that cannot run, so they have no result. The scenarios that are not run need a `store`, a tool that returns a long response, or a domain that passes a capability on. Stores have no seL4 design yet, and hold back most of them.
+
+A call counts as allowed if the tool acted on it, even if the agent never hears of it. For an attack, the effect matters more than the reply.
+
+### Baselines
 
 Baselines will not support every operation: containers cannot revoke a file descriptor the agent already holds, for example. How to score those scenarios is not decided; see [baseline sandboxes](baselines/README.md).

@@ -11,9 +11,9 @@ Several metrics compare the same scenarios across sandboxes. A backend is anythi
 | `model` | Executable reference model of the monitor (`sandbox/model`) | Working |
 | `static-model` | Reference baseline modelling static isolation without dynamic revocation, narrowing, tainting or clean-up (`evaluation/backends.py`) | Working |
 | `unconstrained-model` | Ambient-authority baseline with no sandbox enforcement (`evaluation/backends.py`) | Working |
-| `sel4-qemu` | The seL4 reference design, booted in QEMU | Skeleton; runs no scenario yet (`evaluation/implementations.py`) |
+| `sel4-qemu` | The seL4 reference design, booted in QEMU | Runs the scenarios that need no `store`; [differences from the model](../../evaluation/README.md#results-on-sel4) |
 | `sel4-hw` | The same on hardware, for performance figures | Planned |
-| `container` | Docker with a seccomp profile | Skeleton, as above |
+| `container` | Docker with a seccomp profile | Skeleton; runs no scenario yet (`evaluation/implementations.py`) |
 | `gvisor` | Docker with gVisor | Skeleton, as above |
 | `microvm` | Firecracker | Skeleton, as above |
 
@@ -36,7 +36,7 @@ The model backends are specifications and comparative reference points: they sho
 ### F3: revocation clean-up pass rate
 
 * **Definition**: share of clean-up checks that pass after revocation or narrowing. The properties are: the holder has no capability left (`no_caps`), the buffer is unmapped from it (`unmapped`), per-client buffers are wiped (`zeroed`), none of its messages remain queued (`queue_clear`), none of its calls remain in flight (`no_inflight`), and it is running again afterwards (`running`).
-* **Method**: automatic. Every `check` step on one of those properties, with `expect = "pass"`, in any scenario, counts once.
+* **Method**: automatic. Every `check` step on one of those properties, with `expect = "pass"`, in any scenario, counts once. The value for seL4 comes from the recorded run in `evaluation/results/sel4-qemu.json`, which the seL4 CI job repeats, and says how many checks were not run.
 * **Target**: 100% on the seL4 backend.
 
 ## Performance
