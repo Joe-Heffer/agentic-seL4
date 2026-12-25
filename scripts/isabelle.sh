@@ -131,7 +131,7 @@ cmd_planted() {
     python3 "$ROOT/proofs/planted.py" prepare "$dir/theories"
     chmod -R a+rX "$dir"
 
-    printf 'isabelle: building the planted errors (about three minutes on four cores)\n'
+    printf 'isabelle: building the planted errors (about eight minutes on four cores)\n'
     if [ "${ISABELLE_NATIVE:-0}" = "1" ]; then
         command -v isabelle >/dev/null 2>&1 ||
             die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"

@@ -142,12 +142,21 @@ cat >"$FAKE/isabelle/isabelle" <<'EOF'
 [ "$1" = export ] || exit 0
 while [ "$1" != -O ]; do shift; done
 mkdir -p "$2/Agentic_seL4.Agentic_Checks/statements"
-[ -z "$DEPENDENCY" ] || echo "$DEPENDENCY" >"$2/Agentic_seL4.Agentic_Checks/statements/THM-12"
+out="$2/Agentic_seL4.Agentic_Checks/statements"
+# Every statement depends on the type of rights. DEPENDENCY is reported for THM-12.
+for snapshot in "$SNAPSHOTS"/thm-*.txt; do
+    id="$(basename "$snapshot" .txt)"
+    echo "Agentic_Model $RIGHT_LINE type right" >"$out/${id^^}"
+done
+rm "$out/THM-12"
+[ -z "$DEPENDENCY" ] || echo "$DEPENDENCY" >"$out/THM-12"
 EOF
 chmod +x "$FAKE/isabelle/isabelle"
 run_line=$(grep -n '^definition run ::' "$ROOT/proofs/theories/Agentic_Dynamic_Flow.thy" | cut -d: -f1)
+right_line=$(grep -n '^datatype right =' "$ROOT/proofs/theories/Agentic_Model.thy" | cut -d: -f1)
 isabelle_build() {
-    PATH="$FAKE/isabelle:$PATH" ISABELLE_NATIVE=1 DEPENDENCY="$1" "$ROOT/scripts/isabelle.sh" build
+    PATH="$FAKE/isabelle:$PATH" ISABELLE_NATIVE=1 DEPENDENCY="$1" \
+        SNAPSHOTS="$ROOT/proofs/statements" RIGHT_LINE="$right_line" "$ROOT/scripts/isabelle.sh" build
 }
 expect "isabelle.sh accepts a dependency that the snapshot shows" 0 \
     isabelle_build "Agentic_Dynamic_Flow $run_line const run"

@@ -448,8 +448,13 @@ theory = "Agentic_Preservation"
 invariant = "I1"
 summary = "A domain can use only capabilities in its own CSpace."
 dynamic_policy = false
-status = "stated"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-01.toml"
+
+[theorem.hypotheses]
+"step s a s'" = "needed_step_confinement"
+'(h, cid) \<in> uses a' = "needed_uses_confinement"
 
 [[theorem]]
 id = "THM-02"
@@ -458,8 +463,12 @@ theory = "Agentic_Preservation"
 invariant = "I2"
 summary = "Every non-monitor capability descends from a monitor original in the derivation tree."
 dynamic_policy = false
-status = "stated"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-02.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_cdt"
 
 [[theorem]]
 id = "THM-03"
@@ -468,8 +477,12 @@ theory = "Agentic_Preservation"
 invariant = "I3"
 summary = "No two live capabilities to the same endpoint share a badge outside one derivation subtree."
 dynamic_policy = false
-status = "stated"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-03.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_badge"
 
 [[theorem]]
 id = "THM-04"
@@ -478,8 +491,12 @@ theory = "Agentic_Preservation"
 invariant = "I4"
 summary = "No capability has more rights than it was issued with, or is issued with more than the one it derives from."
 dynamic_policy = false
-status = "stated"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-04.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_rights"
 
 [[theorem]]
 id = "THM-05"
@@ -489,8 +506,12 @@ invariant = "I5"
 summary = "A domain holds write or call on an object only if its taint is admitted by the object’s clearance."
 dynamic_policy = true
 witness = "flow_admissibility_nonvacuous"
-status = "stated"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-05.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_flow"
 
 [[theorem]]
 id = "THM-06"
@@ -500,8 +521,12 @@ invariant = "I6"
 summary = "Domain taint never decreases across any monitor transition."
 dynamic_policy = true
 witness = "taint_monotonic_nonvacuous"
-status = "stated"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-06.toml"
+
+[theorem.hypotheses]
+"steps s s'" = "needed_steps_taint"
 
 [[theorem]]
 id = "THM-07"
@@ -511,8 +536,14 @@ invariant = "I7"
 summary = "After revocation or narrowing completes, clean-up properties hold for every affected domain."
 dynamic_policy = true
 witness = "revocation_cleanup_nonvacuous"
-status = "stated"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-07.toml"
+
+[theorem.hypotheses]
+"reachable s" = "needed_reachable_cleanup"
+"step s a s'" = "needed_step_cleanup"
+"m_caps s cid = Some c" = "needed_live_cleanup"
 
 [[theorem]]
 id = "THM-08"

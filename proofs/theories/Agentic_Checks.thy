@@ -11,8 +11,211 @@
  *)
 
 theory Agentic_Checks
-  imports Agentic_Dynamic_Flow
+  imports Agentic_Dynamic_Flow Agentic_Preservation
 begin
+
+section \<open>THM-01 to THM-07\<close>
+
+text \<open>
+  A state that no monitor reaches. It breaks every invariant, and no capability in it
+  counts as live, so a revocation leaves them all in place.
+
+  Some \<open>needed\<close> lemmas below bind a variable \<open>n\<close> that they do not use. Without it,
+  Isabelle shortens \<open>\<forall>s. P s\<close> to \<open>All P\<close>, which \<open>check_statement\<close> does not recognise.
+\<close>
+
+definition bad_cap :: "cap_id \<Rightarrow> cap" where
+  "bad_cap i \<equiv> \<lparr>c_id = i, c_slot = 1, c_holder = ''p'', c_obj = ''tool'', c_rights = {Write},
+    c_issued = {}, c_badge = Some 7, c_parent = None\<rparr>"
+
+definition bad_state :: monitor_state where
+  "bad_state \<equiv> \<lparr>m_objects = [''tool'' \<mapsto> a_tool\<lparr>o_clearance := Some {}\<rparr>],
+    m_pds = [''p'' \<mapsto> \<lparr>p_name = ''p'', p_taint = {''a''}, p_running = True, p_slots = 2\<rparr>],
+    m_caps = [1 \<mapsto> bad_cap 1, 2 \<mapsto> bad_cap 2], m_originals = Map.empty, m_next_id = 0\<rparr>"
+
+text \<open>A buffer that was registered with contents and never given to a client.\<close>
+
+definition full_buffer :: obj_state where
+  "full_buffer \<equiv> a_store\<lparr>o_name := ''buffer'', o_kind := Buffer, o_contents := ''x''\<rparr>"
+
+definition full_state :: monitor_state where
+  "full_state \<equiv> the (add_object full_buffer init_state)"
+
+lemma full_reachable: "reachable full_state"
+proof -
+  have "add_object full_buffer init_state = Some full_state"
+    by (simp add: full_state_def full_buffer_def add_object_def a_store_def init_state_def Let_def)
+  then show ?thesis unfolding reachable_def using booted_add[OF booted_init] by blast
+qed
+
+lemma full_look:
+  "m_objects full_state ''buffer'' = Some full_buffer" "m_caps full_state 9 = None"
+  by (simp_all add: full_state_def full_buffer_def add_object_def a_store_def init_state_def
+      use_slot_def monitor_pd_def Let_def)
+
+lemma full_step: "Agentic_Semantics.step full_state (OpTaint monitor_pd ''p'' {}) (ensure_pd ''p'' full_state)"
+  by (auto simp: step_def exec_action_def do_taint_def ensure_pd_def monitor_pd_def Let_def
+      split: option.split)
+
+lemma check_cspace_confinement:
+  fixes s s' :: monitor_state and a :: action and h :: pd_id and cid :: cap_id
+  assumes "step s a s'" and "(h, cid) \<in> uses a"
+  shows "\<exists>c. m_caps s cid = Some c \<and> c_holder c = h"
+  by (fact cspace_confinement[OF assms])
+
+lemma needed_step_confinement:
+  "\<not> (\<forall>(s :: monitor_state) a h cid. ((h, cid) \<in> uses a) \<longrightarrow> (\<exists>c. m_caps s cid = Some c \<and> c_holder c = h))"
+proof
+  assume "\<forall>(s :: monitor_state) a h cid. (h, cid) \<in> uses a \<longrightarrow> (\<exists>c. m_caps s cid = Some c \<and> c_holder c = h)"
+  from this[rule_format, of "''p''" 9 "ActRead ''p'' 9" full_state] show False
+    by (simp add: uses_def full_look)
+qed
+
+lemma needed_uses_confinement:
+  "\<not> (\<forall>s a s' h cid. step s a s' \<longrightarrow> (\<exists>c. m_caps s cid = Some c \<and> c_holder c = h))"
+proof
+  assume "\<forall>s a s' h cid. step s a s' \<longrightarrow> (\<exists>c. m_caps s cid = Some c \<and> c_holder c = h)"
+  then have "\<exists>c. m_caps full_state 9 = Some c \<and> c_holder c = ''p''" using full_step by blast
+  then show False by (simp add: full_look)
+qed
+
+lemma check_cdt_revocability:
+  fixes s :: monitor_state
+  assumes "reachable s"
+  shows "inv_cdt_revocable s"
+  by (fact cdt_revocability[OF assms])
+
+lemma needed_reachable_cdt: "\<not> (\<forall>s (n :: nat). inv_cdt_revocable s)"
+proof -
+  have "\<not> inv_cdt_revocable bad_state"
+    unfolding inv_cdt_revocable_def
+    by (auto simp: bad_state_def bad_cap_def monitor_pd_def intro!: exI[of _ 1])
+  then show ?thesis by blast
+qed
+
+lemma check_badge_uniqueness:
+  fixes s :: monitor_state
+  assumes "reachable s"
+  shows "inv_badge_unique s"
+  by (fact badge_uniqueness[OF assms])
+
+lemma needed_reachable_badge: "\<not> (\<forall>s (n :: nat). inv_badge_unique s)"
+proof
+  assume "\<forall>s (n :: nat). inv_badge_unique s"
+  then have "inv_badge_unique bad_state" by blast
+  then have "(1 :: cap_id) = 2 \<or> same_subtree bad_state ''tool'' 1 2"
+    unfolding inv_badge_unique_def
+    by (elim allE[of _ 1] allE[of _ "bad_cap 1"] allE[of _ 2] allE[of _ "bad_cap 2"] allE[of _ 7])
+      (simp add: bad_state_def bad_cap_def)
+  then show False by (simp add: same_subtree_def bad_state_def)
+qed
+
+lemma check_rights_monotonic:
+  fixes s :: monitor_state
+  assumes "reachable s"
+  shows "inv_rights_derived s"
+  by (fact rights_monotonic[OF assms])
+
+lemma needed_reachable_rights: "\<not> (\<forall>s (n :: nat). inv_rights_derived s)"
+proof -
+  have "m_caps bad_state 1 = Some (bad_cap 1)" "\<not> c_rights (bad_cap 1) \<subseteq> c_issued (bad_cap 1)"
+    by (simp_all add: bad_state_def bad_cap_def)
+  then have "\<not> inv_rights_derived bad_state" unfolding inv_rights_derived_def by blast
+  then show ?thesis by blast
+qed
+
+lemma check_flow_admissibility:
+  fixes s :: monitor_state
+  assumes "reachable s"
+  shows "inv_flow_admissible s"
+  by (fact flow_admissibility[OF assms])
+
+lemma check_flow_admissibility_nonvacuous:
+  "\<exists>s cid c ob pd. reachable s \<and> m_caps s cid = Some c \<and> c_holder c \<noteq> monitor_pd \<and>
+     m_objects s (c_obj c) = Some ob \<and> m_pds s (c_holder c) = Some pd \<and>
+     (Write \<in> c_rights c \<or> Call \<in> c_rights c) \<and> p_taint pd \<noteq> {}"
+  by (fact flow_admissibility_nonvacuous)
+
+lemma needed_reachable_flow: "\<not> (\<forall>s (n :: nat). inv_flow_admissible s)"
+proof -
+  have "\<not> inv_flow_admissible bad_state"
+    unfolding inv_flow_admissible_def
+    by (auto simp: bad_state_def bad_cap_def monitor_pd_def a_tool_def a_store_def admits_def
+        eff_clearance_def intro!: exI[of _ 1])
+  then show ?thesis by blast
+qed
+
+lemma check_taint_monotonic:
+  fixes s s' :: monitor_state
+  assumes "steps s s'"
+  shows "inv_taint_monotonic s s'"
+  by (fact taint_monotonic[OF assms])
+
+lemma check_taint_monotonic_nonvacuous:
+  "\<exists>s s' p pd pd'. reachable s \<and> steps s s' \<and> m_pds s p = Some pd \<and> m_pds s' p = Some pd' \<and>
+     p_taint pd \<subset> p_taint pd'"
+  by (fact taint_monotonic_nonvacuous)
+
+lemma needed_steps_taint: "\<not> (\<forall>s s' (n :: nat). inv_taint_monotonic s s')"
+proof -
+  have "\<not> inv_taint_monotonic init_state (init_state\<lparr>m_pds := Map.empty\<rparr>)"
+    by (simp add: inv_taint_monotonic_def init_state_def)
+  then show ?thesis by blast
+qed
+
+lemma check_revocation_cleanup:
+  fixes s s' :: monitor_state and a :: action and cid :: cap_id and c :: cap
+  assumes "reachable s" and "step s a s'" and "m_caps s cid = Some c"
+  shows "cleaned c s'" and "revoked s a \<inter> dom (m_caps s') = {}"
+  by (fact revocation_cleanup[OF assms])+
+
+lemma check_revocation_cleanup_nonvacuous:
+  "\<exists>s s' a cid c ob. reachable s \<and> step s a s' \<and> m_caps s cid = Some c \<and>
+     m_objects s (c_obj c) = Some ob \<and> o_queue ob \<noteq> [] \<and> Write \<in> lost c s'"
+  by (fact revocation_cleanup_nonvacuous)
+
+lemma needed_reachable_cleanup:
+  "\<not> (\<forall>s a s' cid c. step s a s' \<and> (m_caps s cid = Some c) \<longrightarrow>
+     (cleaned c s' \<and> (revoked s a \<inter> dom (m_caps s') = {})))"
+proof -
+  let ?a = "OpRevoke monitor_pd 1"
+  have cap: "m_caps bad_state 1 = Some (bad_cap 1)" by (simp add: bad_state_def)
+  have "revoke_tree 1 bad_state = bad_state"
+    by (simp add: revoke_tree_def delete_caps_def delete_map_keys_def live_caps_def bad_state_def
+        map_filter_simps)
+  then have "Agentic_Semantics.step bad_state ?a bad_state"
+    using cap by (simp add: step_def exec_action_def bad_cap_def monitor_pd_def del: One_nat_def)
+  moreover have "1 \<in> revoked bad_state ?a \<inter> dom (m_caps bad_state)"
+    using descends_refl[OF cap] cap by (simp add: revoked_def domI del: One_nat_def)
+  ultimately show ?thesis using cap by blast
+qed
+
+lemma needed_step_cleanup:
+  "\<not> (\<forall>s a s' cid c. reachable s \<and> (m_caps s cid = Some c) \<longrightarrow>
+     (cleaned c s' \<and> (revoked s a \<inter> dom (m_caps s') = {})))"
+proof -
+  let ?s = "n_state [(7, ''p'', ''hello'')] {}"
+  have "2 \<in> revoked ?s (OpRevoke monitor_pd 2) \<inter> dom (m_caps ?s)"
+    using descends_refl[OF n_look(1)] n_look(1) by (auto simp: revoked_def)
+  then show ?thesis using n_reachable n_look(1) by blast
+qed
+
+lemma needed_live_cleanup:
+  "\<not> (\<forall>s a s' c. reachable s \<and> step s a s' \<longrightarrow>
+     (cleaned c s' \<and> (revoked s a \<inter> dom (m_caps s') = {})))"
+proof -
+  let ?c = "(bad_cap 9)\<lparr>c_holder := ''q'', c_obj := ''buffer'', c_rights := {Read}\<rparr>"
+  let ?t = "ensure_pd ''p'' full_state"
+  have same: "m_objects ?t = m_objects full_state" "m_caps ?t = m_caps full_state"
+    by (simp_all add: ensure_pd_def split: option.split)
+  have "taint_of ?t ''q'' = {}"
+    by (simp add: taint_of_def ensure_pd_def full_state_def full_buffer_def add_object_def
+        a_store_def init_state_def use_slot_def monitor_pd_def Let_def)
+  then have "\<not> cleaned ?c ?t"
+    by (simp add: cleaned_def lost_def same full_look bad_cap_def)
+      (simp add: full_buffer_def a_store_def server_set_def)
+  then show ?thesis using full_reachable full_step by blast
+qed
 
 section \<open>THM-12\<close>
 
@@ -50,7 +253,7 @@ proof -
     by (cases "leak_agents p h l r") auto
   moreover have "f_label (do_request clr r s) = f_label s" for clr r s
     by (cases r) simp_all
-  ultimately have "f_label (step clr leak_agents e s) ''net'' = f_label s ''net''" for clr e s
+  ultimately have "f_label (Agentic_Dynamic_Flow.step clr leak_agents e s) ''net'' = f_label s ''net''" for clr e s
     by (cases e) simp_all
   then have "f_label (run clr leak_agents es s) ''net'' = f_label s ''net''" for clr es s
     unfolding run_def by (induction es arbitrary: s) simp_all
@@ -85,7 +288,15 @@ text \<open>
 
 ML \<open>
   val checked =
-    @{thms check_dynamic_permission_noninterference
+    @{thms check_cspace_confinement needed_step_confinement needed_uses_confinement
+      check_cdt_revocability needed_reachable_cdt
+      check_badge_uniqueness needed_reachable_badge
+      check_rights_monotonic needed_reachable_rights
+      check_flow_admissibility check_flow_admissibility_nonvacuous needed_reachable_flow
+      check_taint_monotonic check_taint_monotonic_nonvacuous needed_steps_taint
+      check_revocation_cleanup check_revocation_cleanup_nonvacuous
+      needed_reachable_cleanup needed_step_cleanup needed_live_cleanup
+      check_dynamic_permission_noninterference
       check_dynamic_permission_noninterference_nonvacuous
       needed_tight needed_flow_ok_s needed_flow_ok_t needed_low_equiv};
   val _ =
@@ -226,6 +437,34 @@ ML \<open>
 \<close>
 
 ML \<open>
+  check_statement "THM-01"
+    @{thms cspace_confinement}
+    []
+    @{thms needed_step_confinement needed_uses_confinement};
+  check_statement "THM-02"
+    @{thms cdt_revocability}
+    []
+    @{thms needed_reachable_cdt};
+  check_statement "THM-03"
+    @{thms badge_uniqueness}
+    []
+    @{thms needed_reachable_badge};
+  check_statement "THM-04"
+    @{thms rights_monotonic}
+    []
+    @{thms needed_reachable_rights};
+  check_statement "THM-05"
+    @{thms flow_admissibility}
+    @{thms flow_admissibility_nonvacuous}
+    @{thms needed_reachable_flow};
+  check_statement "THM-06"
+    @{thms taint_monotonic}
+    @{thms taint_monotonic_nonvacuous}
+    @{thms needed_steps_taint};
+  check_statement "THM-07"
+    @{thms revocation_cleanup}
+    @{thms revocation_cleanup_nonvacuous}
+    @{thms needed_reachable_cleanup needed_step_cleanup needed_live_cleanup};
   check_statement "THM-12"
     @{thms dynamic_permission_noninterference}
     @{thms dynamic_permission_noninterference_nonvacuous}

@@ -1,0 +1,6 @@
+theorem = "taint_monotonic"
+# The session's rules bar exact model identifiers from pushed files.
+model = "Claude (exact identifier not recorded here)"
+prompt = "Please work on the next steps for this project. (The agent chose issues #24 and #25, and proved the open lemmas of the skeleton.)"
+tool_version = "Claude Code cloud session; checked with Isabelle2025-2"
+date = 2026-12-25

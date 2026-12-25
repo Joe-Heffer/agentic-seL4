@@ -11,6 +11,9 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Semantics.thy` | Executable monitor operations and domain actions mirroring `monitor.py` | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Export.thy` | Export of the semantics as Standard ML, for the scenario cross-check | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Invariants.thy` | Pure predicates for invariants I2 to I6 | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Core_Invariant.thy` | The invariant that is carried through every step, and what clean-up after a lost right does to it | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Actions.thy` | Every action keeps that invariant | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Preservation.thy` | The invariants I1 to I7 hold in every reachable state (`THM-01` to `THM-07`), with witnesses | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Unwinding.thy` | A locale that extends a one-step non-interference argument to whole runs | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Dynamic_Flow.thy` | Non-interference while permissions change after boot (`THM-12`), with its witness and a proved counterexample | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Checks.thy` | Restates each proved theorem, shows that each hypothesis is needed, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
@@ -21,7 +24,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `crosscheck_cases/`, `crosscheck_planted.toml` | Extra edge-case scenarios, and deliberate errors that the comparison must catch | Working |
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `../hpc/stanage/` | Reproducible Slurm + Apptainer workflows for University of Sheffield Stanage HPC (heap builds, CPU/GPU prover pools) | Working |
-| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | One record (`THM-12`) |
+| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | `THM-01` to `THM-07`, and `THM-12` |
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses, session membership, statements, hypotheses and provenance | Working |
 | `lint.py` | Style check: the source-level rules of the AFP, and warnings about unused lemmas | Working |
@@ -36,7 +39,7 @@ python3 proofs/audit.py --json      # machine-readable output
 python3 proofs/lint.py              # style errors, and warnings about unused lemmas
 make check-proofs                   # machine-check Agentic_seL4 in Isabelle2025-2 (Docker or ISABELLE_NATIVE=1)
 make crosscheck-proofs              # compare the semantics with the reference model (scenarios and planted errors)
-make check-planted                  # plant deliberate errors and check that each is caught (about three minutes, needs Isabelle)
+make check-planted                  # plant deliberate errors and check that each is caught (about eight minutes, needs Isabelle)
 make statements                     # rewrite statements/ after an intended change of meaning
 make check-skeleton                 # check the proof skeleton, where sorry is allowed
 python3 -m proofs.prover check <file>   # check one snippet and show the remaining goals

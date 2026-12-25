@@ -11,6 +11,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Invariants.thy` defines pure predicates matching invariants I2 to I6 from [sandbox.md](sandbox.md#invariants).
 * `Agentic_Unwinding.thy` shows once, for any system, that if each step preserves an invariant and what an observer sees, so does a whole run. The step may release something to the observer, and then the two runs must release the same. `THM-09` and `THM-12` both use it.
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
+* `Agentic_Preservation.thy` proves that I1 to I7 hold in every state the monitor can reach (`THM-01` to `THM-07`). It rests on `Agentic_Core_Invariant.thy` and `Agentic_Actions.thy`. See [Capability invariants](#capability-invariants-thm-01-to-thm-07).
 * [`skeleton/`](../../proofs/theories/skeleton/) states the remaining theorems, with `sorry` where a proof is missing. See [Proof skeleton](#proof-skeleton).
 * `Agentic_Export.thy` exports `Agentic_Semantics.thy` as Standard ML, so that it can be run. See [Scenario cross-check](#scenario-cross-check).
 
@@ -19,8 +20,10 @@ flowchart LR
     HOL["Isabelle/HOL<br/>(Main)"] --> Model["Agentic_Model.thy"]
     Model --> Sem["Agentic_Semantics.thy"]
     Sem --> Exp["Agentic_Export.thy<br/>(scenario cross-check)"]
-    Sem --> Skel["skeleton/<br/>(THM-01 to THM-11)"]
-    Inv --> Skel
+    Sem --> Pres["Agentic_Preservation.thy<br/>(THM-01 to THM-07)"]
+    Inv --> Pres
+    Pres --> Skel["skeleton/<br/>(THM-08 to THM-11)"]
+    Pres --> Audit
     Dyn --> Skel
     Model --> Inv["Agentic_Invariants.thy<br/>(I2–I6)"]
     HOL --> Unw["Agentic_Unwinding.thy"]
@@ -85,6 +88,30 @@ The skeleton covers the proofs only. The other success criteria (a running syste
 Until the models agree, no refinement proof can connect an implementation to both.
 
 None of these rows is known to leak. Clean-up by badge would let a tainted domain decide whether another domain’s message survives, but only if it could hold `write` or `call` on an object that an untainted domain observes. The [`tight` condition](#configuration-condition) rules that out.
+
+## Capability invariants (`THM-01` to `THM-07`)
+
+A state is `reachable` if it follows from registering objects and then taking any sequence of the actions in `Agentic_Semantics.thy`, by any domain. `THM-01` to `THM-05` say that I1 to I5 hold in every such state. `THM-06` says that no run lowers a taint, and `THM-07` that every step cleans up after the rights it takes away.
+
+I1 to I5 are not inductive on their own, so the proof carries a stronger invariant, `core_inv`, through every action. It adds:
+
+* well-formedness (`wf_state`)
+* a domain other than the server that has a buffer mapped holds `read` or `write` on it (`inv_buffer_mapped`)
+* a domain that holds `read` or `write` on a buffer has it mapped (`inv_holder_mapped`)
+* a buffer has at most one client besides its server (`inv_single_client`)
+
+The second mapping rule is needed for `THM-07`. Suppose an untainted domain held `read` on a buffer without having it mapped, and a tainted client had it mapped through a copy of that capability. A `revoke` of the first capability cleans up for the untainted domain while the client is still mapped, so it does not wipe. It then cleans up for the client, whose taint makes the wipe wait. The buffer keeps its contents although an untainted domain has lost it, which `cleaned` forbids. No reachable state is like this.
+
+`THM-07` covers every right lost in a step, whether through `revoke`, `narrow`, a change of client or a rise in taint. It has two parts:
+
+* The clean-up is complete for each capability that existed before the step (`cleaned`). A buffer is unmapped and wiped, and messages and calls that relied on the lost right are gone. If the client’s taint is above the buffer’s label, the wipe waits for the next grant.
+* After a `revoke`, the capability named and everything derived from it no longer exist (`revoked`).
+
+### Limits of these theorems
+
+* **They are about `Agentic_Semantics.thy`.** The [cross-check](#scenario-cross-check) tests that it agrees with `monitor.py`, and `THM-11` is to connect it to the C monitor.
+* **Each action is one step.** The states inside an operation, where a domain is suspended, are not modelled.
+* **They say nothing about what a domain can infer** from a clean-up. That is `THM-10`.
 
 ## Dynamic policy model (C5)
 
@@ -169,7 +196,7 @@ An agent can edit the restatement and regenerate the snapshot, or edit the check
 
 ### Showing that each hypothesis is needed
 
-For each hypothesis of a proved theorem, `Agentic_Checks.thy` has a `needed_<hypothesis>` lemma: the negation of the theorem without that hypothesis. For `THM-12` these follow from `label_upgrade_leaks`, `flow_ok_needed` and `low_equiv_needed`. Adding a hypothesis therefore means proving that the theorem fails without it. This is checked twice:
+For each hypothesis of a proved theorem, `Agentic_Checks.thy` has a `needed_<hypothesis>` lemma: the negation of the theorem without that hypothesis. For `THM-12` these follow from `label_upgrade_leaks`, `flow_ok_needed` and `low_equiv_needed`. For `THM-02` to `THM-05` and `THM-07`, a state that no monitor reaches (`bad_state`) shows that `reachable` is needed. Adding a hypothesis therefore means proving that the theorem fails without it. This is checked twice:
 
 * The audit builds the expected text from the statement and compares it with the lemma. It reads `assumes` in full, including unquoted terms and cartouches, and accepts only `fixes`, `assumes` and `shows`. It rejects any implication in the conclusion, and a theorem stated in a locale.
 * `check_statement`, in `Agentic_Checks.thy`, makes the same comparison on the statement as Isabelle parsed it. It also checks that none of the theorem, witness or `needed_` lemmas depends on an oracle, rejects a type variable restricted to a class that the session defines (which would hide an assumption in the theorem), and rejects non-default type-class constraints on `witness` and `needed_` lemmas (since an uninhabited or contradictory sort could prove them from `False`).
@@ -178,7 +205,7 @@ A hypothesis can still be hidden in a definition, or in a conclusion such as `P 
 
 ### Planted errors
 
-`proofs/planted_errors.toml` lists deliberate errors, such as a taint that does not cut off outbound rights, an object that admits every label, or an extra assumption in `THM-12`. `make check-planted` applies each to a copy and requires a named lemma, statement check, scenario or unit test to fail. It also requires the unchanged sources to pass. If an error is not caught, nothing in the proofs or tests depends on that part of the definition.
+`proofs/planted_errors.toml` lists deliberate errors, such as a taint that does not cut off outbound rights, an object that admits every label, or an extra assumption in `THM-12`. `make check-planted` applies each to a copy and requires a named lemma, statement check, scenario or unit test to fail. It also requires the unchanged sources to pass. A copy is built only up to the theory whose lemma must fail, since later theories cannot change the result. If an error is not caught, nothing in the proofs or tests depends on that part of the definition.
 
 * Errors in the Python reference model are run by `make test`. Errors in the theories need Isabelle and run in `.github/workflows/isabelle.yml`.
 * A caught error shows that a proof depends on the definition. It does not show that the theorem became false, since a proof can fail for a statement that is still true.

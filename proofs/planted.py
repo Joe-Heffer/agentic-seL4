@@ -77,6 +77,19 @@ def plant(source: str, entry: dict, edits: list[dict] | None = None) -> str:
 # ---------------------------------------------------------------------------
 
 
+def theory_of(lemma: str, theories: Path) -> str | None:
+    """The theory that states a lemma, if there is exactly one."""
+    found = [
+        path.stem
+        for path in sorted(theories.glob("*.thy"))
+        if any(
+            p.name == lemma and p.kind in _LEMMA_KINDS
+            for p in extract_premises(path.stem, path.read_text(encoding="utf-8"), path.stem)
+        )
+    ]
+    return found[0] if len(found) == 1 else None
+
+
 def prepare(directory: Path, data: dict, theories: Path = THEORIES) -> None:
     root = (theories / "ROOT").read_text(encoding="utf-8")
     entries = data.get("theory", [])
@@ -93,6 +106,11 @@ def prepare(directory: Path, data: dict, theories: Path = THEORIES) -> None:
         text, timed = re.subn(r"\btimeout = \d+", f"timeout = {SESSION_TIMEOUT_S}", text)
         if (renamed, timed) != (1, 1):
             raise PlantError("proofs/theories/ROOT no longer has the expected session and timeout")
+        # Theories after the one that must catch the error cannot change the result.
+        if entry and (last := theory_of(entry["caught_by"], theories)):
+            text, trimmed = re.subn(r"(?<=\n  theories\n)(?:    \w+\n)+", f"    {last}\n", text)
+            if trimmed != 1:
+                raise PlantError("proofs/theories/ROOT no longer has one list of theories")
         (target / "ROOT").write_text(text, encoding="utf-8")
     names = [BASELINE, *(e["id"] for e in entries)]
     (directory / "ROOTS").write_text("\n".join(names) + "\n", encoding="utf-8")

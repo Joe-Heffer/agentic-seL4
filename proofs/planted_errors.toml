@@ -138,6 +138,90 @@ replace = '"tight clr lab \<equiv> \<forall>x. \<exists>C. clr x = Some C \<and>
 caught_by = "dynamic_permission_noninterference_nonvacuous"
 
 # ---------------------------------------------------------------------------
+# Transitions and definitions behind THM-01 to THM-07
+# ---------------------------------------------------------------------------
+
+[[theory]]
+id = "revoke_leaves_copies"
+description = "Revocation leaves the capabilities derived from the one it names"
+file = "Agentic_Semantics.thy"
+find = 'filter (\<lambda>c. descends_b (m_caps s) (c_id c) root_id) (live_caps s)'
+replace = 'filter (\<lambda>c. c_id c = root_id) (live_caps s)'
+caught_by = "revoke_tree_eq"
+
+[[theory]]
+id = "copy_adds_rights"
+description = "A copy can have more rights than its source"
+file = "Agentic_Semantics.thy"
+find = 'if rs = {} \<or> \<not> (rs \<subseteq> c_rights cap) then None'
+replace = 'if rs = {} then None'
+caught_by = "copy_form"
+
+[[theory]]
+id = "grant_ignores_clearance"
+description = "A tainted domain can be granted write on an object that does not admit its taint"
+file = "Agentic_Semantics.thy"
+find = 'if Write \<in> rs \<and> \<not> admits obj (p_taint pd) then Some (RetDenied, s1)'
+replace = 'if False then Some (RetDenied, s1)'
+caught_by = "grant_form"
+
+[[theory]]
+id = "badge_reused"
+description = "Minting does not record that the badge is used"
+file = "Agentic_Semantics.thy"
+find = 'obj\<lparr> o_badges := insert b (o_badges obj) \<rparr>'
+replace = 'obj'
+caught_by = "badge_issue_core"
+
+[[theory]]
+id = "cut_off_keeps_call"
+description = "The cut-off when a taint rises withdraws write but not call"
+file = "Agentic_Semantics.thy"
+find = '''let c' = c\<lparr> c_rights := c_rights c - {Write, Call} \<rparr>'''
+replace = '''let c' = c\<lparr> c_rights := c_rights c - {Write} \<rparr>'''
+caught_by = "cut_cap_eq"
+
+[[theory]]
+id = "taint_replaced"
+description = "Raising a taint replaces the old labels"
+file = "Agentic_Semantics.thy"
+find = 'let new_taint = p_taint p \<union> lbls;'
+replace = 'let new_taint = lbls;'
+caught_by = "do_taint_facts"
+
+[[theory]]
+id = "buffer_not_wiped"
+description = "Losing its last client does not wipe a buffer"
+file = "Agentic_Semantics.thy"
+find = "then obj\\<lparr> o_mapped := mapped1, o_contents := '''' \\<rparr>"
+replace = 'then obj\<lparr> o_mapped := mapped1 \<rparr>'
+caught_by = "cleanup_one_swept"
+
+[[theory]]
+id = "queue_not_drained"
+description = "Messages stay queued after the right to send them is lost"
+file = "Agentic_Semantics.thy"
+find = '''then filter (\<lambda>(b', _, _). b' \<noteq> b) (o_queue obj)'''
+replace = 'then o_queue obj'
+caught_by = "cleanup_one_swept"
+
+[[theory]]
+id = "read_uses_any_cap"
+description = "A domain can read through a capability that another domain holds"
+file = "Agentic_Semantics.thy"
+find = 'if c_holder cap \<noteq> holder \<or> Read \<notin> c_rights cap then None'
+replace = 'if Read \<notin> c_rights cap then None'
+caught_by = "cspace_confinement"
+
+[[theory]]
+id = "nothing_reachable"
+description = "No state is reachable, so the invariants hold vacuously"
+file = "Agentic_Preservation.thy"
+find = '"reachable s \<equiv> \<exists>b. booted b \<and> steps b s"'
+replace = '"reachable s \<equiv> \<exists>b. booted b \<and> steps b s \<and> b \<noteq> b"'
+caught_by = "n0_reachable"
+
+# ---------------------------------------------------------------------------
 # Weakened statements, which only Agentic_Checks.thy catches
 # ---------------------------------------------------------------------------
 

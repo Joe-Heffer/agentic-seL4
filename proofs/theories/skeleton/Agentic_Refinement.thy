@@ -8,7 +8,7 @@
  *)
 
 theory Agentic_Refinement
-  imports Agentic_Preservation Agentic_Confidentiality
+  imports Agentic_seL4.Agentic_Preservation Agentic_Confidentiality
 begin
 
 locale monitor_implementation =

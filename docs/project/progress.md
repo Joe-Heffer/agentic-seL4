@@ -44,10 +44,10 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
-| V1 | Lemmas and theorems proved against those planned | 1/12 proved (10 stated) | All planned theorems proved in Isabelle/HOL |
-| V2 | Remaining `sorry` placeholders, tracked over time | 35 in 12 theory file(s) | 0 |
+| V1 | Lemmas and theorems proved against those planned | 8/12 proved (3 stated) | All planned theorems proved in Isabelle/HOL |
+| V2 | Remaining `sorry` placeholders, tracked over time | 13 in 14 theory file(s) | 0 |
 | V3 | Axioms added | 0 (target: 0) | 0 |
-| V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 1/8 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
+| V4 | Non-vacuity witness supplied for each new dynamic-policy theorem | 4/8 dynamic-policy theorems witnessed | 100% of dynamic-policy theorems |
 | V5 | Proof check time in continuous integration | 24s cold Docker wall-clock (11s Agentic_seL4 session, Isabelle2025-2) (2026-12-20) | Tracked; kept practical for CI |
 | V6 | Lag behind upstream l4v, in commits or releases | 0 commits behind upstream l4v master (pinned 3f1683ca0e02, 2026-12-18; Isabelle2025-2) (2026-12-20) | Tracked; aligned with post-September 2026 l4v architecture split |
 
@@ -55,11 +55,11 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
-| AI1 | Share of proof obligations closed automatically by the tooling | 0/1 (0%) | To be agreed |
+| AI1 | Share of proof obligations closed automatically by the tooling | 0/8 (0%) | To be agreed |
 | AI2 | pass@k on a held-out seL4 and Archive of Formal Proofs benchmark, with contamination checks | not measured | To be agreed |
 | AI3 | Human proof-engineer hours per lemma, with and without the tooling | not measured | Measurable reduction with tooling |
 | AI4 | Rate of rejected or misleading proof attempts (hallucinated lemmas, vacuous statements, broken proofs) | not measured | Tracked and minimised |
-| AI5 | Provenance recorded for every generated proof (model, prompt, tool version) | 1/1 (100%) | 100% of generated proofs |
+| AI5 | Provenance recorded for every generated proof (model, prompt, tool version) | 8/8 (100%) | 100% of generated proofs |
 | AI6 | Model and compute cost per accepted proof | not measured | Tracked |
 
 ## Success criteria
@@ -126,13 +126,13 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Theorem | Theory | Invariant | Status | Proved by | Witness |
 | --- | --- | --- | --- | --- | --- | --- |
-| THM-01 | `cspace_confinement` | `Agentic_Preservation` | I1 | stated | none | n/a |
-| THM-02 | `cdt_revocability` | `Agentic_Preservation` | I2 | stated | none | n/a |
-| THM-03 | `badge_uniqueness` | `Agentic_Preservation` | I3 | stated | none | n/a |
-| THM-04 | `rights_monotonic` | `Agentic_Preservation` | I4 | stated | none | n/a |
-| THM-05 | `flow_admissibility` | `Agentic_Preservation` | I5 | stated | none | `flow_admissibility_nonvacuous` |
-| THM-06 | `taint_monotonic` | `Agentic_Preservation` | I6 | stated | none | `taint_monotonic_nonvacuous` |
-| THM-07 | `revocation_cleanup` | `Agentic_Preservation` | I7 | stated | none | `revocation_cleanup_nonvacuous` |
+| THM-01 | `cspace_confinement` | `Agentic_Preservation` | I1 | proved | ai-assisted | n/a |
+| THM-02 | `cdt_revocability` | `Agentic_Preservation` | I2 | proved | ai-assisted | n/a |
+| THM-03 | `badge_uniqueness` | `Agentic_Preservation` | I3 | proved | ai-assisted | n/a |
+| THM-04 | `rights_monotonic` | `Agentic_Preservation` | I4 | proved | ai-assisted | n/a |
+| THM-05 | `flow_admissibility` | `Agentic_Preservation` | I5 | proved | ai-assisted | `flow_admissibility_nonvacuous` |
+| THM-06 | `taint_monotonic` | `Agentic_Preservation` | I6 | proved | ai-assisted | `taint_monotonic_nonvacuous` |
+| THM-07 | `revocation_cleanup` | `Agentic_Preservation` | I7 | proved | ai-assisted | `revocation_cleanup_nonvacuous` |
 | THM-08 | `sanitised_declassification` | `Agentic_Declassification` | I8 | stated | none | `sanitised_declassification_nonvacuous` |
 | THM-09 | `dynamic_confidentiality` | `Agentic_Confidentiality` | I5-I8 | stated | none | `dynamic_confidentiality_nonvacuous` |
 | THM-10 | `revocation_no_covert_channel` | `Agentic_Confidentiality` | I7 | stated | none | `revocation_no_covert_channel_nonvacuous` |

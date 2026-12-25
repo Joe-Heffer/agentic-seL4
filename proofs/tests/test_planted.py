@@ -66,6 +66,18 @@ class PlantedTests(unittest.TestCase):
         self.assertIn("equiv> 2", (self.dir / "two" / "T.thy").read_text(encoding="utf-8"))
         self.assertIn("session Planted_two", (self.dir / "two" / "ROOT").read_text(encoding="utf-8"))
 
+    def test_a_copy_builds_only_up_to_the_theory_that_catches_the_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            planted.prepare(Path(tmp) / "out", planted.load())
+            listed = {
+                name: (Path(tmp) / "out" / name / "ROOT").read_text(encoding="utf-8").split("  theories\n")[1].split()
+                for name in ("baseline", "taint_without_cutoff", "revoke_leaves_copies", "extra_assumption")
+            }
+        self.assertGreater(len(listed["baseline"]), 1)
+        self.assertEqual(listed["taint_without_cutoff"], ["Agentic_Dynamic_Flow"])
+        self.assertEqual(listed["revoke_leaves_copies"], ["Agentic_Actions"])
+        self.assertEqual(listed["extra_assumption"], ["Agentic_Checks"])
+
     def test_text_to_replace_must_be_unique(self):
         for find in ("absent", "lemma"):
             with self.assertRaises(planted.PlantError):

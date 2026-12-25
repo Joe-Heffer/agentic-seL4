@@ -12,15 +12,16 @@ Nothing here counts as proved. `sorry` tells Isabelle to accept a statement with
 
 | File | Theorems | `sorry` left |
 | --- | --- | --- |
-| `Agentic_Preservation.thy` | `THM-01` to `THM-07`: the capability invariants hold in every reachable state | 22 |
 | `Agentic_Flow_System.thy` | The model used by the next two files | 2 |
 | `Agentic_Declassification.thy` | `THM-08`: labelled data leaves only through a sanitiser | 2 |
 | `Agentic_Confidentiality.thy` | `THM-09` and `THM-10`: confidentiality end to end, and revocation is not a covert channel | 9 |
 | `Agentic_Refinement.thy` | `THM-11`: what an implementation must show, and what it gets in return | 0, but see below |
 
+`THM-01` to `THM-07` started here and are now proved in [`Agentic_Preservation.thy`](../Agentic_Preservation.thy).
+
 ```mermaid
 flowchart BT
-    A["One lemma per monitor action<br/>(22 sorry)"] --> P["THM-01 to THM-07"]
+    P["THM-01 to THM-07<br/>(proved in Agentic_seL4)"]
     B["What a domain above L can change<br/>(2 sorry)"] --> D["THM-08"]
     F["The model keeps I5<br/>(2 sorry)"] --> C
     D --> C["THM-09, THM-10"]
@@ -34,7 +35,7 @@ flowchart BT
 
 ## Filling in a blank
 
-1. Pick a lemma marked `sorry`. The lemmas do not depend on each other, except that the action lemmas in `Agentic_Preservation.thy` are easier once the helper lemmas above them are done.
+1. Pick a lemma marked `sorry`. The lemmas do not depend on each other.
 2. Prove it as stated. If it turns out to be false, stop and report it, because the statement or the model needs a decision.
 3. Run `make check-skeleton`, then `make progress`.
 4. When a file has no `sorry`, and neither does any file it imports, move it to `proofs/theories/`, add it to that `ROOT`, and mark its theorems `proved` with their provenance records.
