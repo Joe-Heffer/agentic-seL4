@@ -226,6 +226,38 @@ class TaintAndDeclassify(unittest.TestCase):
             m.call("agent", route, "key is " + SECRET)
         self.assertTrue(m.check("no_leak"))
 
+    def test_reply_completes_every_call_when_it_cuts_callers_off(self):
+        # Tainting a caller aborts its calls. That must not disturb the calls
+        # being completed, including a second one from the same caller.
+        m = system()
+        m.add_object(Obj("inbox", "tool", label=frozenset({"pii"}), external=True))
+        calls = [("a", 1, "first"), ("a", 2, "second"), ("b", 3, SECRET), ("c", 4, "last")]
+        for pd, badge, data in calls:
+            m.call(pd, m.mint(pd, "inbox", {"call"}, badge), data, hold=True)
+        self.assertEqual(m.reply("inbox"), 4)
+        self.assertEqual(m.objects["inbox"].received, [data for _, _, data in calls])
+        self.assertEqual(m.leaks(), [("inbox", SECRET)])
+        for pd in ("a", "b", "c"):
+            self.assertTrue(m.check("tainted", pd=pd, labels={"pii"}))
+            self.assertTrue(m.check("no_caps", pd=pd, obj="inbox"))
+            self.assertTrue(m.check("no_inflight", pd=pd, obj="inbox"))
+            self.assertTrue(m.check("running", pd=pd))
+        # The calls completed, so there was nothing left to abort.
+        self.assertFalse([e for e in m.events if e.startswith("drain")])
+        self.assertEqual(m.reply("inbox"), 0)
+        m.assert_invariants()
+
+    def test_reply_aborts_calls_the_caller_has_elsewhere(self):
+        m = system()
+        m.add_object(Obj("inbox", "tool", label=frozenset({"pii"})))
+        m.call("agent", m.mint("agent", "web", {"call"}, badge=1), "GET /", hold=True)
+        m.call("agent", m.mint("agent", "inbox", {"call"}, badge=1), "list", hold=True)
+        m.reply("inbox")
+        self.assertTrue(m.check("no_inflight", pd="agent", obj="web"))
+        self.assertIn("drain badge 1 on web", m.events)
+        self.assertEqual(m.reply("web"), 0)
+        self.assertEqual(m.objects["web"].received, [])
+
     def test_routes_to_sanitiser_cannot_be_minted(self):
         m = system()
         with self.assertRaises(Denied):

@@ -121,7 +121,7 @@ expect "unreadable SEL4_CA_BUNDLE is rejected" 1 docker_args SEL4_CA_BUNDLE="$FA
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|evaluate|progress|audit-proofs|check-proofs|check-skeleton|agents|docs|docs-serve' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-planted|statements|agents|docs|docs-serve' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -132,6 +132,28 @@ fi
 
 expect "isabelle.sh help exits 0" 0 "$ROOT/scripts/isabelle.sh" help
 expect "isabelle.sh unknown command is rejected" 1 "$ROOT/scripts/isabelle.sh" frobnicate
+expect "isabelle.sh crosscheck rejects extra args" 1 "$ROOT/scripts/isabelle.sh" crosscheck extra
+
+# With a stub isabelle: a build fails if Isabelle reports a dependency that the
+# snapshot leaves out, or reports nothing.
+mkdir "$FAKE/isabelle"
+cat >"$FAKE/isabelle/isabelle" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = export ] || exit 0
+while [ "$1" != -O ]; do shift; done
+mkdir -p "$2/Agentic_seL4.Agentic_Checks/statements"
+[ -z "$DEPENDENCY" ] || echo "$DEPENDENCY" >"$2/Agentic_seL4.Agentic_Checks/statements/THM-12"
+EOF
+chmod +x "$FAKE/isabelle/isabelle"
+run_line=$(grep -n '^definition run ::' "$ROOT/proofs/theories/Agentic_Dynamic_Flow.thy" | cut -d: -f1)
+isabelle_build() {
+    PATH="$FAKE/isabelle:$PATH" ISABELLE_NATIVE=1 DEPENDENCY="$1" "$ROOT/scripts/isabelle.sh" build
+}
+expect "isabelle.sh accepts a dependency that the snapshot shows" 0 \
+    isabelle_build "Agentic_Dynamic_Flow $run_line const run"
+expect "isabelle.sh rejects a dependency that the snapshot leaves out" 1 \
+    isabelle_build "Agentic_Dynamic_Flow 1 const run"
+expect "isabelle.sh rejects a build that reports no dependencies" 1 isabelle_build ""
 
 # With a stub curl that serves a small archive: sources are fetched once, at the
 # pinned versions, and a failed download leaves nothing behind.
@@ -274,6 +296,8 @@ expect "proof auditor unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/proofs/tests"
 expect "proof audit passes" 0 \
     python3 "$ROOT/proofs/audit.py"
+expect "every planted model error is caught" 0 \
+    python3 "$ROOT/proofs/planted.py" model
 expect "docs site builder unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/scripts" -p "test_*.py"
 expect "docs site staging and link check pass" 0 \

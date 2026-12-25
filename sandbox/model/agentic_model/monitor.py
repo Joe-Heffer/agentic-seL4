@@ -330,13 +330,15 @@ class Monitor:
     def reply(self, tool: str) -> int:
         """The server completes every in-flight call."""
         o = self._object(tool)
-        done = len(o.inflight)
-        for _, caller, data in o.inflight:
-            o.received.append(data)
+        # Tainting a caller can cut it off, and the clean-up then edits
+        # o.inflight, so the calls are completed before anyone is tainted.
+        calls = list(o.inflight)
+        o.received.extend(data for _, _, data in calls)
+        o.inflight.clear()
+        for _, caller, _ in calls:
             if caller in self.pds:
                 self._taint(caller, o.label)
-        o.inflight.clear()
-        return done
+        return len(calls)
 
     # ------------------------------------------------------------------
     # Observations used by tests and scenario checks
