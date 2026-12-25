@@ -21,7 +21,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAN = ROOT / "project" / "plan.toml"
-REPO_URL = "https://github.com/Joe-Heffer/agentic-seL4"
 REPORT = ROOT / "docs" / "project" / "progress.md"
 sys.path.insert(0, str(ROOT / "sandbox" / "model"))
 sys.path.insert(0, str(ROOT / "evaluation"))
@@ -45,7 +44,6 @@ TCB_SUFFIXES = (".c", ".h", ".S", ".rs")
 
 LAYERS = ("design", "model", "sel4", "proof")
 WORK_STATUS = ("planned", "in-progress", "done")
-THEOREM_WORK = {"planned": "planned", "stated": "in-progress", "proved": "done"}
 CRITERION_STATUS = ("not-started", "in-progress", "met")
 
 
@@ -56,88 +54,6 @@ class PlanError(Exception):
 def load_plan(path: Path = PLAN) -> dict:
     with open(path, "rb") as f:
         return tomllib.load(f)
-
-
-def tracked_statuses(plan: dict) -> dict[str, str]:
-    """Work status of every entry that a milestone step can track."""
-    out = {f"operation:{op['name']}:{layer}": op.get(layer)
-           for op in plan.get("operation", []) for layer in LAYERS}
-    out |= {f"tool:{t['name']}": t.get("status") for t in plan.get("tool", [])}
-    out |= {f"theorem:{t['id']}": THEOREM_WORK.get(t.get("status"))
-            for t in plan.get("theorem", [])}
-    return out
-
-
-def milestone_errors(plan: dict) -> list[str]:
-    milestones = plan.get("milestone", [])
-    if not milestones:
-        return []
-    errors = []
-    tracked = tracked_statuses(plan)
-    ids = {m["id"] for m in milestones}
-    strands = {s["id"] for s in plan.get("strand", [])}
-    criteria = {c["id"] for c in plan.get("criterion", [])}
-    used_criteria, used_tracks = set(), []
-    for m in milestones:
-        where = f"milestone {m['id']}"
-        if m.get("strand") not in strands:
-            errors.append(f"{where}: unknown strand {m.get('strand')!r}")
-        for d in m.get("depends", []):
-            if d not in ids:
-                errors.append(f"{where}: depends on unknown milestone {d}")
-        for c in m.get("criteria", []):
-            if c not in criteria:
-                errors.append(f"{where}: unknown criterion {c}")
-            used_criteria.add(c)
-        if not m.get("criteria"):
-            errors.append(f"{where} contributes to no success criterion")
-        if not m.get("steps"):
-            errors.append(f"{where} has no steps")
-        for st in m.get("steps", []):
-            if ("status" in st) == ("track" in st):
-                errors.append(f"{where}: step {st['title']!r} needs either status or track")
-            elif "track" in st:
-                if st["track"] not in tracked:
-                    errors.append(f"{where}: step tracks unknown entry {st['track']!r}")
-                used_tracks.append(st["track"])
-            elif st["status"] not in WORK_STATUS:
-                errors.append(f"{where}: step {st['title']!r}: status must be one of {WORK_STATUS}")
-    for c in sorted(criteria - used_criteria):
-        errors.append(f"criterion {c} has no milestone")
-    for t in sorted({t for t in used_tracks if used_tracks.count(t) > 1}):
-        errors.append(f"{t} is tracked by more than one step")
-    needed = {t for t in tracked if not t.startswith("operation:") or t.endswith(":sel4")}
-    for t in sorted(needed - set(used_tracks)):
-        errors.append(f"{t} is not tracked by any milestone step")
-    # Remove milestones whose dependencies are resolved; what is left is a cycle.
-    left = {m["id"]: set(m.get("depends", [])) & ids for m in milestones}
-    while ready := [i for i, deps in left.items() if not deps & left.keys()]:
-        for i in ready:
-            del left[i]
-    if left:
-        errors.append(f"milestones depend on each other in a cycle: {', '.join(left)}")
-    return errors
-
-
-def resolve_milestones(plan: dict) -> list[dict]:
-    """Milestones with each step's status looked up, and a state derived from them.
-
-    done: every step is done. open: not done, and nothing it depends on is
-    outstanding. waiting: a milestone it depends on is not done; some of its
-    steps may have begun all the same.
-    """
-    tracked = tracked_statuses(plan)
-    out = []
-    for m in plan.get("milestone", []):
-        steps = [{"title": st["title"], "status": st.get("status") or tracked[st["track"]],
-                  "decision": st.get("decision", False)} for st in m["steps"]]
-        out.append({**m, "steps": steps, "done": sum(st["status"] == "done" for st in steps)})
-    finished = {m["id"] for m in out if m["done"] == len(m["steps"])}
-    for m in out:
-        m["waiting_for"] = [d for d in m.get("depends", []) if d not in finished]
-        m["state"] = ("done" if m["id"] in finished
-                      else "waiting" if m["waiting_for"] else "open")
-    return out
 
 
 def validate(plan: dict) -> None:
@@ -157,7 +73,6 @@ def validate(plan: dict) -> None:
     unique("theorem")
     unique("theorem", "name")
     unique("redteam_issue")
-    unique("milestone")
 
     for o in plan.get("objective", []):
         if o.get("strand") not in strands:
@@ -204,7 +119,6 @@ def validate(plan: dict) -> None:
         for key in ("reported", "fixed"):
             if key in r and not isinstance(r[key], date):
                 errors.append(f"red-team issue {r['id']}: {key} must be a TOML date")
-    errors.extend(milestone_errors(plan))
     pa = proof_audit.audit(plan, ROOT)
     for a in pa.axioms:
         errors.append(f"forbidden token {a.token!r} at {a.file}:{a.line}")
@@ -383,37 +297,6 @@ def table(headers: list[str], rows: list[list]) -> list[str]:
     return out
 
 
-def render_milestones(plan: dict) -> list[str]:
-    milestones = resolve_milestones(plan)
-    if not milestones:
-        return []
-    lines = ["## Milestones", "",
-             "The route to the success criteria. An open milestone has nothing left to wait for; a waiting one builds on another that is not done, although some of its steps may have begun. The [dashboard](https://joe-heffer.github.io/agentic-seL4/dashboard/) shows the same information as a map.",
-             "", "```mermaid", "flowchart LR"]
-    for s in plan["strand"]:
-        lines.append(f"    subgraph {s['id']}[\"{s['name']}\"]")
-        lines += [f"        {m['id']}[\"{m['id']} {m['title']}<br/>{m['done']}/{len(m['steps'])} steps\"]:::{m['state']}"
-                  for m in milestones if m["strand"] == s["id"]]
-        lines.append("    end")
-    lines += [f"    {d} --> {m['id']}" for m in milestones for d in m["depends"]]
-    lines += ["    classDef done fill:#0d9488,color:#ffffff,stroke:#0d9488",
-              "    classDef open stroke:#0d9488,stroke-width:3px",
-              "    classDef waiting stroke-dasharray:4 3", "```", ""]
-    rows = []
-    for m in milestones:
-        state = m["state"]
-        if m["waiting_for"]:
-            state += f" for {', '.join(m['waiting_for'])}"
-        issues = ", ".join(f"[#{i}]({REPO_URL}/issues/{i})" for i in m["issues"])
-        rows.append([m["id"], m["title"], state, f"{m['done']}/{len(m['steps'])}",
-                     ", ".join(m["criteria"]), issues or "none"])
-    lines += table(["ID", "Milestone", "State", "Steps done", "Criteria", "Issues"], rows) + [""]
-    lines += ["### Steps", ""]
-    rows = [[m["id"], st["title"] + (" (needs a person)" if st["decision"] else ""), st["status"]]
-            for m in milestones for st in m["steps"]]
-    return lines + table(["Milestone", "Step", "Status"], rows) + [""]
-
-
 def render(plan: dict) -> str:
     ctx = Context(plan)
     lines = [
@@ -425,9 +308,9 @@ def render(plan: dict) -> str:
         "",
         "Values labelled `model` come from the executable reference model in `sandbox/model`, which specifies the monitor’s behaviour. They show that the design and tests are in place, not that the seL4 implementation works.",
         "",
+        "## Metrics",
+        "",
     ]
-    lines += render_milestones(plan)
-    lines += ["## Metrics", ""]
     for group in dict.fromkeys(m["group"] for m in plan["metric"]):
         lines += [f"### {group}", ""]
         rows = [[m["id"], m["name"], metric_value(ctx, m), m["target"]]

@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress dashboard audit-proofs check-proofs check-skeleton agents docs docs-serve clean
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs check-skeleton agents docs docs-serve clean
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress dashboard audit-proofs check-proofs check-skeleton agents docs docs-serve clean"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check test scenarios evaluate progress audit-proofs check-proofs check-skeleton agents docs docs-serve clean"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -68,10 +68,6 @@ evaluate:
 # Regenerate docs/project/progress.md from project/plan.toml.
 progress:
 	@python3 scripts/progress.py
-
-# Write the project dashboard to .docs-build/dashboard.html, to open in a browser.
-dashboard:
-	@python3 scripts/dashboard.py
 
 # Static audit of Isabelle/HOL theories, theorem status and AI provenance.
 audit-proofs:

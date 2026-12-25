@@ -509,14 +509,6 @@ def validate_docs(
     return errors
 
 
-def stage_dashboard(out_dir: Path = DEFAULT_STAGE_DIR) -> None:
-    """Add the generated dashboard, a complete HTML page that MkDocs copies as it is."""
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import dashboard
-
-    dashboard.write(out_dir / "dashboard" / "index.html")
-
-
 def _run_mkdocs(args: list[str]) -> int:
     mkdocs_bin = shutil.which("mkdocs")
     if mkdocs_bin is None:
@@ -549,7 +541,6 @@ def main(argv: list[str] | None = None) -> int:
             for err in errors:
                 print(f"error: {err}", file=sys.stderr)
             return 1
-        stage_dashboard(args.out)
         print(f"Staged {len(DOC_SOURCES)} documentation pages in {args.out}")
         return 0
 
@@ -574,7 +565,6 @@ def main(argv: list[str] | None = None) -> int:
             for err in stage_errors:
                 print(f"error: {err}", file=sys.stderr)
             return 1
-        stage_dashboard()
         mkdocs_args = ["build", "-f", str(MKDOCS_CONFIG), "-d", str(args.site_dir)]
         if args.strict:
             mkdocs_args.append("--strict")
@@ -586,7 +576,6 @@ def main(argv: list[str] | None = None) -> int:
             for err in errors:
                 print(f"error: {err}", file=sys.stderr)
             return 1
-        stage_dashboard()
         mkdocs_args = ["serve", "-f", str(MKDOCS_CONFIG)]
         if args.dev_addr:
             mkdocs_args.extend(["-a", args.dev_addr])

@@ -14,7 +14,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 
 | Path | Role |
 | --- | --- |
-| `project/plan.toml` | Single machine-readable register of objectives, criteria, milestones, metrics, operations, and theorems |
+| `project/plan.toml` | Single machine-readable register of objectives, criteria, metrics, operations, and theorems |
 | `docs/project/progress.md` | Generated progress report (**do not edit by hand**; run `make progress`) |
 | `docs/spec/` | Living design specs (`sandbox.md`, `proofs.md`) updated alongside code |
 | `docs/related-work.md` | Research the design builds on or resembles, with references |
@@ -31,7 +31,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `proofs/refinement/` | Unchecked start of the refinement proof for `core.c` (`THM-11`) |
 | `benchmarks/retrieval/` | Known-item queries for premise search |
 | `agentlog/` | Activity log of the agents working on the project (`python3 -m agentlog`) |
-| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `dashboard.py`, `fetch-proof-sources.sh`, `install-linters.sh`, and `test.sh` |
+| `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `fetch-proof-sources.sh`, `install-linters.sh`, and `test.sh` |
 | `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
 | `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
 
@@ -54,7 +54,6 @@ make scenarios     # run agent-escape scenarios against the reference model
 make check-skeleton  # check the proof skeleton, where sorry is allowed (needs Docker)
 make audit-proofs  # static audit of theories, plan.toml theorems, and AI provenance
 make progress      # regenerate docs/project/progress.md from project/plan.toml
-make dashboard     # write the milestone dashboard to .docs-build/dashboard.html
 python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
 ```
 
@@ -146,6 +145,5 @@ CI (`.github/workflows/lint.yml`) runs `shellcheck`, `actionlint`, `scripts/test
 ## Before finishing a task
 
 * Run `make test` and confirm every check passes.
-* If your work finished or started a milestone step, update its `status` in `project/plan.toml`.
 * If `project/plan.toml`, `sandbox/model/`, `evaluation/scenarios/`, or `proofs/` changed, run `make progress` and include the updated `docs/project/progress.md`.
 * If Markdown files were added or edited, verify they conform to `.markdownlint-cli2.yaml` (especially `*` list markers and blank lines around headings, lists, tables, and code fences).

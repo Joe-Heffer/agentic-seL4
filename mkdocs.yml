@@ -124,7 +124,6 @@ nav:
       - Stanage HPC: hpc/stanage/index.md
   - Project:
       - docs/project/index.md
-      - Dashboard: https://joe-heffer.github.io/agentic-seL4/dashboard/
       - Objectives and criteria: docs/project/objectives.md
       - Roadmap: docs/project/roadmap.md
       - Metrics: docs/project/metrics.md

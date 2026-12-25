@@ -49,6 +49,18 @@ States:
 
 ## Order of work
 
-The steps, and what depends on what, are the `[[milestone]]` entries in [`project/plan.toml`](../../project/plan.toml). The [dashboard](https://joe-heffer.github.io/agentic-seL4/dashboard/) draws them as a map, and [progress.md](progress.md#milestones) lists them.
+```mermaid
+flowchart LR
+    Q["#62 Open kernel questions"] --> G["#65 grant, mint,<br/>declassify"]
+    G --> E["#64 sel4-qemu backend"]
+    G --> R["#66 revoke, narrow,<br/>taint"]
+    E --> R
+    R --> T["#67 Local tools"]
+    T --> N["#68 Networked tools<br/>and LLM agent"]
+    R --> P["#70 Hardware<br/>measurements"]
+    G --> C["#30 Refinement proof"]
+    B["#69 Baselines"]
+    L["#24, #25 Lemmas"]
+```
 
 The questions in #62 come first, because they decide how capabilities are installed, narrowed and cut off. The baselines and the lemmas do not depend on the seL4 work and can start at any time.
