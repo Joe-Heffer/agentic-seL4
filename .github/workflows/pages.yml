@@ -19,6 +19,8 @@ on:
       - "agentlog/README.md"
       - "benchmarks/README.md"
       - "experiments/**/README.md"
+      - "videos/README.md"
+      - "scripts/fetch-videos.sh"
       - ".github/workflows/pages.yml"
   pull_request:
     paths:
@@ -35,6 +37,8 @@ on:
       - "agentlog/README.md"
       - "benchmarks/README.md"
       - "experiments/**/README.md"
+      - "videos/README.md"
+      - "scripts/fetch-videos.sh"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -61,6 +65,9 @@ jobs:
 
       - name: Install MkDocs dependencies
         run: pip install -r docs-site/requirements.txt
+
+      - name: Download the primer videos
+        run: scripts/fetch-videos.sh
 
       - name: Validate, stage and build documentation site
         run: python3 scripts/build_docs.py build --strict

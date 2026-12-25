@@ -1,0 +1,73 @@
+WEBVTT
+
+00:00:00.600 --> 00:00:01.400
+Part three.
+
+00:00:01.799 --> 00:00:03.480
+The keeper of the keys.
+
+00:00:04.290 --> 00:00:07.170
+What an agent needs changes as it works.
+
+00:00:07.250 --> 00:00:11.570
+It may need a file for one step, and should lose it before the next.
+
+00:00:12.380 --> 00:00:17.740
+Common seL4 toolkits fix who can reach what when the system is built.
+
+00:00:17.900 --> 00:00:22.860
+This repository designs a small program that can change it while the agent runs.
+
+00:00:22.940 --> 00:00:25.660
+It is called the capability monitor.
+
+00:00:26.470 --> 00:00:30.589
+The monitor keeps the original of every key the agent is given.
+
+00:00:30.749 --> 00:00:33.950
+A second program, the supervisor, looks at the
+
+00:00:33.950 --> 00:00:36.509
+task and asks the monitor for changes.
+
+00:00:37.320 --> 00:00:39.239
+There are six requests.
+
+00:00:39.720 --> 00:00:42.599
+Grant shares some memory or a file store.
+
+00:00:42.800 --> 00:00:45.080
+Mint gives a key to a tool.
+
+00:00:45.280 --> 00:00:48.040
+Narrow removes some of a key’s rights.
+
+00:00:48.199 --> 00:00:50.519
+Revoke takes the key away.
+
+00:00:50.599 --> 00:00:54.760
+Taint marks the agent as having seen something confidential.
+
+00:00:55.000 --> 00:00:58.680
+And declassify opens a guarded way out.
+
+00:00:59.490 --> 00:01:02.050
+The agent might fool the supervisor.
+
+00:01:02.210 --> 00:01:05.410
+So the monitor does not trust the supervisor either.
+
+00:01:05.490 --> 00:01:09.890
+A request that would break the rules is refused, whoever asks.
+
+00:01:10.700 --> 00:01:13.100
+That keeps the trusted part small.
+
+00:01:13.180 --> 00:01:17.580
+It is the kernel, the monitor, and a few simple tool programs.
+
+00:01:17.740 --> 00:01:21.100
+The agent and its supervisor are outside it.
+
+00:01:21.140 --> 00:01:24.540
+The monitor’s next job is to keep track of secrets.
