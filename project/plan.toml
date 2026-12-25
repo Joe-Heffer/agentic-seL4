@@ -550,11 +550,19 @@ id = "THM-08"
 name = "sanitised_declassification"
 theory = "Agentic_Declassification"
 invariant = "I8"
-summary = "Labelled data reaches an external service only through a trusted sanitiser, under a bounded-deducibility policy. Assumes that no other domain holds the capability behind a call in flight."
+summary = "If a step by a domain tainted above an observer changes what the observer sees, the change is one message that a sanitiser accepted. Assumes that no other domain holds the capability behind a call in flight."
 dynamic_policy = true
 witness = "sanitised_declassification_nonvacuous"
-status = "stated"
-proved_by = "none"
+status = "proved"
+proved_by = "ai-assisted"
+provenance = "proofs/provenance/thm-08.toml"
+
+[theorem.hypotheses]
+"sys_ok g s" = "needed_sys_ok"
+"sole_caller s" = "needed_sole_caller"
+"tight_config g" = "needed_tight_config"
+'\<not> y_taint s p \<subseteq> L' = "needed_above_observer"
+'\<not> ylow g L s (ystep g prog (Go p) s)' = "needed_visible_change"
 
 [[theorem]]
 id = "THM-09"

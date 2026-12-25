@@ -18,6 +18,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `theories/Agentic_Dynamic_Flow.thy` | Non-interference while permissions change after boot (`THM-12`), with its witness and a proved counterexample | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Flow_System.thy` | The same rules in the form that `THM-08` to `THM-10` use | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Flow_View.thy`, `theories/Agentic_Flow_Bridge.thy` | Every run of the semantics is a run of the flow system | Checked by `Isabelle2025-2` |
+| `theories/Agentic_Declassification.thy` | A domain above an observer can show it only what a sanitiser accepted (`THM-08`), with its witness | Checked by `Isabelle2025-2` |
 | `theories/Agentic_Checks.thy` | Restates each proved theorem, shows that each hypothesis is needed, and checks that none depends on an oracle | Checked by `Isabelle2025-2` |
 | `statements/` | Generated text of each proved theorem and the definitions it depends on (`make statements`) | Checked by `audit.py` and `make check-proofs` |
 | `planted_errors.toml`, `planted.py` | Deliberate errors that a proof or test must catch (`make check-planted`) | Working |
@@ -26,7 +27,7 @@ Strand 2: the [Isabelle/HOL](https://isabelle.in.tum.de/) proofs that the sandbo
 | `crosscheck_cases/`, `crosscheck_planted.toml` | Extra edge-case scenarios, and deliberate errors that the comparison must catch | Working |
 | `docker/` | Containerised headless `isabelle server` worker pool with pre-built heaps | Working |
 | `../hpc/stanage/` | Reproducible Slurm + Apptainer workflows for University of Sheffield Stanage HPC (heap builds, CPU/GPU prover pools) | Working |
-| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | `THM-01` to `THM-07`, and `THM-12` |
+| `provenance/` | TOML provenance records for AI-generated proofs (metric AI5) | `THM-01` to `THM-08`, and `THM-12` |
 | `prover/` | Snippet checker, premise search, proof orchestrator, failure taxonomy, Isabelle/LLM backends and ablation evaluator | Working (mock backend + `IsabelleServerBackend` / `IsabelleServerPool`) |
 | `audit.py` | Static auditor for axioms, ML blocks, `ML_file`, `sorry`/`oops`, theorem status, non-vacuity witnesses, session membership, statements, hypotheses and provenance | Working |
 | `ml_guard.py` | The part of the audit that rejects ML in theories, apart from the reviewed blocks of `Agentic_Checks.thy` | Working |

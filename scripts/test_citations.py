@@ -49,6 +49,10 @@ class GenerateTests(unittest.TestCase):
             f"a\n{citations.START}\n\n{line}\n\n{citations.END}\nb\n",
         )
 
+    def test_month_goes_before_the_year(self):
+        fields = citations.read_bib(BIB.replace("  year", "  month = {April},\n  year"))[0]
+        self.assertIn("*Venue*, April 2001.", citations.format_entry(fields))
+
     def test_others_become_et_al(self):
         self.assertEqual(citations.format_authors("Author, A. and others"), "A. Author et al")
 
