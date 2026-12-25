@@ -131,6 +131,7 @@ bool agentic_plat_resume(agentic_pd_id_t pd)
     return tcbs[pd] != seL4_CapNull && seL4_TCB_Resume(tcbs[pd]) == seL4_NoError;
 }
 
+/* Fill the holder's slots for these rights. On failure the first may be filled. */
 static bool copy_endpoint_slots(const struct cspace *c, seL4_CPtr middle, uint32_t slot,
                                 uint32_t rights)
 {
@@ -315,8 +316,8 @@ bool agentic_plat_revoke(agentic_pd_id_t holder, uint32_t slot)
 
 /* Replace an endpoint capability with fewer rights. `narrow` revokes the
  * intermediate copy so descendants go too; `cut_off` deletes only the holder's
- * slot so copies stay. The core suspends the holder first when removing write
- * or call. If the final Copy fails, the holder is left with less access and
+ * two slots so copies stay. The core suspends the holder first when removing write
+ * or call. If a Copy fails, the holder is left with less access and
  * stays suspended. */
 static bool replace_endpoint(agentic_pd_id_t holder, uint32_t slot, uint32_t rights,
                              bool revoke_descendants)

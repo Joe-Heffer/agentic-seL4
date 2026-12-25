@@ -48,6 +48,7 @@ fs: queued requests delivered after revoke: 0x0
 agent: its queued call after revoke: no such capability, kernel error 2
 agent: still runs: 0x0
 supervisor: mints that failed part-way: 5
+fs: calls after them: no such capability, kernel error 2
 supervisor: mint after them: status 0, value 1
 supervisor: revoke, server silent: status 6, value 0
 spare client: stopped
@@ -154,7 +155,9 @@ supervisor: narrow to write, call in flight: status 0, value 0
 agent: its call narrowed to write: no such capability, kernel error 2
 next client: waiting after write narrow: tool status 0, value 0x0
 agent: still runs after write narrow: 0x0
+agent that calls through its send slot: stopped
 supervisor: revoke the narrowed call's cap: status 0, value 0
+agent: its call through the send slot: no such capability, kernel error 2
 supervisor: declassify non-sanitiser: status 1, value 0
 supervisor: mint on sanitiser: status 1, value 0
 supervisor: mint for taint cut-off: status 0, value 15

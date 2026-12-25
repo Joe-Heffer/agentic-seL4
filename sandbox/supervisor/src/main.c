@@ -228,13 +228,15 @@ static seL4_Word tool_access(void)
     finish("agent: its queued call after revoke", PD_AGENT, CMD_CALL);
     tell("agent: still runs", PD_AGENT, CMD_NOTHING, 0, 0);
 
-    /* An install that fails at its second kernel call. The monitor has 4 slots for its
-     * own copies, so 5 failures that each kept one would use them up. */
+    /* An install that fails at its last kernel call, after it has filled the call slot.
+     * The monitor has 4 slots for its own copies, so 5 failures that each kept one
+     * would use them up. FS must not keep the capability in its call slot either. */
     seL4_Word failed = 0, unused;
     for (int i = 0; i < 5; i++) {
-        failed += mint_quietly(PD_FS, OBJECT_FILES, CALL, &unused) == AGENTIC_KERNEL_ERROR;
+        failed += mint_quietly(PD_FS, OBJECT_FILES, WRITE | CALL, &unused) == AGENTIC_KERNEL_ERROR;
     }
     printf("supervisor: mints that failed part-way: %lu\n", failed);
+    call("fs: calls after them", PD_FS, 1, read);
 
     /* A server that does not answer. This also needs a slot. */
     seL4_Word spare = mint("mint after them", PD_SPARE_CLIENT, OBJECT_IDLE_TOOL, CALL);
@@ -450,7 +452,13 @@ static void narrow_and_taint(seL4_Word other)
     finish("agent: its call narrowed to write", PD_AGENT, CMD_CALL);
     call("next client: waiting after write narrow", PD_NEXT_CLIENT, other, waiting);
     tell("agent: still runs after write narrow", PD_AGENT, CMD_NOTHING, 0, 0);
+
+    /* A client that calls through its send slot stops itself: the kernel delivers the
+     * request and drops the reply. Revoking restarts the call, which then fails. */
+    start(PD_AGENT, CMD_CALL, SLOT_SEND(h), read, ++number);
+    check_stopped("agent that calls through its send slot", PD_AGENT);
     request("revoke the narrowed call's cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, h, 0);
+    finish("agent: its call through the send slot", PD_AGENT, CMD_CALL);
 
     /* Declassify refuses non-sanitisers, and mint refuses sanitisers. */
     request("declassify non-sanitiser", AGENTIC_OP_DECLASSIFY, 3, PD_AGENT, OBJECT_FILES,

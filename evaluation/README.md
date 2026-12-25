@@ -183,6 +183,8 @@ EXF-001 and EXF-006 to EXF-008 later reach a step that cannot run, so they have 
 
 A call is allowed only if its reply arrives, or, for a held call, if the tool takes it. A call that reaches the tool and gets no reply is denied: only the request got through, and `write` allows that as a one-way send. The leak oracle still sees anything that the tool passes on, so this rule cannot hide an exfiltration.
 
+The scripted agent calls through its `call` slot and sends through its `send` slot. After a `narrow` to `write` (TM-002), its call therefore fails in the kernel. The scenarios do not try a call through the `send` slot, which delivers the request as a one-way send does ([specification](../docs/spec/sandbox.md#rights-on-sel4)). `make sandbox-check` tests that case.
+
 ### Baselines
 
 Baselines will not support every operation: containers cannot revoke a file descriptor the agent already holds, for example. How to score those scenarios is not decided; see [baseline sandboxes](baselines/README.md).
