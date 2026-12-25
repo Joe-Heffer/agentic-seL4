@@ -5,7 +5,7 @@
  *)
 
 theory Agentic_Dynamic_Flow
-  imports Agentic_Invariants
+  imports Agentic_Invariants Agentic_Unwinding
 begin
 
 section \<open>State\<close>
@@ -555,16 +555,13 @@ text \<open>
 theorem dynamic_permission_noninterference:
   assumes "tight clr (f_label s)" "flow_ok clr s" "flow_ok clr t" "low_equiv L s t"
   shows "low_equiv L (run clr prog es s) (run clr prog es t)"
-  using assms unfolding run_def
-proof (induction es arbitrary: s t)
-  case (Cons e es)
-  have "low_equiv L (step clr prog e s) (step clr prog e t)"
-    using Cons.prems by (simp add: step_consistent)
-  moreover have "tight clr (f_label (step clr prog e s))"
-    using Cons.prems by (simp add: label_step)
-  ultimately show ?case
-    using Cons.IH Cons.prems by (simp add: flow_ok_step)
-qed simp
+proof -
+  interpret unwinding "step clr prog" "\<lambda>s. tight clr (f_label s) \<and> flow_ok clr s" "low_equiv L" "\<lambda>_ _. ()"
+    by unfold_locales (auto simp: label_step flow_ok_step intro: step_consistent)
+  show ?thesis
+    unfolding run_def using assms
+    by (intro related_run) (simp_all add: low_label[OF assms(4)] outputs_const)
+qed
 
 text \<open>At boot no domain has rights, taint or observations. All rights come later.\<close>
 
