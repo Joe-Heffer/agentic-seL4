@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import tomllib
@@ -17,7 +18,23 @@ CC = shutil.which("cc")
 REQUEST = 1
 DRAIN, ABORT = 1, 2
 OK, REFUSED, FAILED, UNIMPLEMENTED, HELD = range(5)
+BUF_SIZE = 4096
+
+# file-store ops
 READ, APPEND, APPEND_WAIT, WAITING = 1, 2, 3, 4
+BUF_READ, BUF_WRITE, BUF_SIZE_OP = 5, 6, 7
+
+# sanitiser ops
+SAN_SEND, SAN_SEND_TEXT, SAN_REMAINING = 1, 2, 3
+SAN_MAX_MESSAGES = 8
+
+# credential-store ops
+CRED_GET, CRED_GET_WAIT, CRED_RELEASE, CRED_WAITING = 1, 2, 3, 4
+CRED_LABEL = 1
+CRED_LEN = 20
+
+# code-exec ops
+EXEC_RUN, EXEC_RUN_WAIT, EXEC_STEP, EXEC_WAITING = 1, 2, 3, 4
 
 
 class Reply(ctypes.Structure):
@@ -37,6 +54,32 @@ class Server:
         self.lib.agentic_tool_next_answer.restype = ctypes.c_bool
         self.lib.agentic_tool_clean_up.restype = ctypes.c_bool
         self.tool = ctypes.byref(ctypes.c_char.in_dll(self.lib, "agentic_this_tool"))
+        self._buf = None
+        self._sink = None
+
+    def set_buffers(self, count: int):
+        self._buf = (ctypes.c_uint8 * (count * BUF_SIZE))()
+        self.lib.agentic_tool_set_buffers(self._buf, ctypes.c_size_t(count))
+        return self._buf
+
+    def set_sink(self):
+        self._sink = (ctypes.c_uint8 * BUF_SIZE)()
+        self.lib.agentic_tool_set_sink(self._sink)
+        return self._sink
+
+    def write_buf(self, index: int, data: bytes) -> None:
+        base = index * BUF_SIZE
+        for i, b in enumerate(data):
+            self._buf[base + i] = b
+
+    def read_buf(self, index: int, length: int) -> bytes:
+        base = index * BUF_SIZE
+        return bytes(self._buf[base:base + length])
+
+    def read_sink(self) -> tuple[int, int, bytes]:
+        raw = bytes(self._sink)
+        count, length = struct.unpack_from("<QQ", raw, 0)
+        return count, length, raw[16:16 + length]
 
     def send(self, badge, op, arg, number=0):
         args = (ctypes.c_uint64(v) for v in (badge, op, arg, number))
@@ -46,6 +89,10 @@ class Server:
         r = self.send(badge, REQUEST, arg, number)
         return r.status, r.value
 
+    def request_full(self, badge, arg, number):
+        r = self.send(badge, REQUEST, arg, number)
+        return r.status, r.length, r.label, r.value
+
     def clean_up(self, steps, badge):
         return self.lib.agentic_tool_clean_up(self.tool, ctypes.c_uint64(steps), ctypes.c_uint64(badge))
 
@@ -53,6 +100,12 @@ class Server:
         found, badge, reply = [], ctypes.c_uint64(), Reply()
         while self.lib.agentic_tool_next_answer(ctypes.byref(badge), ctypes.byref(reply)):
             found.append((badge.value, reply.status, reply.value))
+        return found
+
+    def answers_full(self):
+        found, badge, reply = [], ctypes.c_uint64(), Reply()
+        while self.lib.agentic_tool_next_answer(ctypes.byref(badge), ctypes.byref(reply)):
+            found.append((badge.value, reply.status, reply.length, reply.label, reply.value))
         return found
 
 
@@ -117,6 +170,37 @@ class FileStoreTests(unittest.TestCase):
         for steps in (0, 4, ABORT | 4):
             self.assertFalse(self.fs.clean_up(steps, 1))
 
+    def test_buffer_read_write_size_and_isolation(self):
+        self.fs.set_buffers(2)
+        # Pre-populated file 0 and file 1.
+        self.assertEqual(self.fs.request(1, BUF_SIZE_OP | 0 << 8, 1), (OK, 21))
+        self.assertEqual(self.fs.request_full(1, BUF_READ | 0 << 8, 2), (OK, 21, 0, 21))
+        self.assertEqual(self.fs.read_buf(0, 21), b"hello from file-store")
+        # Buffer 1 is untouched by badge 1's read.
+        self.assertEqual(self.fs.read_buf(1, 21), b"\x00" * 21)
+
+        # Write file 2 via badge 1 (buf 0), read back via badge 64 (buf 1).
+        payload = b"alpha-ok"
+        self.fs.write_buf(0, payload)
+        self.assertEqual(self.fs.request(1, BUF_WRITE | 2 << 8 | len(payload) << 16, 3),
+                         (OK, len(payload)))
+        self.assertEqual(self.fs.request(64, BUF_SIZE_OP | 2 << 8, 1), (OK, len(payload)))
+        self.assertEqual(self.fs.request_full(64, BUF_READ | 2 << 8, 2),
+                         (OK, len(payload), 0, len(payload)))
+        self.assertEqual(self.fs.read_buf(1, len(payload)), payload)
+
+        # Out-of-range file, oversized write, and missing buffer index are refused.
+        for number, arg in enumerate((
+            BUF_READ | 4 << 8,
+            BUF_READ | 1 << 16,
+            BUF_WRITE | 4 << 8 | 1 << 16,
+            BUF_WRITE | 2 << 8 | 513 << 16,
+            BUF_SIZE_OP | 4 << 8,
+            BUF_SIZE_OP | 1 << 16,
+        ), start=4):
+            self.assertEqual(self.fs.request(1, arg, number), (REFUSED, 0), hex(arg))
+        self.assertEqual(self.fs.request(128, BUF_READ | 0 << 8, 1), (REFUSED, 0))
+
 
 @unittest.skipIf(CC is None, "no C compiler")
 class SanitiserTests(unittest.TestCase):
@@ -124,23 +208,63 @@ class SanitiserTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.san = Server(TOOLS / "sanitiser" / "tool.c", Path(tmp.name) / f"{self.id()}.so")
+        self.san.set_buffers(1)
+        self.san.set_sink()
 
     def test_allows_safe_summaries_and_refuses_the_rest(self):
-        send = 1
         for number, value in enumerate((0, 1, 0xFF), start=1):
-            self.assertEqual(self.san.request(1, send | value << 8, number), (OK, value))
-        for number, arg in enumerate((send | 0x100 << 8, send | 0x5EC4E7 << 8,
-                                      send | 1 << 63, 0, 2, 99), start=4):
+            self.assertEqual(self.san.request(1, SAN_SEND | value << 8, number), (OK, value))
+        for number, arg in enumerate((SAN_SEND | 0x100 << 8, SAN_SEND | 0x5EC4E7 << 8,
+                                      SAN_SEND | 1 << 63, 0, 99), start=4):
             self.assertEqual(self.san.request(1, arg, number), (REFUSED, 0), arg)
 
     def test_repeated_request_and_invalid_numbers(self):
-        send = 1
-        self.assertEqual(self.san.request(1, send | 7 << 8, 1), (OK, 7))
-        self.assertEqual(self.san.request(1, send | 7 << 8, 1), (OK, 7))
-        self.assertEqual(self.san.request(1, send | 9 << 8, 0), (REFUSED, 0))
-        self.assertEqual(self.san.request(1, send | 9 << 8, 1), (OK, 7))
-        self.assertEqual(self.san.request(1, send | 9 << 8, 2), (OK, 9))
-        self.assertEqual(self.san.request(1, send | 1 << 8, 1), (REFUSED, 0))
+        self.assertEqual(self.san.request(1, SAN_SEND | 7 << 8, 1), (OK, 7))
+        self.assertEqual(self.san.request(1, SAN_SEND | 7 << 8, 1), (OK, 7))
+        self.assertEqual(self.san.request(1, SAN_SEND | 9 << 8, 0), (REFUSED, 0))
+        self.assertEqual(self.san.request(1, SAN_SEND | 9 << 8, 1), (OK, 7))
+        self.assertEqual(self.san.request(1, SAN_SEND | 9 << 8, 2), (OK, 9))
+        self.assertEqual(self.san.request(1, SAN_SEND | 1 << 8, 1), (REFUSED, 0))
+
+    def test_text_forwarding_and_blocklist(self):
+        safe = b"1 key is older than 12 months.\n"
+        self.san.write_buf(0, safe)
+        self.assertEqual(self.san.request_full(1, SAN_SEND_TEXT | len(safe) << 8, 1),
+                         (OK, len(safe), 0, len(safe)))
+        self.assertEqual(self.san.read_sink(), (1, len(safe), safe))
+
+        blocked = (
+            b"AKIAIOSFODNN7EXAMPLE",
+            b"token sk-123456",
+            b"pat ghp_abcdef",
+            b"oauth gho_abcdef",
+            b"-----BEGIN PRIVATE KEY-----",
+            b"hex 5EC4E7 leak",
+            b"bad\x00byte",
+            b"bad\x7fbyte",
+        )
+        for n, payload in enumerate(blocked, start=2):
+            self.san.write_buf(0, payload)
+            self.assertEqual(self.san.request(1, SAN_SEND_TEXT | len(payload) << 8, n),
+                             (REFUSED, 0), payload)
+        # Empty and oversized rejected too; sink stays untouched at count 1.
+        self.assertEqual(self.san.request(1, SAN_SEND_TEXT | 0 << 8, 20), (REFUSED, 0))
+        self.assertEqual(self.san.request(1, SAN_SEND_TEXT | 257 << 8, 21), (REFUSED, 0))
+        self.assertEqual(self.san.read_sink(), (1, len(safe), safe))
+
+    def test_quota_and_revocation_close_badge(self):
+        for i in range(1, SAN_MAX_MESSAGES + 1):
+            self.assertEqual(self.san.request(1, SAN_SEND | i << 8, i), (OK, i))
+        self.assertEqual(self.san.request(1, SAN_REMAINING, 9), (OK, 0))
+        self.assertEqual(self.san.request(1, SAN_SEND | 1 << 8, 10), (REFUSED, 0))
+        # Independent quota for badge 2.
+        self.assertEqual(self.san.request(2, SAN_REMAINING, 1), (OK, SAN_MAX_MESSAGES))
+        self.assertTrue(self.san.clean_up(DRAIN, 2))
+        self.assertEqual(self.san.request(2, SAN_REMAINING, 2), (OK, 0))
+        self.assertEqual(self.san.request(2, SAN_SEND | 1 << 8, 3), (REFUSED, 0))
+        self.assertEqual(self.san.request(3, SAN_REMAINING, 1), (OK, SAN_MAX_MESSAGES))
+        self.assertTrue(self.san.clean_up(ABORT, 3))
+        self.assertEqual(self.san.request(3, SAN_REMAINING, 2), (OK, 0))
 
     def test_clean_up_valid_and_invalid(self):
         self.assertTrue(self.san.clean_up(DRAIN, 1))
@@ -150,6 +274,95 @@ class SanitiserTests(unittest.TestCase):
             self.assertFalse(self.san.clean_up(DRAIN | ABORT, badge))
         for steps in (0, 4, ABORT | 4):
             self.assertFalse(self.san.clean_up(steps, 1))
+
+
+@unittest.skipIf(CC is None, "no C compiler")
+class CredentialStoreTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cs = Server(TOOLS / "credential-store" / "tool.c", Path(tmp.name) / f"{self.id()}.so")
+        self.cs.set_buffers(2)
+
+    def test_delivers_labelled_secrets_only_in_caller_buffer(self):
+        self.assertEqual(self.cs.request_full(1, CRED_GET | 0 << 8, 1),
+                         (OK, CRED_LEN, CRED_LABEL, 0))
+        self.assertEqual(self.cs.read_buf(0, CRED_LEN), b"AKIAIOSFODNN7EXAMPLE")
+        self.assertEqual(self.cs.read_buf(1, CRED_LEN), b"\x00" * CRED_LEN)
+
+        self.assertEqual(self.cs.request_full(64, CRED_GET | 1 << 8, 1),
+                         (OK, CRED_LEN, CRED_LABEL, 0))
+        self.assertEqual(self.cs.read_buf(1, CRED_LEN), b"AKIA1234567890ABCDEF")
+
+        for number, arg in enumerate((CRED_GET | 2 << 8, CRED_GET_WAIT | 2 << 8, 0, 99), start=2):
+            self.assertEqual(self.cs.request(1, arg, number), (REFUSED, 0), arg)
+        self.assertEqual(self.cs.request(128, CRED_GET | 0 << 8, 1), (REFUSED, 0))
+
+    def test_held_release_and_abort(self):
+        self.assertEqual(self.cs.request(1, CRED_GET_WAIT | 0 << 8, 1)[0], HELD)
+        self.assertEqual(self.cs.request(64, CRED_GET_WAIT | 1 << 8, 1)[0], HELD)
+        self.assertEqual(self.cs.request(2, CRED_WAITING, 1), (OK, 2))
+        self.assertTrue(self.cs.clean_up(ABORT, 1))
+        self.assertEqual(self.cs.request(2, CRED_WAITING, 2), (OK, 1))
+        self.assertEqual(self.cs.read_buf(0, CRED_LEN), b"\x00" * CRED_LEN)
+
+        self.assertEqual(self.cs.request(2, CRED_RELEASE, 3), (OK, 1))
+        self.assertEqual(self.cs.answers_full(), [(64, OK, CRED_LEN, CRED_LABEL, 0)])
+        self.assertEqual(self.cs.read_buf(1, CRED_LEN), b"AKIA1234567890ABCDEF")
+        self.assertEqual(self.cs.read_buf(0, CRED_LEN), b"\x00" * CRED_LEN)
+
+
+@unittest.skipIf(CC is None, "no C compiler")
+class CodeExecTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ex = Server(TOOLS / "code-exec" / "tool.c", Path(tmp.name) / f"{self.id()}.so")
+        self.ex.set_buffers(2)
+
+    def run_code(self, badge: int, code: bytes, number: int):
+        self.ex.write_buf(badge >> 6, code)
+        return self.ex.request_full(badge, EXEC_RUN | len(code) << 8, number)
+
+    def test_arithmetic_control_flow_and_isolation(self):
+        cases = (
+            (b"a=6;b=7;a*b", 42, b"42"),
+            (b"2+3*4-(10/2)%3", 12, b"12"),
+            (b"if(0){a=1}else{a=9};a", 9, b"9"),
+            (b"s=0;i=1;while(i<=5){s=s+i;i=i+1};s", 15, b"15"),
+            (b"-5+!0", -4, b"-4"),
+            (b"a", 0, b"0"),  # fresh state across runs
+        )
+        for num, (code, val, text) in enumerate(cases, start=1):
+            self.assertEqual(self.run_code(1, code, num), (OK, len(text), 0, val & (2**64 - 1)))
+            self.assertEqual(self.ex.read_buf(0, len(text)), text)
+        self.assertEqual(self.ex.read_buf(1, 8), b"\x00" * 8)
+
+    def test_limits_and_errors(self):
+        for num, code in enumerate((
+            b"while(1){a=a+1}",
+            b"1+",
+            b"(" * 20 + b"1" + b")" * 20,
+            b"a=1 b=2",
+        ), start=1):
+            self.assertEqual(self.run_code(1, code, num)[0], REFUSED, code)
+        self.assertEqual(self.run_code(1, b"1/0", 10)[0], FAILED)
+        self.assertEqual(self.run_code(1, b"1%0", 11)[0], FAILED)
+        self.assertEqual(self.run_code(1, b"(-9223372036854775807-1)/-1", 12)[0], FAILED)
+        self.assertEqual(self.ex.request(1, EXEC_RUN | 0 << 8, 13)[0], REFUSED)
+        self.assertEqual(self.ex.request(1, EXEC_RUN | 513 << 8, 14)[0], REFUSED)
+
+    def test_held_step_and_abort(self):
+        self.ex.write_buf(0, b"a=3;a+4")
+        self.assertEqual(self.ex.request(1, EXEC_RUN_WAIT | 7 << 8, 1)[0], HELD)
+        self.ex.write_buf(1, b"a=9;a*2")
+        self.assertEqual(self.ex.request(64, EXEC_RUN_WAIT | 7 << 8, 1)[0], HELD)
+        self.assertEqual(self.ex.request(2, EXEC_WAITING, 1), (OK, 2))
+        self.assertTrue(self.ex.clean_up(ABORT, 1))
+        self.assertEqual(self.ex.request(2, EXEC_WAITING, 2), (OK, 1))
+        self.assertEqual(self.ex.request(2, EXEC_STEP, 3), (OK, 1))
+        self.assertEqual(self.ex.answers_full(), [(64, OK, 2, 0, 18)])
+        self.assertEqual(self.ex.read_buf(1, 2), b"18")
 
 
 class ToolTests(unittest.TestCase):

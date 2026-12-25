@@ -62,6 +62,19 @@ int main(int argc, char **argv)
     endpoint = (seL4_CPtr)strtoul(argv[0], NULL, 10);
     replies = (seL4_CPtr)strtoul(argv[1], NULL, 10);
     box = (struct agentic_tool_mailbox *)strtoul(argv[2], NULL, 10);
+    if (argc >= 5) {
+        uintptr_t buf_vaddr = (uintptr_t)strtoul(argv[3], NULL, 10);
+        size_t buf_count = (size_t)strtoul(argv[4], NULL, 10);
+        if (buf_vaddr != 0 && buf_count != 0) {
+            agentic_tool_set_buffers((void *)buf_vaddr, buf_count);
+        }
+    }
+    if (argc >= 6) {
+        uintptr_t sink_vaddr = (uintptr_t)strtoul(argv[5], NULL, 10);
+        if (sink_vaddr != 0) {
+            agentic_tool_set_sink((void *)sink_vaddr);
+        }
+    }
     info = seL4_Recv(endpoint, &badge);
     for (;;) {
         /* The kernel delivers this before any request that is queued. Nobody waits

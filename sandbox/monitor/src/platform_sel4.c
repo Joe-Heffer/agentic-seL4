@@ -1,9 +1,8 @@
 /*
  * Kernel calls for the monitor core.
  *
- * SKELETON. Buffers, tool and sanitiser endpoints, narrow and cut-off are
- * implemented. Stores report failure, so the core refuses to issue a
- * capability to one.
+ * Buffers, stores, tool and sanitiser endpoints, narrow and cut-off are
+ * implemented.
  */
 
 #include <stddef.h>
@@ -17,18 +16,28 @@
 /* One thread for each domain for now. */
 static seL4_CPtr tcbs[AGENTIC_MAX_PDS];
 
-/* Buffers. No other domain ever holds a capability to a frame, so removing the
- * mapping removes all access. */
+/* Buffers and stores. No other domain ever holds a capability to a frame, so
+ * removing the mapping removes all access. */
 struct mapping {
-    seL4_CPtr frame; /* seL4_CapNull if the domain may not have the buffer */
+    seL4_CPtr frame; /* seL4_CapNull if the domain may not have the object */
     seL4_CPtr vspace;
     seL4_Word vaddr;
 };
 static struct mapping mappings[AGENTIC_MAX_OBJECTS][AGENTIC_MAX_PDS];
-static volatile seL4_Word *views[AGENTIC_MAX_OBJECTS];
+static volatile seL4_Word *views[AGENTIC_MAX_OBJECTS]; /* buffers only */
+static bool stores[AGENTIC_MAX_OBJECTS];
 
 /* Slots that name a grant of a buffer. There is no capability behind them. */
 static bool buffer_slots[AGENTIC_MAX_PDS][AGENTIC_MAX_SLOTS + 1u];
+
+/* Slots that name a grant of a store, with their live memory rights so the
+ * platform layer can map the union of live grants for each (domain, store). */
+struct store_slot {
+    bool live;
+    agentic_object_id_t object;
+    uint32_t rights;
+};
+static struct store_slot store_slots[AGENTIC_MAX_PDS][AGENTIC_MAX_SLOTS + 1u];
 
 /* Endpoints. The monitor's intermediate copy for each grant is the capability
  * that first carries the badge, which makes the holder's capability its child in
@@ -71,6 +80,13 @@ void agentic_plat_set_buffer(agentic_object_id_t object, void *view)
 {
     if (object < AGENTIC_MAX_OBJECTS) {
         views[object] = view;
+    }
+}
+
+void agentic_plat_set_store(agentic_object_id_t object)
+{
+    if (object < AGENTIC_MAX_OBJECTS) {
+        stores[object] = true;
     }
 }
 
@@ -152,8 +168,85 @@ static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr en
     return true;
 }
 
-/* A buffer needs no kernel call: `map` gives the access. The kernel's grant right
- * would let the holder pass capabilities on, so it is refused for everything. */
+static uint32_t store_union(agentic_pd_id_t holder, agentic_object_id_t object,
+                            uint32_t replace_slot, uint32_t replace_rights)
+{
+    uint32_t rights = 0;
+
+    for (uint32_t s = 1; s <= AGENTIC_MAX_SLOTS; s++) {
+        const struct store_slot *st = &store_slots[holder][s];
+        if (!st->live || st->object != object) {
+            continue;
+        }
+        rights |= (s == replace_slot) ? replace_rights : st->rights;
+    }
+    return rights;
+}
+
+static bool apply_store_mapping(agentic_pd_id_t holder, agentic_object_id_t object,
+                                uint32_t union_rights)
+{
+    if (union_rights == 0) {
+        return agentic_plat_unmap(holder, object);
+    }
+    if ((union_rights & AGENTIC_RIGHT_READ) == 0) {
+        /* Fail safe: unmap rather than leave write-only or stale wider access. */
+        (void)agentic_plat_unmap(holder, object);
+        return false;
+    }
+    return agentic_plat_map(holder, object, union_rights);
+}
+
+static bool install_store(agentic_pd_id_t holder, uint32_t slot, agentic_object_id_t object,
+                          uint32_t rights)
+{
+    if ((rights & (AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_GRANT)) != 0
+        || mappings[object][holder].frame == seL4_CapNull) {
+        return false;
+    }
+    uint32_t mem = rights & (AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE);
+    uint32_t next = store_union(holder, object, 0, 0) | mem;
+
+    if (next != 0 && (next & AGENTIC_RIGHT_READ) == 0) {
+        return false;
+    }
+    if (next != 0 && !agentic_plat_map(holder, object, next)) {
+        return false;
+    }
+    store_slots[holder][slot] = (struct store_slot){true, object, mem};
+    return true;
+}
+
+static bool replace_store(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
+{
+    if ((rights & (AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_GRANT)) != 0) {
+        return false;
+    }
+    agentic_object_id_t object = store_slots[holder][slot].object;
+    uint32_t mem = rights & (AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE);
+    uint32_t next = store_union(holder, object, slot, mem);
+
+    if (!apply_store_mapping(holder, object, next)) {
+        return false;
+    }
+    store_slots[holder][slot].rights = mem;
+    return true;
+}
+
+static bool revoke_store(agentic_pd_id_t holder, uint32_t slot)
+{
+    agentic_object_id_t object = store_slots[holder][slot].object;
+    uint32_t next = store_union(holder, object, slot, 0);
+    bool ok = apply_store_mapping(holder, object, next);
+
+    store_slots[holder][slot].live = false;
+    store_slots[holder][slot].rights = 0;
+    return ok;
+}
+
+/* A buffer needs no kernel call: `map` gives the access. A store maps the union
+ * of live grants immediately. The kernel's grant right would let the holder pass
+ * capabilities on, so it is refused for everything. */
 bool agentic_plat_install(agentic_pd_id_t holder, uint32_t slot, agentic_object_id_t object,
                           uint32_t rights, uint32_t badge)
 {
@@ -162,6 +255,9 @@ bool agentic_plat_install(agentic_pd_id_t holder, uint32_t slot, agentic_object_
     }
     if (endpoints[object].cptr != seL4_CapNull) {
         return install_endpoint(holder, slot, endpoints[object].cptr, rights, badge);
+    }
+    if (stores[object]) {
+        return install_store(holder, slot, object, rights);
     }
     if (views[object] == NULL || mappings[object][holder].frame == seL4_CapNull) {
         return false;
@@ -189,13 +285,17 @@ static bool revoke_endpoint(agentic_pd_id_t holder, uint32_t slot)
     return true;
 }
 
-/* The core calls `unmap` or `map` next for a buffer, to take the access away. */
+/* The core calls `unmap` or `map` next for a buffer, to take the access away.
+ * A store updates its mapping here and is never wiped. */
 bool agentic_plat_revoke(agentic_pd_id_t holder, uint32_t slot)
 {
     bool found = buffer_slots[holder][slot];
 
     if (intermediates[holder][slot] != seL4_CapNull) {
         return revoke_endpoint(holder, slot);
+    }
+    if (store_slots[holder][slot].live) {
+        return revoke_store(holder, slot);
     }
     buffer_slots[holder][slot] = false;
     return found;
@@ -243,6 +343,9 @@ bool agentic_plat_narrow(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
     if (intermediates[holder][slot] != seL4_CapNull) {
         return replace_endpoint(holder, slot, rights, true);
     }
+    if (store_slots[holder][slot].live) {
+        return replace_store(holder, slot, rights);
+    }
     /* The core calls `map` or `unmap` next with the union of live grants. */
     return buffer_slots[holder][slot] && (rights & (AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_GRANT)) == 0;
 }
@@ -251,6 +354,9 @@ bool agentic_plat_cut_off(agentic_pd_id_t holder, uint32_t slot, uint32_t rights
 {
     if (intermediates[holder][slot] != seL4_CapNull) {
         return replace_endpoint(holder, slot, rights, false);
+    }
+    if (store_slots[holder][slot].live) {
+        return replace_store(holder, slot, rights);
     }
     /* Used by both taint cut-off and change_client; `map` or `unmap` follows. */
     return buffer_slots[holder][slot] && (rights & (AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_GRANT)) == 0;

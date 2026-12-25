@@ -101,18 +101,18 @@ If the language model runs on a remote service, every prompt sent to it carries 
 
 | Operation | Effect | seL4 mechanism (to be confirmed in implementation) |
 | --- | --- | --- |
-| `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For buffers, the monitor maps its frame capability for that domain into the holder’s VSpace with the granted rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. How a store is reached is not designed yet |
+| `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For both buffers and stores, the monitor maps its frame capability for that domain into the holder’s VSpace with the union of live rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. Stores allow concurrent clients and are unmapped without wiping on revocation |
 | `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. On seL4 a badge is at most 255. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. | `seL4_CNode_Mint` with the badge and all rights into the monitor’s own CSpace (the intermediate copy), then `seL4_CNode_Copy` with fewer rights into the holder’s. If the second fails, the first is deleted |
-| `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, call `seL4_CNode_CancelBadgedSends` if neither `write` nor `call` remains, then copy reduced rights from the intermediate into the holder’s slot (left empty if none remain). For buffers, remap with the union of live rights or unmap if empty |
+| `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, call `seL4_CNode_CancelBadgedSends` if neither `write` nor `call` remains, then copy reduced rights from the intermediate into the holder’s slot (left empty if none remain). For buffers and stores, remap with the union of live rights or unmap if empty |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
-| `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For an endpoint cut-off, delete the holder’s slot only (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) and copy reduced rights from the intermediate if any remain. For a buffer, remap with the union of live rights or unmap if empty |
-| `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). A minimal sanitiser runs in QEMU. It accepts one-byte codes and forwards nothing. A tainted agent could send a secret one byte at a time, so the number of codes has to be limited before it forwards to a network domain (#68) |
+| `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For an endpoint cut-off, delete the holder’s slot only (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) and copy reduced rights from the intermediate if any remain. For a buffer or store, remap with the union of live rights or unmap if empty |
+| `declassify(holder, sanitiser, badge)` | Gives the holder a badged `call` capability to a sanitiser. This is the only route out for a tainted domain. | `seL4_CNode_Mint` on the sanitiser’s endpoint (and `seL4_CNode_Copy` from the monitor’s intermediate copy). The sanitiser copies text once from the client’s shared buffer (preventing time-of-check to time-of-use changes), enforces a printable ASCII allow-list, rejects known secret patterns, caps messages per badge (closed on `drain` or `abort`), and forwards approved output to a dedicated sink page |
 
 ### Rights on seL4
 
 The model’s rights do not all map safely to seL4’s. The platform layer refuses what it cannot give, and the monitor returns `AGENTIC_KERNEL_ERROR`.
 
-| Model | Buffer | Tool or sanitiser |
+| Model | Buffer or store | Tool or sanitiser |
 | --- | --- | --- |
 | `read` | Read | Refused: seL4’s read right would let the holder receive other clients’ messages |
 | `write` | Refused unless the domain’s grants to the buffer include `read`, because the hardware has no write-only mapping | Write |
@@ -175,11 +175,22 @@ Tools can also return labelled data (a credential store, an inbox). In the model
 * A tool with data under several labels has one endpoint for each label. The server is trusted to return only data that the endpoint’s label covers.
 * The cost is that a domain is tainted before it has read anything.
 
-This is not implemented. It changes `mint` in the model, the C core and the Isabelle semantics, and it relies on the cut-off for endpoints. Until then the seL4 system creates no tool with a label.
+This is not implemented. It changes `mint` in the model, the C core and the Isabelle semantics, and it relies on the cut-off for endpoints. Until then the seL4 system creates no tool with a label; `credential-store` delivers secrets solely through its `LABEL_CREDENTIALS` per-client buffers, so reading always taints via `grant`.
 
 ## Tool server protocol
 
 Agents and the monitor send tool servers the messages in [`tool.h`](../../sandbox/tools/include/agentic/tool.h): `request` from a client, and `drain` and `abort` from the monitor. Clients use the server’s endpoint, with badges up to 255. The monitor uses a notification and a [mailbox](#waiting-for-a-tool-server), and its signals arrive with badge 256, which no client can have. A client therefore cannot ask for a `drain` or `abort`. A server that does not implement `drain` or `abort` says so, and the clean-up fails.
+
+### Local tool protection domains
+
+Each local tool runs in its own protection domain, selects per-client shared buffers by the top two bits of the 8-bit badge (`badge >> 6`), and shares the tool runtime (`sandbox/tools/common/dispatch.c`: 121 non-blank lines; `sandbox/tools/common/main.c`: 105 non-blank lines).
+
+| Tool | Role | Trusted for | Size (`tool.c`) |
+| --- | --- | --- | --- |
+| `file-store` | Workspace files and append-only log, transferring files through per-client shared buffers | Clean-up when told (outside TCB for containment) | 119 non-blank lines |
+| `credential-store` | Fixed labelled credentials delivered solely through `LABEL_CREDENTIALS` per-client buffers (never in reply registers) | Secret isolation and labelling (counted in P3) | 112 non-blank lines |
+| `sanitiser` | Single-copy TOCTOU-safe text filter, printable ASCII allow-list, secret blocklist, per-badge quota, and sink-page forwarder | Confidentiality at the application layer (counted in P3) | 194 non-blank lines |
+| `code-exec` | Self-contained, zero-allocation C11 bounded imperative interpreter with fresh state, nesting limit (16), and step fuel (1024) | Clean-up when told (outside TCB for containment; no capabilities beyond its endpoint and buffers) | 642 non-blank lines |
 
 ### Calls that are repeated
 

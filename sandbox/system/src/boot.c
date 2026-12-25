@@ -29,8 +29,8 @@
 #include <agentic/system.h>
 #include <agentic/tool.h>
 
-#define POOL_SIZE (BIT(seL4_PageBits) * 20)
-#define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 200)
+#define POOL_SIZE (BIT(seL4_PageBits) * 64)
+#define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 512)
 #define PRIORITY_SUPERVISOR (AGENTIC_PRIORITY_TOOL + 1)
 #define PRIORITY_AGENT (AGENTIC_PRIORITY_TOOL - 1)
 /* Below the others, so that when it runs, they have all blocked. The check relies
@@ -168,8 +168,9 @@ static void create_tool_server(agentic_pd_id_t pd, agentic_object_id_t object, c
     ZF_LOGF_IFERR(error, "cannot give %s its reply CNode", name);
 }
 
-/* Let a domain have the buffer, without giving it access yet. */
-static void add_frame(agentic_object_id_t object, seL4_CPtr original, agentic_pd_id_t pd)
+/* Let a domain have the buffer or store, without giving it access yet. */
+static void add_frame(agentic_object_id_t object, seL4_CPtr original, agentic_pd_id_t pd,
+                      seL4_Word vaddr)
 {
     seL4_CPtr vspace_root = processes[pd].pd.cptr;
     seL4_CPtr frame = new_slot();
@@ -179,22 +180,22 @@ static void add_frame(agentic_object_id_t object, seL4_CPtr original, agentic_pd
 
     /* Page_Map replaces whatever is mapped at the address without an error, so
      * keep the library away from it. */
-    reservation_t r = vspace_reserve_range_at(&processes[pd].vspace, (void *)BUFFER_VADDR,
+    reservation_t r = vspace_reserve_range_at(&processes[pd].vspace, (void *)vaddr,
                                               BIT(seL4_PageBits), seL4_AllRights, 1);
-    ZF_LOGF_IF(r.res == NULL, "the buffer's address is in use");
+    ZF_LOGF_IF(r.res == NULL, "the frame's address is in use");
 
     /* Mapping it once creates the page tables, which stay. */
-    error = sel4utils_map_page_leaky(&vka, vspace_root, frame, (void *)BUFFER_VADDR, seL4_CanRead,
-                                     1);
-    ZF_LOGF_IFERR(error, "cannot create page tables for a buffer");
+    error = sel4utils_map_page_leaky(&vka, vspace_root, frame, (void *)vaddr, seL4_CanRead, 1);
+    ZF_LOGF_IFERR(error, "cannot create page tables for a frame");
     error = seL4_X86_Page_Unmap(frame);
-    ZF_LOGF_IFERR(error, "cannot unmap a buffer");
-    agentic_plat_set_frame(object, pd, frame, vspace_root, BUFFER_VADDR);
+    ZF_LOGF_IFERR(error, "cannot unmap a frame");
+    agentic_plat_set_frame(object, pd, frame, vspace_root, vaddr);
 }
 
 static bool is_tool_server(agentic_pd_id_t pd)
 {
-    return pd == PD_FILE_STORE || pd == PD_SANITISER;
+    return pd == PD_FILE_STORE || pd == PD_SANITISER || pd == PD_CREDENTIAL_STORE
+           || pd == PD_CODE_EXEC;
 }
 
 static void create_buffer(agentic_object_id_t object, agentic_pd_id_t server)
@@ -205,7 +206,7 @@ static void create_buffer(agentic_object_id_t object, agentic_pd_id_t server)
 
     for (agentic_pd_id_t pd = 0; pd < PD_COUNT; pd++) {
         if (pd != PD_SUPERVISOR && !is_tool_server(pd)) {
-            add_frame(object, frame.cptr, pd);
+            add_frame(object, frame.cptr, pd, BUFFER_VADDR);
         }
     }
     void *view = vspace_map_pages(&vspace, &frame.cptr, NULL, seL4_AllRights, 1, seL4_PageBits, 1);
@@ -217,11 +218,88 @@ static void create_buffer(agentic_object_id_t object, agentic_pd_id_t server)
     ZF_LOGF_IF(!ok, "cannot map a buffer for its server");
 }
 
+static void create_store(agentic_object_id_t object, seL4_Word vaddr, seL4_Word initial_word)
+{
+    vka_object_t frame;
+    int error = vka_alloc_frame(&vka, seL4_PageBits, &frame);
+    ZF_LOGF_IFERR(error, "cannot create a store");
+
+    for (agentic_pd_id_t pd = 0; pd < PD_COUNT; pd++) {
+        if (pd != PD_SUPERVISOR && !is_tool_server(pd)) {
+            add_frame(object, frame.cptr, pd, vaddr);
+        }
+    }
+    volatile seL4_Word *view =
+        vspace_map_pages(&vspace, &frame.cptr, NULL, seL4_AllRights, 1, seL4_PageBits, 1);
+    ZF_LOGF_IF(view == NULL, "cannot map a store for the monitor");
+    view[0] = initial_word;
+    agentic_plat_set_store(object);
+}
+
+static void create_tool_buffer(agentic_object_id_t object, agentic_pd_id_t server,
+                               seL4_Word buf_index, seL4_Word client_vaddr)
+{
+    vka_object_t frame;
+    seL4_CPtr server_copy = new_slot();
+    int error = vka_alloc_frame(&vka, seL4_PageBits, &frame);
+    ZF_LOGF_IFERR(error, "cannot create a tool buffer");
+
+    for (agentic_pd_id_t pd = 0; pd < PD_COUNT; pd++) {
+        if (pd != PD_SUPERVISOR && !is_tool_server(pd)) {
+            add_frame(object, frame.cptr, pd, client_vaddr);
+        }
+    }
+    error = seL4_CNode_Copy(seL4_CapInitThreadCNode, server_copy, seL4_WordBits,
+                            seL4_CapInitThreadCNode, frame.cptr, seL4_WordBits, seL4_AllRights);
+    ZF_LOGF_IFERR(error, "cannot copy a tool buffer frame");
+
+    void *server_vaddr = (void *)(TOOL_BUFFERS_VADDR + buf_index * BIT(seL4_PageBits));
+    reservation_t r = vspace_reserve_range_at(&processes[server].vspace, server_vaddr,
+                                              BIT(seL4_PageBits), seL4_AllRights, 1);
+    ZF_LOGF_IF(r.res == NULL, "the tool buffer's address is in use");
+    error = vspace_map_pages_at_vaddr(&processes[server].vspace, &server_copy, NULL, server_vaddr,
+                                      1, seL4_PageBits, r);
+    ZF_LOGF_IFERR(error, "cannot map a tool buffer for server %u", server);
+
+    void *view = vspace_map_pages(&vspace, &frame.cptr, NULL, seL4_AllRights, 1, seL4_PageBits, 1);
+    ZF_LOGF_IF(view == NULL, "cannot map a tool buffer for the monitor");
+    agentic_plat_set_buffer(object, view);
+}
+
+static void create_sanitiser_sink(void)
+{
+    vka_object_t frame;
+    seL4_CPtr reader_copy = new_slot();
+    int error = vka_alloc_frame(&vka, seL4_PageBits, &frame);
+    ZF_LOGF_IFERR(error, "cannot create the sanitiser sink");
+
+    error = seL4_CNode_Copy(seL4_CapInitThreadCNode, reader_copy, seL4_WordBits,
+                            seL4_CapInitThreadCNode, frame.cptr, seL4_WordBits, seL4_AllRights);
+    ZF_LOGF_IFERR(error, "cannot copy the sanitiser sink frame");
+
+    reservation_t sr = vspace_reserve_range_at(&processes[PD_SANITISER].vspace,
+                                               (void *)SAN_SINK_VADDR, BIT(seL4_PageBits),
+                                               seL4_AllRights, 1);
+    ZF_LOGF_IF(sr.res == NULL, "the sanitiser sink's address is in use");
+    error = vspace_map_pages_at_vaddr(&processes[PD_SANITISER].vspace, &frame.cptr, NULL,
+                                      (void *)SAN_SINK_VADDR, 1, seL4_PageBits, sr);
+    ZF_LOGF_IFERR(error, "cannot map the sanitiser sink for the sanitiser");
+
+    reservation_t rr = vspace_reserve_range_at(&processes[PD_FS].vspace, (void *)SAN_SINK_VADDR,
+                                               BIT(seL4_PageBits), seL4_CanRead, 1);
+    ZF_LOGF_IF(rr.res == NULL, "the sanitiser sink's observer address is in use");
+    error = vspace_map_pages_at_vaddr(&processes[PD_FS].vspace, &reader_copy, NULL,
+                                      (void *)SAN_SINK_VADDR, 1, seL4_PageBits, rr);
+    ZF_LOGF_IFERR(error, "cannot map the sanitiser sink for observation");
+}
+
 int main(void)
 {
-    static const char *const names[PD_COUNT] = {"supervisor",    "agent",       "next client",
-                                                "narrow client", "spare client", "fs",
-                                                "file-store",    "sanitiser"};
+    static const char *const names[PD_COUNT] = {
+        "supervisor",   "agent",        "next client",      "narrow client",
+        "spare client", "store client", "cred client",      "fs",
+        "file-store",   "sanitiser",    "credential-store", "code-exec",
+    };
     const seL4_CapRights_t receive = seL4_CanRead;
     const seL4_CapRights_t send = seL4_CanWrite;
     /* Calling needs write, and grant-reply for the other side to answer. */
@@ -239,11 +317,32 @@ int main(void)
     }
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, LABEL_CREDENTIALS,
                                   AGENTIC_LABEL_ALL, PD_FS);
-    /* Tools have an empty label, and an empty clearance to match it. */
+    /* Tools have an empty label until question 10 `mint` tainting is implemented. */
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, 0, PD_FILE_STORE);
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, 0, PD_FS);
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_SANITISER, 0, AGENTIC_LABEL_ALL,
                                   PD_SANITISER);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_STORE, LABEL_CREDENTIALS,
+                                  AGENTIC_LABEL_ALL, AGENTIC_NO_SERVER);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_STORE, 0, AGENTIC_LABEL_ALL,
+                                  AGENTIC_NO_SERVER);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, 0, AGENTIC_LABEL_ALL,
+                                  PD_FILE_STORE);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, 0, AGENTIC_LABEL_ALL,
+                                  PD_FILE_STORE);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, AGENTIC_LABEL_ALL,
+                                  PD_CREDENTIAL_STORE);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, LABEL_CREDENTIALS,
+                                  AGENTIC_LABEL_ALL, PD_CREDENTIAL_STORE);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, LABEL_CREDENTIALS,
+                                  AGENTIC_LABEL_ALL, PD_CREDENTIAL_STORE);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, LABEL_CREDENTIALS,
+                                  AGENTIC_LABEL_ALL, PD_SANITISER);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, 0, PD_CODE_EXEC);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, 0, AGENTIC_LABEL_ALL,
+                                  PD_CODE_EXEC);
+    ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, 0, AGENTIC_LABEL_ALL,
+                                  PD_CODE_EXEC);
     ZF_LOGF_IF(!ok, "the system description does not fit the monitor");
 
     error = vka_alloc_endpoint(&vka, &control);
@@ -276,6 +375,8 @@ int main(void)
         }
     }
     create_buffer(OBJECT_SHM, PD_FS);
+    create_store(OBJECT_VAULT, VAULT_VADDR, 0x5ec4e7ul);
+    create_store(OBJECT_WORKSPACE, WORKSPACE_VADDR, 0);
     for (int i = 0; i < ENDPOINT_GRANTS; i++) {
         agentic_plat_add_slot(new_slot());
     }
@@ -283,20 +384,37 @@ int main(void)
                        reports.cptr);
     create_tool_server(PD_SANITISER, OBJECT_SANITISER, names[PD_SANITISER], "sanitiser",
                        reports.cptr);
+    create_tool_server(PD_CREDENTIAL_STORE, OBJECT_CREDENTIAL_STORE, names[PD_CREDENTIAL_STORE],
+                       "credential-store", reports.cptr);
+    create_tool_server(PD_CODE_EXEC, OBJECT_CODE_EXEC, names[PD_CODE_EXEC], "code-exec",
+                       reports.cptr);
+    create_tool_buffer(OBJECT_FS_BUF_0, PD_FILE_STORE, 0, FS_BUF0_VADDR);
+    create_tool_buffer(OBJECT_FS_BUF_1, PD_FILE_STORE, 1, FS_BUF1_VADDR);
+    create_tool_buffer(OBJECT_CRED_BUF_0, PD_CREDENTIAL_STORE, 0, CRED_BUF0_VADDR);
+    create_tool_buffer(OBJECT_CRED_BUF_1, PD_CREDENTIAL_STORE, 1, CRED_BUF1_VADDR);
+    create_tool_buffer(OBJECT_SAN_BUF_0, PD_SANITISER, 0, SAN_BUF0_VADDR);
+    create_tool_buffer(OBJECT_EXEC_BUF_0, PD_CODE_EXEC, 0, EXEC_BUF0_VADDR);
+    create_tool_buffer(OBJECT_EXEC_BUF_1, PD_CODE_EXEC, 1, EXEC_BUF1_VADDR);
+    create_sanitiser_sink();
+
     give(PD_FS, SLOT_SERVE, create_tool(OBJECT_IDLE_TOOL, PD_FS), receive, 0);
     /* Fill the slot of FS's first grant, so that the check can make an install fail
      * after its first kernel call. */
     give(PD_FS, SLOT_GRANT(1), reports.cptr, seL4_NoRights, 0);
 
-    char arguments[3][WORD_STRING_SIZE];
-    char *tool_argv[3];
-    sel4utils_create_word_args(arguments, tool_argv, 3, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
-                               TOOL_ADDRESS(TOOL_SLOT_REPLIES), MAILBOX_VADDR);
-
     printf("monitor: ready\n");
     for (int pd = PD_COUNT - 1; pd >= 0; pd--) {
         bool tool = is_tool_server(pd);
-        error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? 3 : 0,
+        char arguments[6][WORD_STRING_SIZE];
+        char *tool_argv[6];
+        if (tool) {
+            seL4_Word buf_count = pd == PD_SANITISER ? 1 : 2;
+            seL4_Word sink_vaddr = pd == PD_SANITISER ? SAN_SINK_VADDR : 0;
+            sel4utils_create_word_args(arguments, tool_argv, 6, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
+                                       TOOL_ADDRESS(TOOL_SLOT_REPLIES), MAILBOX_VADDR,
+                                       TOOL_BUFFERS_VADDR, buf_count, sink_vaddr);
+        }
+        error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? 6 : 0,
                                           tool ? tool_argv : NULL, 1);
         ZF_LOGF_IFERR(error, "cannot start %s", names[pd]);
     }

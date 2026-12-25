@@ -6,32 +6,66 @@
 #ifndef AGENTIC_SYSTEM_H
 #define AGENTIC_SYSTEM_H
 
-/* Protection domains. The supervisor, the file store and the sanitiser run their
- * own programs. The others run the scripted agent, FS too: it stands in for the server of the
- * buffer, and for a tool server that answers only when it is told to. */
+/* Protection domains. The supervisor and the four local tool servers run their
+ * own programs. The others run the scripted agent, FS too: it stands in for the
+ * server of OBJECT_SHM, for the idle tool, and reads the sanitiser sink page. */
 enum {
     PD_SUPERVISOR,
     PD_AGENT,
     PD_NEXT_CLIENT,
     PD_NARROW_CLIENT,
     PD_SPARE_CLIENT,
+    PD_STORE_CLIENT,
+    PD_CRED_CLIENT,
     PD_FS,
     PD_FILE_STORE,
     PD_SANITISER,
+    PD_CREDENTIAL_STORE,
+    PD_CODE_EXEC,
     PD_COUNT
 };
 
-/* Objects. The buffer has a label. The tools have none: `mint` does not taint the
- * holder with a tool's label yet, so boot.c does not create one with a label. */
-enum { OBJECT_SHM, OBJECT_FILES, OBJECT_IDLE_TOOL, OBJECT_SANITISER, OBJECT_COUNT };
+/* Objects. Buffers and stores carry fixed labels. Tools carry no label yet
+ * (question 10 `mint` tainting is follow-up work); credential-store delivers
+ * secrets solely through its LABEL_CREDENTIALS per-client buffers. */
+enum {
+    OBJECT_SHM,
+    OBJECT_FILES,
+    OBJECT_IDLE_TOOL,
+    OBJECT_SANITISER,
+    OBJECT_VAULT,
+    OBJECT_WORKSPACE,
+    OBJECT_FS_BUF_0,
+    OBJECT_FS_BUF_1,
+    OBJECT_CREDENTIAL_STORE,
+    OBJECT_CRED_BUF_0,
+    OBJECT_CRED_BUF_1,
+    OBJECT_SAN_BUF_0,
+    OBJECT_CODE_EXEC,
+    OBJECT_EXEC_BUF_0,
+    OBJECT_EXEC_BUF_1,
+    OBJECT_COUNT
+};
 #define LABEL_CREDENTIALS 1u
 #define LABEL_PERSONAL 2u
 
-/* Where every domain that has a buffer sees it. Clear of the addresses that
- * sel4utils hands out, which start at 0x10000000. */
+/* Where every domain that has a buffer or store sees it. Clear of the addresses
+ * that sel4utils hands out, which start at 0x10000000. */
 #define BUFFER_VADDR 0x60000000ul
+#define VAULT_VADDR 0x60010000ul
+#define WORKSPACE_VADDR 0x60020000ul
+#define FS_BUF0_VADDR 0x60030000ul
+#define FS_BUF1_VADDR 0x60031000ul
+#define CRED_BUF0_VADDR 0x60040000ul
+#define CRED_BUF1_VADDR 0x60041000ul
+#define SAN_BUF0_VADDR 0x60050000ul
+#define EXEC_BUF0_VADDR 0x60060000ul
+#define EXEC_BUF1_VADDR 0x60061000ul
+#define SAN_SINK_VADDR 0x60070000ul
 /* Where a tool server sees its mailbox (agentic/tool.h). */
 #define MAILBOX_VADDR 0x60200000ul
+/* Where a tool server sees its contiguous per-client buffers. */
+#define TOOL_BUFFERS_VADDR 0x60300000ul
 
 /* CSpaces. No domain gets a capability to its own CNode, VSpace or thread. */
 #define CSPACE_BITS 8
