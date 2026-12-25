@@ -200,6 +200,13 @@ actionlint_version=$(sed -n 's/^ACTIONLINT_VERSION=//p' "$ROOT/scripts/install-l
 expect "actionlint version matches the lint workflow" 0 \
     grep -qF "ACTIONLINT_VERSION: $actionlint_version" "$ROOT/.github/workflows/lint.yml"
 
+# The pre-commit hooks use the same linter versions as CI.
+expect "pre-commit actionlint version matches the installer" 0 \
+    grep -qF "rev: v$actionlint_version" "$ROOT/.pre-commit-config.yaml"
+markdownlint_version=$(sed -n 's/^MARKDOWNLINT_CLI2_VERSION=//p' "$ROOT/scripts/install-linters.sh")
+expect "pre-commit markdownlint version matches the installer" 0 \
+    grep -qF "rev: v$markdownlint_version" "$ROOT/.pre-commit-config.yaml"
+
 # Stanage HPC workflow checks: syntax, offline dry-run, flag rejection, and
 # pinned-version consistency against proofs/docker/Dockerfile.
 for hpc_script in "$ROOT"/hpc/stanage/*.sh "$ROOT"/hpc/stanage/*.sbatch; do

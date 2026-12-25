@@ -23,6 +23,8 @@ on:
       - "mkdocs.yml"
       - ".markdownlint-cli2.yaml"
       - ".devcontainer/**"
+      - ".claude/**"
+      - ".pre-commit-config.yaml"
       - ".github/workflows/**"
   pull_request:
     paths:
@@ -43,6 +45,8 @@ on:
       - "mkdocs.yml"
       - ".markdownlint-cli2.yaml"
       - ".devcontainer/**"
+      - ".claude/**"
+      - ".pre-commit-config.yaml"
       - ".github/workflows/**"
   workflow_dispatch:
 
@@ -61,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Run ShellCheck
-        run: shellcheck --severity=warning scripts/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch experiments/kernel-questions/run.sh
+        run: shellcheck --severity=warning scripts/*.sh .claude/hooks/*.sh hpc/stanage/*.sh hpc/stanage/*.sbatch experiments/kernel-questions/run.sh
 
   workflows:
     name: actionlint
