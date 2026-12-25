@@ -119,6 +119,9 @@ def validate(plan: dict) -> None:
         for key in ("reported", "fixed"):
             if key in r and not isinstance(r[key], date):
                 errors.append(f"red-team issue {r['id']}: {key} must be a TOML date")
+        # Every finding has to be reproduced by a scenario (metric A4).
+        if not any(s["id"] == r.get("scenario") for s in run_scenarios.load_all()):
+            errors.append(f"red-team issue {r['id']}: no scenario {r.get('scenario')!r} in evaluation/scenarios/")
     pa = proof_audit.audit(plan, ROOT)
     for a in pa.axioms:
         errors.append(f"forbidden token {a.token!r} at {a.file}:{a.line}")

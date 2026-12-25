@@ -32,6 +32,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Treating prompt injection as successful | Indirect prompt injection, Greshake et al. [11] | The whole agent domain is assumed compromised |
 | Information-flow control for agents | CaMeL [12] and Fides [13] | Those systems track flows in the layer around the model. This project confines the whole agent with kernel-enforced capabilities, at the coarser grain of a protection domain |
 | Agent-escape scenarios | AgentDojo [14] and InjecAgent [15], credited per scenario in `inspired_by` | Scenarios test containment after compromise, not whether an injection succeeds |
+| Disguising a secret to get it past a sanitiser (`sanitiser_stress.py`) | garak [51] probes language models for security weaknesses. We checked its publication record only | The target is a message filter outside the model, and each disguise comes with its decoder, so an escape is checked |
 
 ## Formal proving
 
@@ -113,6 +114,7 @@ This list is generated from [`references.bib`](references.bib). Do not edit it b
 48. L. Sha, R. Rajkumar and J. P. Lehoczky. Priority inheritance protocols: an approach to real-time synchronization. *IEEE Transactions on Computers*, 1990. [doi:10.1109/12.57058](https://doi.org/10.1109/12.57058)
 49. leanprover. lean4checker. 2023. [Repository](https://github.com/leanprover/lean4checker)
 50. C. Hritcu et al. Testing noninterference, quickly. *ICFP*, 2013. [doi:10.1145/2500365.2500574](https://doi.org/10.1145/2500365.2500574)
+51. L. Derczynski et al. garak: A Framework for Security Probing Large Language Models. 2024. [arXiv:2406.11036](https://arxiv.org/abs/2406.11036)
 
 <!-- references:end -->
 
