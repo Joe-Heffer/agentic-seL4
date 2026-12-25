@@ -104,13 +104,13 @@ Other targets:
 
 ## AI usage
 
-This repository was developed with substantial assistance from Anthropic's Claude models via Claude Code, as recorded in the Git commit `Co-Authored-By` trailers and [`proofs/provenance/`](proofs/provenance/):
+This repository uses Anthropic's Claude models via Claude Code, as recorded in the Git commit `Co-Authored-By` trailers and [`proofs/provenance/`](proofs/provenance/):
 
-* **Claude Opus 5.6** (20 commits): formal proving and Isabelle/HOL infrastructure (proof skeletons, theorem checks, semantics cross-checking, premise search, and simplifying the information-flow proofs), kernel design proposals, evaluation hardening, and agent skills.
-* **Claude Opus 5.5** (6 commits): initial project framework (objectives, metrics, reference model, and escape scenarios) and tutorial CI error handling.
-* **Claude Sonnet 5.6** (4 commits): pre-commit configuration, supervisor precedent and citation checks, and README/site clarifications.
-* **Claude Sonnet 5.5** (2 commits): manifest linting with `xmllint` and RelaxNG schema pinning.
-* **Claude** (33 commits): earlier commits and pull requests carry a generic `Co-authored-by: Claude` trailer without a specific model version.
+* **Claude Opus 5.6**: formal proving and Isabelle/HOL infrastructure (proof skeletons, theorem checks, semantics cross-checking, premise search, and simplifying the information-flow proofs), kernel design proposals, evaluation hardening, and agent skills.
+* **Claude Opus 5.5**: initial project framework (objectives, metrics, reference model, and escape scenarios) and tutorial CI error handling.
+* **Claude Sonnet 5.6**: pre-commit configuration, supervisor precedent and citation checks, and README/site clarifications.
+* **Claude Sonnet 5.5**: manifest linting with `xmllint` and RelaxNG schema pinning.
+* **Claude**: earlier commits and pull requests carry a generic `Co-authored-by: Claude` trailer without a specific model version.
 
 For AI-assisted Isabelle/HOL proofs, [`proofs/provenance/`](proofs/provenance/) records the model, prompt summary, tool version, and date. All proved theorems are checked by Isabelle and audited by `make audit-proofs`. See [`agentlog/`](agentlog/) for the activity log tool used during agent sessions.
 
