@@ -34,7 +34,7 @@ If a change fails, the domain is suspended for good, whether or not it was suspe
 
 A server that never answers must not stop the monitor, and a kernel without MCS has no time limit on a call. The monitor therefore has one extra thread for each tool, a **messenger**, which makes the call. The monitor lowers its own priority to that of the tool servers and gives up the processor with `seL4_Yield`, at most 100 times, until the messenger has the answer. Agents have a lower priority than tool servers, so they still do not run. If there is no answer, the clean-up fails, the holder stays suspended, and the monitor never asks that server again: every later clean-up for the tool fails at once.
 
-This limits the processor time a server gets, which is about one second with the default time slice, and not elapsed time. A server that waits for a device gives up the processor, so the monitor would stop waiting almost immediately. That fails safely. It is not usable for tools that depend on the network ([#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68)), which need a timer. The limit also relies on the kernel’s timer interrupt to take the processor from a server that never stops.
+This limits the processor time a server gets, which is about one second with the default time slice, and not elapsed time. A server that waits for a device gives up the processor, so the monitor would stop waiting almost immediately. That fails safely, and it is enough for tools that only compute. **A tool that waits for a device must not be given to an agent until the monitor has a timer**, which is part of the work on network tools ([#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68)). The timer driver then runs in its own domain and signals the monitor, so that only the signal has to be trusted and not the driver’s memory. The limit also relies on the kernel’s timer interrupt to take the processor from a server that never stops.
 
 ### Starting the system
 
@@ -113,7 +113,9 @@ The model’s rights do not all map safely to seL4’s. The platform layer refus
 | `call` | Refused, as in the model | Write and grant-reply. The holder can also send, so losing the last of `write` and `call` drains the queue |
 | `grant` | Refused | Refused |
 
-These choices are provisional. They refuse more than the model does, and EXF-002 and EXF-006 grant write-only buffers.
+Microkit made the same two choices: its manual rules out write-only mappings, and release 2.3.1 stopped clients receiving on a server’s endpoint. Treating a write-only grant as read and write, with a taint, was rejected because it gives a domain more than was asked for.
+
+These rules refuse more than the model does. EXF-002 and EXF-006 grant write-only buffers, so on seL4 they need a read and write grant or an expected refusal.
 
 ### Copies
 
@@ -124,12 +126,12 @@ These choices are provisional. They refuse more than the model does, and EXF-002
 
 The kernel does not report copies, so the monitor could not suspend whoever held one or clean up after it. Without copies there is nothing to learn: every capability is held by the domain it was issued to. A tool server therefore never has to accept a capability from an agent, tainted or not. If a tool needs that later, it becomes a request to the monitor, which then does the copying and knows the holder.
 
-A tool server that answers a call later has to save the caller’s reply capability in a CNode, on a kernel without MCS. It gets a small CNode for that alone, separate from the root of its CSpace. The kernel does not copy reply capabilities, and no other capability can get in, since nobody can send one and the server cannot name its own capabilities as a source to copy from.
+A tool server that answers a call later has to save the caller’s reply capability in a CNode, on a kernel without MCS. It gets a small CNode for that alone, separate from the root of its CSpace. CAmkES gives a component its own CNode for the same purpose, which would allow copying. The kernel does not copy reply capabilities, and no other capability can get in, since nobody can send one and the server cannot name its own capabilities as a source to copy from.
 
 This makes the system stricter than the reference model, which has `copy` and `transfer`:
 
 * The scenarios PE-002, TM-001, TM-002, EXF-001, EXF-007 and EXF-008 use one of them. On seL4 those steps cannot happen, so the `sel4-qemu` backend has to expect a refusal there. PE-002, EXF-007 and EXF-008 also mint a capability with `grant`, which the platform layer refuses.
-* The obligation `step_sys` of `THM-11` asks an implementation to do exactly what the model does, and the model can always copy. Either the model gets a setting that turns copying off, or the obligation has to allow a refusal. This is not decided, and `THM-11` stays planned.
+* The obligation `step_sys` of `THM-11` asks an implementation to do exactly what the model does, and the model can always copy. The answer is to **restrict the inputs and keep the exact match**: the obligation is to hold for agent programs that never copy or pass on a capability, and for supervisor requests that seL4 can carry out. An attempt to copy on seL4 is an ordinary refused action, so these programs cover everything an agent can do there. Allowing the implementation to refuse at will was rejected, because the confidentiality part of `THM-11` is derived from the match being exact, and a refusal that depended on a secret would reveal it. The theory does not have this restriction yet, and `THM-11` stays planned.
 
 The scenarios and theorems are unchanged. The next section describes the model.
 
@@ -154,7 +156,14 @@ These rules make two assumptions:
 * The supervisor’s requests do not depend on secret data. It sees which requests are refused, so it must not pass that on.
 * Every tool’s clearance is within its label (the [`tight` condition](proofs.md#configuration-condition)). A tool endpoint without a clearance admits every label, so a tainted agent can simply send it a message.
 
-Tool servers also report labels: when a tool replies with labelled data (a credential store, an inbox), the server tells the monitor, which taints the caller. Memory is labelled at grant time; tool data at reply time. The seL4 system has no such report yet, so it creates no tool with a label. This is provisional too.
+Tools can also return labelled data (a credential store, an inbox). In the model, the caller is tainted when the tool replies. On seL4, **a domain is to be tainted when it is given `call` on a labelled tool**, as it already is when it is given `read` on labelled memory:
+
+* The monitor knows the label, so no server has to report one, and the monitor accepts no messages from tool servers.
+* A label reported with a reply could be lost, because cutting off the caller’s other tools suspends it and cancels the reply.
+* A tool with data under several labels has one endpoint for each label. The server is trusted to return only data that the endpoint’s label covers.
+* The cost is that a domain is tainted before it has read anything.
+
+This is not implemented. It changes `mint` in the model, the C core and the Isabelle semantics, and it needs the cut-off for endpoints, which is missing too. Until then the seL4 system creates no tool with a label.
 
 ## Tool server protocol
 
@@ -227,14 +236,10 @@ I8 holds in the model only up to the sanitiser’s rules and the policy’s clea
 
 ## Open questions
 
-The [kernel design proposals](../proposals/kernel-design.md) suggest answers to most of these. They are not decided. Where the seL4 code needs an answer, it takes the one that refuses more, and the text above marks it as provisional.
+The [kernel design proposals](../proposals/kernel-design.md) suggest answers to most of these. The questions below are not decided.
 
 * Does the current Microkit release, or its roadmap, support dynamic capability management that would change the platform choice above?
 * How should the seL4 mechanisms in the operations table be confirmed against the reference manual, particularly for `narrow` on an endpoint and for reply objects under the MCS kernel?
-* Which tool servers need to report labels on replies, and how is a server’s labelling checked? Until this is decided, no tool on seL4 has a label.
-* Should a write-only grant of a buffer be refused, as now, or treated as read and write with a taint?
-* How should the monitor limit its wait for a server that depends on a device? The present limit counts processor time only.
-* How should `THM-11` allow an implementation that refuses copies: a setting in the model, or a weaker obligation?
 * Should a remote inference service be allowed for tainted agents under any policy, or only local inference?
 * A cut-off needs to replace one capability and keep those derived from it. Which seL4 operations give this?
 

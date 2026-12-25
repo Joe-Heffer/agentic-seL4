@@ -1,6 +1,6 @@
 # Proposals for the open kernel questions (#62)
 
-**Status: questions 1 to 3 were accepted on 2026-12-25, and so were question 6 and, for question 7, options 2 and 1. They are in the [sandbox specification](../spec/sandbox.md). The rest are proposals and are not decided.** The code follows question 4, and takes the stricter choice for questions 8 to 10 until they are decided. These are draft answers to the questions in [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) and to the [open questions in the sandbox specification](../spec/sandbox.md#open-questions), for Joe to accept, change or reject.
+**Status: questions 1 to 3 were accepted on 2026-12-25, and so were question 6 and, for question 7, options 2 and 1. Questions 4, 8, 9 and 10 were then settled as recommended, and question 13 with a limit on processor time until a timer is needed (#68). Joe asked for these to be decided from existing practice and sensible assumptions. The reasons are in the [sandbox specification](../spec/sandbox.md). Questions 5, 11 and 12 are proposals and are not decided.** Question 10 is decided and not implemented. These are draft answers to the questions in [#62](https://github.com/Joe-Heffer/agentic-seL4/issues/62) and to the [open questions in the sandbox specification](../spec/sandbox.md#open-questions), for Joe to accept, change or reject.
 
 The answers to questions 1 to 3 unblock the first end-to-end slice (grant a buffer, revoke it, show that access is gone and the buffer is wiped, as in RC-001).
 

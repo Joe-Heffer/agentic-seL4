@@ -19,8 +19,8 @@ enum {
     PD_COUNT
 };
 
-/* Objects. The buffer has a label. The tools have none: how a tool's label should
- * reach its client is not decided, so boot.c does not create one with a label. */
+/* Objects. The buffer has a label. The tools have none: `mint` does not taint the
+ * holder with a tool's label yet, so boot.c does not create one with a label. */
 enum { OBJECT_SHM, OBJECT_FILES, OBJECT_IDLE_TOOL, OBJECT_COUNT };
 #define LABEL_CREDENTIALS 1u
 
