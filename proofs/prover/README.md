@@ -91,6 +91,8 @@ Options that matter for a paid run:
 
 The client retries when the provider is busy. A timeout or an unusable reply counts as a failed attempt; if its cost is unknown, the full reserved amount is charged to the limit. A rejected request, such as one with a bad key, ends the run with an error.
 
+Stopping an Isabelle session can break its server for every later check (`Timer already cancelled`). The container then restarts itself and the check is tried on the next worker. If no worker can check a proof, the run stops early, and the attempt is not counted as a failure. The [first live run](../../benchmarks/results/proving/2026-12-25-dev-opus-5.6/notes.md) was made before this was handled.
+
 Write `summary.json`, per-attempt JSONL traces and the SQLite run store to a directory:
 
 ```sh

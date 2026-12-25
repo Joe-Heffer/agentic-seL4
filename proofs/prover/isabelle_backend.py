@@ -194,6 +194,10 @@ class _ServerConnection:
         self.sock.close()
 
 
+class IsabelleUnavailable(RuntimeError):
+    """No Isabelle server could check a proof, so the attempt has no result."""
+
+
 class IsabelleServerBackend:
     """TCP JSON-line client for a running headless ``isabelle server``.
 
@@ -523,18 +527,35 @@ class IsabelleServerBackend:
             timed_out=timed_out,
             elapsed_s=elapsed_s,
             messages=messages,
-            backend_error=status != "FINISHED"
-            and any(e.startswith(("No session", "Interrupt")) for e in errors),
+            backend_error=(
+                status != "FINISHED"
+                and any(e.startswith(("No session", "Interrupt")) for e in errors)
+            )
+            # A fault in the server's own Java process says nothing about the proof.
+            or any(e.startswith(("java.lang.", "Consumer thread")) for e in errors),
         )
 
 
 class IsabelleServerPool:
-    """Thread-safe round-robin pool over multiple ``IsabelleServerBackend`` workers."""
+    """Thread-safe round-robin pool over multiple ``IsabelleServerBackend`` workers.
 
-    def __init__(self, workers: Sequence[IsabelleServerBackend]) -> None:
+    A check that fails because of the server, not the proof, is tried on the next
+    worker. ``retry_delay_s`` is the pause after every worker has failed, which gives
+    a container time to restart.
+    """
+
+    def __init__(
+        self,
+        workers: Sequence[IsabelleServerBackend],
+        *,
+        max_rounds: int = 4,
+        retry_delay_s: float = 5.0,
+    ) -> None:
         if not workers:
             raise ValueError("IsabelleServerPool requires at least one worker")
         self._workers = tuple(workers)
+        self._max_rounds = max_rounds
+        self._retry_delay_s = retry_delay_s
         self._lock = threading.Lock()
         self._next_idx = 0
 
@@ -555,16 +576,21 @@ class IsabelleServerPool:
         run_sledgehammer: bool = False,
         tool_timeout_s: int | None = None,
     ) -> CheckResult:
-        worker = self._next_worker()
-        return worker.check_snippet(
-            theory_name,
-            theory_source,
-            timeout_s=timeout_s,
-            extra_theories=extra_theories,
-            run_nitpick=run_nitpick,
-            run_sledgehammer=run_sledgehammer,
-            tool_timeout_s=tool_timeout_s,
-        )
+        for attempt in range(self._max_rounds * len(self._workers)):
+            if attempt and attempt % len(self._workers) == 0:
+                time.sleep(self._retry_delay_s)
+            result = self._next_worker().check_snippet(
+                theory_name,
+                theory_source,
+                timeout_s=timeout_s,
+                extra_theories=extra_theories,
+                run_nitpick=run_nitpick,
+                run_sledgehammer=run_sledgehammer,
+                tool_timeout_s=tool_timeout_s,
+            )
+            if not result.backend_error:
+                break
+        return result
 
 
 _VALID_PROOF_RE = re.compile(

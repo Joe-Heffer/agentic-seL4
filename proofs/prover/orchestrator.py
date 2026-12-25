@@ -22,7 +22,7 @@ from datetime import date
 from pathlib import Path
 
 from .failure_taxonomy import FailureCategory, classify_failure
-from .isabelle_backend import CheckResult, IsabelleBackend
+from .isabelle_backend import CheckResult, IsabelleBackend, IsabelleUnavailable
 from .llm_backend import LLMBackend, LLMCallError, LLMResponse
 from .retrieval import PremiseIndex
 
@@ -614,6 +614,8 @@ class Orchestrator:
                 check = CheckResult(ok=False, errors=[call_error])
             else:
                 check = self.isabelle.check_snippet(theory_name, theory_src, **check_kwargs)
+                if check.backend_error:
+                    raise IsabelleUnavailable("; ".join(check.errors))
 
             audit_errors: list[str] = []
             if check.ok:

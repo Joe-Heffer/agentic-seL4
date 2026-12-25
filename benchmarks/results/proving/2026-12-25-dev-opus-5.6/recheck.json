@@ -1,0 +1,226 @@
+[
+  {
+    "config": "parallel_4_no_rag",
+    "obligation_id": "DEV-06",
+    "attempt_index": 2,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "parallel_4_no_rag",
+    "obligation_id": "DEV-06",
+    "attempt_index": 0,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "parallel_4_no_rag",
+    "obligation_id": "DEV-07",
+    "attempt_index": 0,
+    "role": "worker",
+    "ok": false,
+    "errors": [
+      "Failed to finish proof:\ngoal (2 subgoals):\n 1. \\<And>cid c obj pda.\n       \\<forall>cid c obj pd.\n          m_caps s cid = Some c \\<and>\n          c_holder c \\<noteq> monitor_pd \\<and>\n          m_objects s (c_obj c) = Some obj \\<and>\n          m_pds s (c_holder c) = Some pd \\<and>\n          (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow>\n          admits obj (p_taint pd) \\<Longrightarrow>\n       m_pds s pd = Some p \\<Longrightarrow>\n       \\<forall>cid c obj.\n          m_caps s_new cid = Some c \\<and>\n          c_holder c = pd \\<and>\n          m_objects s_new (c_obj c) = Some obj \\<and>\n          (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow>\n          admits obj new_taint \\<Longrightarrow>\n       m_caps s_new cid = Some c \\<Longrightarrow>\n       c_holder c \\<noteq> monitor_pd \\<Longrightarrow>\n       m_objects s_new (c_obj c) = Some obj \\<Longrightarrow>\n       m_pds s_new (c_holder c) = Some pda \\<Longrightarrow>\n       Write \\<in> c_rights c \\<Longrightarrow> admits obj (p_taint pda)\n 2. \\<And>cid c obj pda.\n       \\<forall>cid c obj pd.\n          m_caps s cid = Some c \\<and>\n          c_holder c \\<noteq> monitor_pd \\<and>\n          m_objects s (c_obj c) = Some obj \\<and>\n          m_pds s (c_holder c) = Some pd \\<and>\n          (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow>\n          admits obj (p_taint pd) \\<Longrightarrow>\n       m_pds s pd = Some p \\<Longrightarrow>\n       \\<forall>cid c obj.\n          m_caps s_new cid = Some c \\<and>\n          c_holder c = pd \\<and>\n          m_objects s_new (c_obj c) = Some obj \\<and>\n          (Write \\<in> c_rights c \\<or> Call \\<in> c_rights c) \\<longrightarrow>\n          admits obj new_taint \\<Longrightarrow>\n       m_caps s_new cid = Some c \\<Longrightarrow>\n       c_holder c \\<noteq> monitor_pd \\<Longrightarrow>\n       m_objects s_new (c_obj c) = Some obj \\<Longrightarrow>\n       m_pds s_new (c_holder c) = Some pda \\<Longrightarrow>\n       Call \\<in> c_rights c \\<Longrightarrow> admits obj (p_taint pda)"
+    ]
+  },
+  {
+    "config": "parallel_4_no_rag",
+    "obligation_id": "DEV-07",
+    "attempt_index": 2,
+    "role": "worker",
+    "ok": false,
+    "errors": [
+      "audit: forbidden placeholder 'oops' at line 6"
+    ]
+  },
+  {
+    "config": "parallel_4_no_rag",
+    "obligation_id": "DEV-08",
+    "attempt_index": 1,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "parallel_4_no_rag",
+    "obligation_id": "DEV-08",
+    "attempt_index": 2,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "parallel_4_no_rag",
+    "obligation_id": "DEV-09",
+    "attempt_index": 1,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "parallel_4_no_rag",
+    "obligation_id": "DEV-09",
+    "attempt_index": 3,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-01",
+    "attempt_index": 0,
+    "role": "sketcher",
+    "ok": false,
+    "errors": [
+      "audit: forbidden placeholder 'oops' at line 15"
+    ]
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-01",
+    "attempt_index": 2,
+    "role": "worker",
+    "ok": false,
+    "errors": [
+      "Failed to apply initial proof method:\ngoal (1 subgoal):\n 1. o_clearance obj = None \\<Longrightarrow> admits obj lbl"
+    ]
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-01",
+    "attempt_index": 4,
+    "role": "worker",
+    "ok": false,
+    "errors": [
+      "audit: forbidden placeholder 'oops' at line 15"
+    ]
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-02",
+    "attempt_index": 0,
+    "role": "sketcher",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-02",
+    "attempt_index": 3,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-02",
+    "attempt_index": 2,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-04",
+    "attempt_index": 0,
+    "role": "sketcher",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-04",
+    "attempt_index": 1,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-04",
+    "attempt_index": 3,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-05",
+    "attempt_index": 0,
+    "role": "sketcher",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-05",
+    "attempt_index": 1,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-05",
+    "attempt_index": 4,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-07",
+    "attempt_index": 0,
+    "role": "sketcher",
+    "ok": false,
+    "errors": [
+      "audit: forbidden placeholder 'oops' at line 6"
+    ]
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-07",
+    "attempt_index": 2,
+    "role": "worker",
+    "ok": false,
+    "errors": [
+      "audit: forbidden placeholder 'oops' at line 6"
+    ]
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-07",
+    "attempt_index": 4,
+    "role": "worker",
+    "ok": false,
+    "errors": [
+      "audit: forbidden placeholder 'oops' at line 6"
+    ]
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-08",
+    "attempt_index": 0,
+    "role": "sketcher",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-08",
+    "attempt_index": 4,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  },
+  {
+    "config": "sketcher_parallel_4_rag",
+    "obligation_id": "DEV-08",
+    "attempt_index": 2,
+    "role": "worker",
+    "ok": true,
+    "errors": []
+  }
+]

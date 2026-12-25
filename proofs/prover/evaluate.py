@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 
 from .failure_taxonomy import FAILURE_CATEGORIES
-from .isabelle_backend import IsabelleBackend, MockIsabelleBackend
+from .isabelle_backend import IsabelleBackend, IsabelleUnavailable, MockIsabelleBackend
 from .llm_backend import BudgetExhausted, LLMBackend, LLMResponse, OpenAICompatibleBackend, ScriptedLLMBackend
 from .orchestrator import (
     AgentLog,
@@ -336,7 +336,7 @@ def run_ablation_suite(
             for ob in obligations:
                 try:
                     results.append(orch.prove(run_id, ob))
-                except BudgetExhausted as exc:
+                except (BudgetExhausted, IsabelleUnavailable) as exc:
                     stopped = f"{cfg.name}/{ob.id}: {exc}"
                     break
                 done += 1

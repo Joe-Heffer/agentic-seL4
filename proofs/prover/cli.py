@@ -32,7 +32,7 @@ from .watch import (
 ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-def _build_live_isabelle(args: argparse.Namespace) -> IsabelleServerBackend | IsabelleServerPool:
+def _build_live_isabelle(args: argparse.Namespace) -> IsabelleServerPool:
     session_dirs = tuple(args.isabelle_session_dir or ())
     workers: list[IsabelleServerBackend] = []
 
@@ -80,8 +80,6 @@ def _build_live_isabelle(args: argparse.Namespace) -> IsabelleServerBackend | Is
     else:
         raise ValueError("live mode requires --isabelle-info-dir or --isabelle-port")
 
-    if len(workers) == 1:
-        return workers[0]
     return IsabelleServerPool(workers)
 
 

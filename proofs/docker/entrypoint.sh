@@ -95,6 +95,11 @@ def _drain_stdout() -> None:
         line = raw_line.rstrip("\n")
         if line:
             print(f"[isabelle] {line}", flush=True)
+        if "Timer already cancelled" in line or 'Exception in thread "event_timer"' in line:
+            # Stopping a session can kill the timer that all sessions share. Every later
+            # check would fail, so exit and let the container restart.
+            print("error: isabelle server lost its timer, exiting", file=sys.stderr, flush=True)
+            stop_event.set()
 
 
 stdout_thread = threading.Thread(target=_drain_stdout, daemon=True)

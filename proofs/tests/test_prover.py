@@ -742,6 +742,29 @@ class LiveModelClientTests(unittest.TestCase):
         self.assertAlmostEqual(res.total_cost_usd, 0.0204)
         self.assertEqual(isabelle.calls, 0)
 
+    def test_a_server_fault_is_retried_elsewhere_and_never_counts_as_a_failed_proof(self):
+        fault = IsabelleServerBackend._parse_use_theories(
+            "FAILED",
+            {"kind": "error", "message": "java.lang.IllegalStateException: Timer already cancelled."},
+            0.0,
+        )
+        self.assertTrue(fault.backend_error)
+        broken = mock.Mock(check_snippet=mock.Mock(return_value=fault))
+        healthy = mock.Mock(check_snippet=mock.Mock(return_value=CheckResult(ok=True)))
+        self.assertTrue(IsabelleServerPool([broken, healthy]).check_snippet("T", "").ok)
+
+        url, _ = self._serve([(200, self._reply())])
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = run_ablation_suite(
+                suite_path=ROOT / "benchmarks" / "proving" / "dev_suite.toml",
+                configs=default_ablation_configs(),
+                isabelle=IsabelleServerPool([broken], max_rounds=2, retry_delay_s=0),
+                llm=self._backend(url),
+                output_dir=Path(tmp),
+            )
+        self.assertIn("Timer already cancelled", summary["stopped"])
+        self.assertEqual(summary["experiments"], [])
+
     def test_an_attempt_imports_the_theory_of_its_obligation(self):
         ob = Obligation(id="DEV-01", name="x", theory="Agentic_Model", statement='lemma x: "True"')
         source = assemble_theory(ob, "by simp")
@@ -1083,6 +1106,7 @@ class FeedbackLoopBackendTests(unittest.TestCase):
 
     def test_pool_forwards_tool_kwargs(self):
         worker = mock.Mock(spec=IsabelleServerBackend)
+        worker.check_snippet.return_value = CheckResult(ok=True)
         pool = IsabelleServerPool([worker])
         pool.check_snippet(
             "T",
