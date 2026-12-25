@@ -225,6 +225,34 @@ replace = '"reachable s \<equiv> \<exists>b. booted b \<and> steps b s \<and> b 
 caught_by = "n0_reachable"
 
 # ---------------------------------------------------------------------------
+# Transitions in Agentic_Flow_System.thy
+# ---------------------------------------------------------------------------
+
+[[theory]]
+id = "flow_cutoff_keeps_call"
+description = "Raising a taint in the flow system withdraws write but not call"
+file = "Agentic_Flow_System.thy"
+find = 'c\<lparr>k_rights := k_rights c - {Write, Call}\<rparr>'
+replace = 'c\<lparr>k_rights := k_rights c - {Write}\<rparr>'
+caught_by = "cut_kcap_rights"
+
+[[theory]]
+id = "flow_take_back_keeps_client"
+description = "Taking back a buffer in the flow system leaves the previous client's rights in place"
+file = "Agentic_Flow_System.thy"
+find = '(\<lambda>c. if k_obj c = x \<and> q \<noteq> p \<and> g_server g x \<noteq> Some q then c\<lparr>k_rights := {}\<rparr> else c)'
+replace = '(\<lambda>c. c)'
+caught_by = "take_back_shrinks"
+
+[[theory]]
+id = "flow_give_ignores_clearance"
+description = "Passing a capability in the flow system ignores the recipient's clearance"
+file = "Agentic_Flow_System.thy"
+find = '\<not> y_taint s p \<subseteq> y_taint s q \<or> unsafe g s q (k_obj c) (k_rights c) \<or>'
+replace = '\<not> y_taint s p \<subseteq> y_taint s q \<or>'
+caught_by = "sys_ok_dom"
+
+# ---------------------------------------------------------------------------
 # Weakened statements, which only Agentic_Checks.thy catches
 # ---------------------------------------------------------------------------
 

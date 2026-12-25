@@ -168,14 +168,14 @@ next
       then have "ylow g L s (ystep g prog e s)" "ylow g L t (ystep g prog e t)"
         using Go same high_silent[OF ok(1) sole(1) tight s_high] high_silent[OF ok(2) sole(2) tight t_high]
         by auto
-      then show ?thesis using low by (simp add: ylow_def)
+      then show ?thesis using low by (blast intro: ylow_sym ylow_trans)
     next
       case (Some r)
       obtain snk d where r: "r = (snk, d)" by (cases r)
       have "ylow g L (put snk d s) (ystep g prog e s)" "ylow g L (put snk d t) (ystep g prog e t)"
         using Go Some r same high_release[OF ok(1) sole(1) tight s_high] high_release[OF ok(2) sole(2) tight t_high]
         by auto
-      then show ?thesis using ylow_put[OF low, of snk d] by (simp add: ylow_def)
+      then show ?thesis using ylow_put[OF low, of snk d] by (blast intro: ylow_sym ylow_trans)
     qed
   qed
 qed

@@ -484,6 +484,10 @@ class KnownLeaks(unittest.TestCase):
                 m.call("helper", both, "x")  # raises the helper's taint, which cuts off its own copy
             m.revoke(copy)
             m.reply("tool")
+            self.assertEqual(m.check_invariants(), [])
+            for obj in m.objects.values():
+                self.assertIsNotNone(obj.clearance)
+                self.assertLessEqual(obj.clearance, obj.label)
             try:
                 m.call("agent", net, "ping")
             except Denied:
