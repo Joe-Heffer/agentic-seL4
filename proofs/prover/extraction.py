@@ -199,7 +199,11 @@ class _Segment:
 
     def labelled(self, start: int, end: int, closer: str = ":") -> list[tuple[str, str]]:
         """The name and text of each fact in ``a: ... and b: ...`` between two positions."""
-        ands = list(_AND_RE.finditer(self.mask, start, end))
+        def outside(m: re.Match[str]) -> bool:  # not the ``and`` of an attribute such as [where x=y and z=w]
+            before = self.mask[start : m.start()]
+            return before.count("[") <= before.count("]")
+
+        ands = [m for m in _AND_RE.finditer(self.mask, start, end) if outside(m)]
         starts = [start, *(m.end() for m in ands)]
         ends = [*(m.start() for m in ands), end]
         return [

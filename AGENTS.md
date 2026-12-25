@@ -29,7 +29,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `evaluation/` | Agent-escape TOML scenarios (`scenarios/`), runner (`run_scenarios.py`), model backends (`backends.py`), the seL4 backend (`sel4_qemu.py`, image in `sel4/`, recorded run in `results/`) and skeletons of the other system backends (`implementations.py`) |
 | `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), style check (`lint.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
 | `benchmarks/sandbox/` | Plan and checker for P1/P2 performance results |
-| `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness, and the held-out facts (`holdout.toml`) |
+| `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness: `dev_suite.toml`, and the held-out `holdout_suite.toml`, whose facts `holdout.toml` keeps out of premise search. Never quote a held-out statement in the repository |
 | `proofs/refinement/` | Unchecked start of the refinement proof for `core.c` (`THM-11`) |
 | `benchmarks/retrieval/` | Known-item queries for premise search |
 | `agentlog/` | Activity log of the agents working on the project (`python3 -m agentlog`) |
@@ -99,6 +99,13 @@ To search the reference model for leaks before proving a statement about confide
 
 ```sh
 python3 sandbox/model/leak_search.py
+```
+
+To check the held-out benchmark (the sources are a separate download):
+
+```sh
+scripts/fetch-proof-sources.sh holdout
+python3 -m proofs.prover holdout
 ```
 
 To find a fact in the project, l4v or the AFP, and whether a proof can use it (needs no Isabelle):

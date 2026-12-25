@@ -17,7 +17,7 @@ import threading
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
@@ -44,6 +44,9 @@ DEFAULT_STRATEGIES: tuple[str, ...] = (
     "sledgehammer_isar",
 )
 
+# How much of the theory before a statement to show in a prompt, counted from its end.
+MAX_CONTEXT_CHARS = 8000
+
 _TACTIC_TOKEN_RE = re.compile(
     r"\b(?:simp|auto|blast|force|fastforce|metis|meson|smt|arith|presburger|"
     r"induct|induction|cases|rule|erule|intro|elim|unfold|qed|have|obtain)\b"
@@ -62,6 +65,11 @@ class Obligation:
     theory_prefix: str = ""
     dynamic_policy: bool = False
     witness: str | None = None
+    # The prefix comes from pinned, published sources, which may use ML and imports
+    # that the audit forbids in this project. Only the statement and proof are audited.
+    reviewed_prefix: bool = False
+    # Facts to retrieve from for this obligation, in place of the run's own index.
+    premises: PremiseIndex | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -212,6 +220,12 @@ def assemble_theory(obligation: Obligation, proof_text: str) -> str:
         prefix = f"theory {obligation.theory}\n  imports Main\nbegin"
     body = proof_text.strip()
     return f"{prefix}\n\n{obligation.statement.strip()}\n  {body}\n\nend\n"
+
+
+def _audited_source(obligation: Obligation, proof_text: str, theory_src: str) -> str:
+    if not obligation.reviewed_prefix:
+        return theory_src
+    return assemble_theory(replace(obligation, theory_prefix=""), proof_text)
 
 
 def _audit_theory_source(theory_name: str, theory_source: str) -> list[str]:
@@ -525,8 +539,12 @@ class Orchestrator:
             f"Theory: {obligation.theory}",
             f"Role: {role}",
             f"Strategy: {strategy}",
-            f"Statement:\n{obligation.statement}",
         ]
+        if context := obligation.theory_prefix.strip():
+            if len(context) > MAX_CONTEXT_CHARS:
+                context = "...\n" + context[-MAX_CONTEXT_CHARS:]
+            lines.append(f"Theory text before the statement:\n{context}")
+        lines.append(f"Statement:\n{obligation.statement}")
         if retrieved:
             lines.append("Relevant premises:\n" + "\n".join(f"- {p}" for p in retrieved))
         if sketch_hint:
@@ -595,7 +613,9 @@ class Orchestrator:
 
             audit_errors: list[str] = []
             if check.ok:
-                audit_errors = _audit_theory_source(obligation.theory, theory_src)
+                audit_errors = _audit_theory_source(
+                    obligation.theory, _audited_source(obligation, resp.text, theory_src)
+                )
 
             if allow_sketch_sorry:
                 # A sketch is valid if Isabelle parses it and Nitpick finds no
@@ -696,8 +716,9 @@ class Orchestrator:
 
         retrieved_lines: list[str] = []
         retrieved_names: list[str] = []
-        if self.config.use_retrieval and self.premises is not None:
-            found = self.premises.search(obligation.statement, top_k=self.config.top_k_premises)
+        premises = self.premises if obligation.premises is None else obligation.premises
+        if self.config.use_retrieval and premises is not None:
+            found = premises.search(obligation.statement, top_k=self.config.top_k_premises)
             retrieved_lines = [p.format_prompt_line() for p in found]
             retrieved_names = [p.name for p in found]
 

@@ -45,6 +45,7 @@ For the research literature behind the design, see [Related work](related-work.m
 | Read the research literature behind the design | [Related work](related-work.md) |
 | Run the `capabilities` or `ipc` seL4 tutorial | [Getting started — Tier 2](getting-started.md#tier-2-sel4-tutorials-with-docker-and-qemu) and [Running seL4](running-sel4.md) |
 | Red-team the sandbox, or see what no test covers yet | [Red-teaming proposal](proposals/red-teaming.md) |
+| Measure the prover on lemmas its model has not seen | [Held-out benchmark proposal](proposals/holdout-protocol.md) |
 | Write a new agent-escape scenario | [Agent-escape evaluation](../evaluation/README.md#scenario-format) |
 | Inspect or change the monitor’s C interface | [`sandbox/monitor/include/agentic/monitor.h`](../sandbox/monitor/include/agentic/monitor.h) and [Sandbox specification](spec/sandbox.md) |
 | Check a single Isabelle snippet or search `l4v`/AFP facts | [Formal proving work](../proofs/README.md#checking-one-snippet) and [Searching for facts](../proofs/README.md#searching-for-facts) |

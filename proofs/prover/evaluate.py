@@ -18,6 +18,7 @@ from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
+from . import holdout
 from .failure_taxonomy import FAILURE_CATEGORIES
 from .isabelle_backend import IsabelleBackend, MockIsabelleBackend
 from .llm_backend import LLMBackend, LLMResponse, ScriptedLLMBackend
@@ -32,6 +33,13 @@ from .orchestrator import (
 )
 from .retrieval import PremiseIndex
 
+HELD_OUT = "held-out"
+_PUBLISHED = {
+    "after_cutoff": "after the cut-off",
+    "not_after_cutoff": "on or before the cut-off",
+    "cutoff_unknown": "cut-off not given",
+}
+
 
 def pass_at_k(n: int, c: int, k: int) -> float:
     """Unbiased estimator of ``pass@k`` (Chen et al., 2021)."""
@@ -45,10 +53,16 @@ def pass_at_k(n: int, c: int, k: int) -> float:
 
 
 def load_suite(path: Path) -> tuple[dict, list[Obligation]]:
-    """Load a frozen TOML benchmark suite into metadata and ``Obligation`` list."""
+    """Load a frozen TOML benchmark suite into metadata and ``Obligation`` list.
+
+    A held-out suite names its lemmas without quoting them, and is rebuilt from
+    the downloaded sources.
+    """
     with open(path, "rb") as f:
         raw = tomllib.load(f)
     meta = raw.get("suite", {})
+    if meta.get("kind") == HELD_OUT:
+        return meta, holdout.Suite(path).obligations()
     obligations = [
         Obligation(
             id=item["id"],
@@ -289,6 +303,15 @@ def summarize_experiment(
     }
 
 
+def _pass_rates(results: list[ObligationResult]) -> dict:
+    def mean(k: int) -> float:
+        rates = [pass_at_k(len(r.attempts), sum(1 for a in r.attempts if a.ok), k) for r in results]
+        return round(sum(rates) / len(rates), 3)
+
+    solved = sum(1 for r in results if r.status == "proved")
+    return {"solved": solved, "total": len(results), "pass_at_1": mean(1), "pass_at_4": mean(4)}
+
+
 def run_ablation_suite(
     *,
     suite_path: Path,
@@ -298,8 +321,12 @@ def run_ablation_suite(
     premises: PremiseIndex | None = None,
     output_dir: Path | None = None,
     log: AgentLog | None = None,
+    model_cutoff: date | None = None,
 ) -> dict:
     """Evaluate multiple ``OrchestratorConfig`` ablations on a frozen suite.
+
+    ``model_cutoff`` is the end of the model's training data. A held-out suite
+    reports the lemmas published after it apart from the others.
 
     ``log`` receives the run's progress as it happens, for ``python3 -m agentlog``.
     """
@@ -337,7 +364,11 @@ def run_ablation_suite(
                 done += 1
                 if log is not None:
                     log.emit("progress", done=done, total=total)
-            experiments.append(summarize_experiment(cfg, results))
+            experiment = summarize_experiment(cfg, results)
+            if meta.get("kind") == HELD_OUT:
+                public = holdout.Suite(suite_path).public_dates()
+                experiment["held_out"] = holdout.summarise(results, public, model_cutoff, _pass_rates)
+            experiments.append(experiment)
             if output_dir is not None:
                 store.export_attempts_jsonl(run_id, output_dir / f"{cfg.name}.attempts.jsonl")
     finally:
@@ -391,6 +422,20 @@ def format_markdown_report(summary: dict) -> str:
             f"| {sk_val} "
             f"| {exp['timing_breakdown']['total_wall_s']:.3f} |"
         )
+
+    held_out = [(exp["name"], exp["held_out"]) for exp in summary.get("experiments", []) if "held_out" in exp]
+    if held_out:
+        cutoff = held_out[0][1]["model_cutoff"] or "not given"
+        lines.extend(["", f"### Held-out lemmas (model cut-off: {cutoff})", ""])
+        lines.append("| Experiment | Published | Form | Solved | pass@1 | pass@4 |")
+        lines.append("| --- | --- | --- | --- | --- | --- |")
+        for name, groups in held_out:
+            for key, label in _PUBLISHED.items():
+                for form, rates in groups.get(key, {}).items():
+                    lines.append(
+                        f"| `{name}` | {label} | {form} | {rates['solved']}/{rates['total']} "
+                        f"| {rates['pass_at_1']:.3f} | {rates['pass_at_4']:.3f} |"
+                    )
 
     lines.extend(["", "### Failure taxonomy (rejected attempts)", ""])
     lines.append("| Experiment | Syntax | Unknown fact | Type | Nitpick CE | Timeout/unclosed | Audit | Other |")

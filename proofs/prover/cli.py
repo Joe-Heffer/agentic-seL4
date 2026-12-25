@@ -8,12 +8,14 @@ import os
 import sys
 import time
 from dataclasses import asdict, replace
+from datetime import date
 from pathlib import Path
 
 from .check import SKELETON_DIR, THEORIES_DIR, SnippetError, check_proof, format_report, load_snippet
-from .evaluate import default_ablation_configs, format_markdown_report, run_ablation_suite
+from .evaluate import HELD_OUT, default_ablation_configs, format_markdown_report, load_suite, run_ablation_suite
+from .holdout import SUITE, Suite, write_session
 from .isabelle_backend import IsabelleServerBackend, IsabelleServerPool, MockIsabelleBackend
-from .library import DEFAULT_IMPORTS, PROJECT_SESSION, evaluate_queries, load_library
+from .library import DEFAULT_IMPORTS, PROJECT_SESSION, LibraryError, evaluate_queries, load_library
 from .llm_backend import OpenAICompatibleBackend
 from .orchestrator import AgentLog
 from .retrieval import PremiseIndex
@@ -91,6 +93,15 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         print(f"error: suite file not found: {suite_path}", file=sys.stderr)
         return 1
 
+    try:
+        meta, _ = load_suite(suite_path)
+    except LibraryError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if meta.get("kind") == HELD_OUT and not args.mock and args.model_cutoff is None:
+        print("error: a live run on a held-out suite needs --model-cutoff", file=sys.stderr)
+        return 1
+
     theories_dir = Path(args.theories) if args.theories else ROOT / "proofs" / "theories"
     premises = PremiseIndex.from_directory(theories_dir)
 
@@ -150,6 +161,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             premises=premises,
             output_dir=output_dir,
             log=log,
+            model_cutoff=args.model_cutoff,
         )
     if args.json:
         print(json.dumps(summary, indent=2))
@@ -374,6 +386,29 @@ def _cmd_search_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_holdout(args: argparse.Namespace) -> int:
+    try:
+        suite = Suite(Path(args.suite))
+        errors = suite.register_errors()
+        if not args.register_only and not errors:
+            errors += [error for item in suite.items() for error in suite.item_errors(item)]
+            errors += suite.baseline_errors(map(Path, args.baseline or ()))
+            if args.write and not errors:
+                written = write_session(suite, Path(args.write))
+                print(f"wrote {written} theories and a ROOT to {args.write}")
+    except (OSError, KeyError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    for error in errors:
+        print(error)
+    if errors:
+        return 1
+    print(f"ok: {len(suite.entries)} held-out lemmas")
+    if not args.register_only and not args.baseline:
+        print("not checked against older sources: pass --baseline <directory>")
+    return 0
+
+
 def _positive(kind):
     def parse(value: str):
         number = kind(value)
@@ -419,6 +454,7 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--no-nitpick", action="store_true", help="disable automatic Nitpick checks on Sketcher claims")
     p_eval.add_argument("--no-sledgehammer", action="store_true", help="disable automatic Sledgehammer hints on unclosed subgoals")
     p_eval.add_argument("--no-feedback", action="store_true", help="disable feeding prior attempt diagnostics into retry prompts")
+    p_eval.add_argument("--model-cutoff", type=date.fromisoformat, default=None, metavar="YYYY-MM-DD", help="end of the model's training data, as its provider states it (required for a live run on a held-out suite)")
     p_eval.set_defaults(func=_cmd_eval)
 
     p_rep = sub.add_parser("report", help="format a saved summary.json as Markdown")
@@ -480,6 +516,13 @@ def main(argv: list[str] | None = None) -> int:
     p_seval.add_argument("-k", "--top", type=_positive(int), default=8)
     p_seval.add_argument("--json", action="store_true")
     p_seval.set_defaults(func=_cmd_search_eval)
+
+    p_hold = sub.add_parser("holdout", help="check the held-out benchmark for contamination")
+    p_hold.add_argument("--suite", default=str(SUITE))
+    p_hold.add_argument("--register-only", action="store_true", help="run only the checks that need no sources")
+    p_hold.add_argument("--baseline", action="append", metavar="DIR", help="older sources in which no held-out lemma may appear (repeatable)")
+    p_hold.add_argument("--write", metavar="DIR", help="write every lemma with its authors' proof, for isabelle build")
+    p_hold.set_defaults(func=_cmd_holdout)
 
     args = ap.parse_args(argv)
     return args.func(args)

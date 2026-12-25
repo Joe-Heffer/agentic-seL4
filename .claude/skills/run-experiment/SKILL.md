@@ -24,8 +24,9 @@ Workflow for running live prover evaluations (`AI1`–`AI6`) and seL4 performanc
 ### 2. Check the benchmark before paying for a run
 
 * `benchmarks/proving/dev_suite.toml` is not held out. Its results are never evidence for `AI2`.
-* Do not record an `AI2` figure yet. The held-out benchmark and its contamination-check protocol do not exist (issue #32), so do not invent a protocol: stop and ask.
-* Once #32 supplies both, run and document its check before the run starts, and confirm that `benchmarks/proving/holdout.toml` lists the held-out facts ([rules](../../../docs/spec/proofs.md#premise-search-and-held-out-facts)).
+* `benchmarks/proving/holdout_suite.toml` is the held-out suite. Do not record an `AI2` figure from it until a person has settled the decisions in the [proposed protocol](../../../docs/proposals/holdout-protocol.md#decisions): stop and ask.
+* Once they are settled, run `python3 -m proofs.prover holdout` with both baselines before the run starts, keep its output with the results, and pass `--model-cutoff`.
+* Do not commit the attempts of a held-out run without asking. They contain the statements, which the repository does not quote.
 
 ### 3. Agree cost and compute budget before starting
 

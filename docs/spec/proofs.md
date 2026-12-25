@@ -293,7 +293,7 @@ A hypothesis can still be hidden in a definition, or in a conclusion such as `P 
 AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** to **AI6**:
 
 * Every theorem marked `proved_by = "ai-assisted"` or `proved_by = "ai-auto"` must link to a validated TOML record under [`proofs/provenance/`](../../proofs/provenance/) containing `theorem`, `model`, `prompt`, `tool_version` and `date` (metric **AI5**).
-* Evaluation on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs (**AI2**) must document checks for training-data contamination.
+* Evaluation on a held-out benchmark drawn from seL4 and the Archive of Formal Proofs (**AI2**) must document checks for training-data contamination. See [Held-out benchmark](#held-out-benchmark-ai2).
 * Human effort (**AI3**), rejection/misleading-attempt rate (**AI4**) and compute cost (**AI6**) are recorded as manual `[[measurement]]` entries so AI speed-ups are backed by evidence rather than anecdote.
 
 ### Feedback loops
@@ -308,7 +308,7 @@ AI-assisted and neurosymbolic proving tools are tracked through metrics **AI1** 
 Two limits apply when results are used as evidence:
 
 * **Dependent attempts:** `pass@k` assumes independent attempts. With `use_feedback`, a later wave depends on the earlier ones, so use `--no-feedback` where that estimate matters.
-* **Held-out facts:** Sledgehammer can name any fact in the session, and its hints are not checked against `holdout.toml`. Use `--no-sledgehammer` for a held-out benchmark unless its session leaves those facts out.
+* **Held-out facts:** Sledgehammer can name any fact that the theory can see, and its hints are not checked against `holdout.toml`. Obligations of the held-out suite are cut from their theories so that those facts do not exist. For any other suite of held-out facts, use `--no-sledgehammer`.
 
 ### Monitoring prover runs
 
@@ -320,12 +320,24 @@ An `eval` run reports to the [agent log](../../agentlog/README.md) as it works: 
 
 A proof worker that can look up a held-out lemma makes pass@k (**AI2**) meaningless, so held-out facts are removed before the index is built and never reach the saved copy:
 
-* `benchmarks/proving/holdout.toml` lists the held-out facts, theories and sessions. It is empty until the benchmark (issue #32) is chosen.
+* `benchmarks/proving/holdout.toml` lists the held-out facts, theories and sessions: the lemmas of the [benchmark](#held-out-benchmark-ai2), the l4v lemmas that follow from them, and the AFP entries they come from.
 * Removing a fact also removes any declaration whose text contains the same proposition, such as a copy for another architecture or a locale assumption, and any `lemmas` alias that names it.
 * An entry that matches nothing in an indexed session is an error, so a misspelt name cannot leave its lemma in the index.
 * A lemma that was restated in different words, or that follows from a held-out one, is not detected. The benchmark has to list those itself.
 
-The `eval` command retrieves from the project’s own theories only, because `Agentic_seL4` cannot load l4v or AFP facts.
+The `eval` command retrieves from the project’s own theories only, because `Agentic_seL4` cannot load l4v or AFP facts. For the held-out suite it retrieves from what each cut theory can see.
+
+### Held-out benchmark (AI2)
+
+`benchmarks/proving/holdout_suite.toml` registers 24 lemmas that l4v and the AFP first published after 29 August 2026. `proofs/prover/holdout.py` turns each into two obligations:
+
+* **Cut from the source:** the theory is kept up to the lemma and given a new name, and its comments and document text are removed. The lemma and everything after it are absent, so neither a proof nor Sledgehammer can use them.
+* **Original and renamed forms:** the renamed form replaces every name that the theory declares and the variables of the statement. Names from imported theories stay, and so do the few that Isabelle also uses.
+* **Named, not quoted:** the register holds the location, date and SHA-256 digest of each statement. The repository is public, and quoting the statements would help to put them in training data. A statement that no longer matches its digest is an error.
+* **Dated:** `eval` refuses a live run on the suite without `--model-cutoff`. It reports lemmas published after that date apart from the others, and the two forms apart from each other.
+* **Audited in part:** the theory text before a lemma comes from pinned sources that use ML and imports the audit forbids. The auditor therefore reads only the statement and the generated proof.
+
+`python3 -m proofs.prover holdout` checks the register and the rebuilt lemmas, and with `--baseline` compares them with older sources. `make test` runs the part that needs no sources. The [proposed protocol](../proposals/holdout-protocol.md) gives the checks, their limits and the rules for reporting. It is not agreed, so no `AI2` figure may be recorded yet.
 
 ## Open questions
 
@@ -333,4 +345,4 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 * Should the monitor enforce the [`sole_caller` condition](#shared-call-capabilities), or should the reference model stop passing capabilities on, as the seL4 system does?
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?
-* What contamination-check protocol should govern the held-out seL4 and AFP benchmark for AI2?
+* Should the [proposed protocol](../proposals/holdout-protocol.md) govern the held-out seL4 and AFP benchmark for AI2?
