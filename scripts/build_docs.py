@@ -57,6 +57,7 @@ DOC_SOURCES: dict[str, str] = {
     "evaluation/README.md": "evaluation/index.md",
     "evaluation/baselines/README.md": "evaluation/baselines/index.md",
     "tutorials/README.md": "tutorials/index.md",
+    "videos/README.md": "videos/index.md",
     "proofs/README.md": "proofs/index.md",
     "proofs/prover/README.md": "proofs/prover/index.md",
     "proofs/provenance/README.md": "proofs/provenance/index.md",
@@ -69,7 +70,7 @@ DOC_SOURCES: dict[str, str] = {
     "benchmarks/README.md": "benchmarks/index.md",
 }
 
-IGNORED_DIRS = {"workspace", ".docs-build", "site", ".git", ".claude", ".github", "__pycache__"}
+IGNORED_DIRS = {"workspace", ".docs-build", "build", "site", ".git", ".claude", ".github", "__pycache__"}
 
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _HEADING_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+[ \t]*)?$")

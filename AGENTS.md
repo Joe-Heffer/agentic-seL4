@@ -34,6 +34,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `benchmarks/retrieval/` | Known-item queries for premise search |
 | `agentlog/` | Activity log of the agents working on the project (`python3 -m agentlog`) |
 | `scripts/` | `sel4.sh`, `check_run.py`, `progress.py`, `fetch-proof-sources.sh`, `install-linters.sh`, `setup-env.sh`, and `test.sh` |
+| `videos/` | Primer videos (`episodes/`), rendered with Node.js and a local voice model; not part of `make test` |
 | `sel4/` | Pinned `repo` manifest and RelaxNG schema (`tutorials-manifest.{xml,rng}`) |
 | `workspace/` | Downloaded seL4 sources and build output (git-ignored) |
 

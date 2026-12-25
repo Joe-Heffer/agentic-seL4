@@ -19,3 +19,6 @@ __pycache__/
 # MkDocs staging and built site output (see scripts/build_docs.py)
 .docs-build/
 site/
+
+# Rendered videos and the voice and font they use (see videos/setup.sh)
+videos/build/

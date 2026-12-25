@@ -101,6 +101,7 @@ nav:
       - docs/index.md
       - Project overview: overview.md
       - Getting started: docs/getting-started.md
+      - Primer videos: videos/index.md
       - Core concepts: docs/concepts.md
       - Capabilities and the CDT: docs/capabilities-and-cdt.md
       - Running seL4: docs/running-sel4.md

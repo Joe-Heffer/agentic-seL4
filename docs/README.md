@@ -19,6 +19,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | 1 | [Project overview](../README.md) | What `agentic-seL4` is, its two strands and repository layout | Everyone | None |
 | 1 | [Getting started](getting-started.md) | Progressive quick start from Python-only checks to seL4, Isabelle and HPC | New contributors | Python 3.11+ for tier 1 |
+| 1 | [Primer videos](../videos/README.md) | The main ideas in six short videos, with their scripts | Everyone | None |
 | 2 | [Core concepts](concepts.md) | Threat model, capabilities, monotonic taint, revocation clean-up and how invariants become proofs | Readers new to seL4 or formal methods | Stage 1 |
 | 2 | [Capabilities and the CDT](capabilities-and-cdt.md) | How `seL4_CNode_*` calls shape the capability derivation tree (CDT) and enable revocation | Developers starting the seL4 tutorials | [Core concepts](concepts.md) |
 | 3 | [Sandbox specification](spec/sandbox.md) | Authoritative design of the capability monitor, six operations, clean-up protocol and invariants `I1`–`I8` | Sandbox engineers and reviewers | Stage 2 |
