@@ -1,7 +1,8 @@
 name: Isabelle proofs
 
 # Pushes run only on main: branches with a pull request are covered by the
-# pull_request event.
+# pull_request event. The style check (proofs/lint.py) needs no Isabelle and runs
+# in lint.yml. Documentation inside these directories does not affect a proof.
 on:
   push:
     branches: [main]
@@ -13,12 +14,15 @@ on:
       - "proofs/prover/**"
       - "proofs/statements.py"
       - "proofs/statements/**"
-      - "proofs/crosscheck_scenarios.py"
+      - "proofs/crosscheck_*"
+      - "proofs/crosscheck_cases/**"
       - "evaluation/**"
       - "sandbox/model/**"
       - "proofs/docker/**"
+      - "project/plan.toml"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
+      - "!**/*.md"
   pull_request:
     paths:
       - "proofs/theories/**"
@@ -28,12 +32,15 @@ on:
       - "proofs/prover/**"
       - "proofs/statements.py"
       - "proofs/statements/**"
-      - "proofs/crosscheck_scenarios.py"
+      - "proofs/crosscheck_*"
+      - "proofs/crosscheck_cases/**"
       - "evaluation/**"
       - "sandbox/model/**"
       - "proofs/docker/**"
+      - "project/plan.toml"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:
@@ -97,10 +104,17 @@ jobs:
             echo "* $(tail -n 1 skeleton.log)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Cross-check Isabelle semantics against scenarios
+      - name: Compare the semantics with the reference model
         env:
           ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
-        run: scripts/isabelle.sh crosscheck
+        run: |
+          set -o pipefail
+          scripts/isabelle.sh crosscheck | tee crosscheck.log
+          {
+            echo "### Semantics cross-check"
+            echo ""
+            echo "* $(tail -n 1 crosscheck.log)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   planted:
     name: Catch planted errors (Isabelle2025-2)

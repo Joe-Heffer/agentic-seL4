@@ -14,7 +14,7 @@ The research that this project’s design builds on or resembles, and what the p
 | Release only through a trusted sanitiser | Declassification in the decentralised label model [9]; survey by Sabelfeld and Sands [10] | The sanitiser is a separate protection domain, reached by a capability |
 | Hiding a taint from less tainted domains: transfers that silently fail, a cut-off that spares other domains’ copies, and requests that look the same to others when refused | No specific source identified yet | Applied to seL4 capabilities, badges and shared buffers |
 | An executable model of the monitor, written before the C code and used to check it | The Haskell prototype of seL4, Derrin et al. [30] | The model is in Python. Random requests compare it with the C code; the two are not linked by proof |
-| Request numbers, so that a tool carries out a repeated call once | Remote procedure calls, Birrell and Nelson [36]. We checked the publication record and could not reach the text | The repeats come from the monitor suspending a caller, and not from a network. The kernel keeps the number across the repeat |
+| Request numbers, so that a tool carries out a repeated call once | Remote procedure calls, Birrell and Nelson [39]. We checked the publication record and could not reach the text | The repeats come from the monitor suspending a caller, and not from a network. The kernel keeps the number across the repeat |
 | No copying of capabilities outside the monitor | seL4’s integrity theorem [18] | The rule covers agents and tool servers. The monitor itself is outside it |
 | Relying on the monitor’s priority instead of suspending a domain | No specific source identified yet | One core only |
 | Clean-up after revocation (wipe, drain, abort) | No specific source identified yet | Built on `seL4_CNode_Revoke`, which clears capability slots only |
@@ -32,13 +32,16 @@ The research that this project’s design builds on or resembles, and what the p
 | Feature | Earlier work | What differs here |
 | --- | --- | --- |
 | Non-interference | Goguen and Meseguer [16]; Rushby [17] | Applied to an abstract model of the monitor |
+| Extending a one-step argument to whole runs (`Agentic_Unwinding.thy`) | Unwinding theorems, Rushby [17] | A locale over any invariant, equivalence and release function, so one proof serves two models |
 | Information-flow proofs for seL4 | Integrity [18]; non-interference for kernels [19]; information-flow enforcement [20] | Permissions and labels change after boot (`THM-12`) |
 | Policies that change at run time | Eggert and van der Meyden [21] | A machine-checked proof about this monitor’s requests. Their definitions of security are not used |
 | The leak through a raised label (`label_upgrade_leaks`) | Austin and Flanagan [22] study the related problem of leaks through dynamically updated labels | The `tight` condition rules out label raises by configuration |
 | Bounds on what a sanitiser releases (planned, `THM-08`) | Bounded-deducibility security [23], used to verify a conference management system [24] | The skeleton bounds what may be learnt by the list of released messages. Not yet connected to the AFP framework |
 | Confidentiality up to what was released (stated, `THM-09`) | Gradual release [29] | Releases are compared event by event, in a system whose permissions change |
-| Running the formal semantics on the scenarios and comparing with the reference model | Isabelle’s code generator [31]; SibylFS [32], which uses a formal specification to judge recorded traces of file systems | Two models of the same monitor are compared on hand-written scenarios. No implementation is tested yet |
+| Running the formal semantics on the scenarios and comparing with the reference model | Isabelle’s code generator [31]; SibylFS [32]; differential testing [37] | Compares the whole state after each step on hand-written and generated scenarios. Both sides are models of the same monitor |
+| Deliberate errors that the cross-check must catch | Mutation testing, DeMillo et al. [38] | Errors are written by hand, one for each rule at risk, and planted in `Agentic_Semantics.thy` |
 | Counterexample checks before proving | Nitpick [25] | Used as a guard on AI-generated statements |
+| Refactoring proofs without changing the theorems | Refactoring of formal proof scripts, Whiteside et al. [36] | Refactorings are made by hand or by an agent, not by a tool. The checks on what theorems say detect a change of meaning |
 | AI-assisted proof generation | Whole-proof generation and repair in Baldur [26]; proof sketches in Draft, Sketch, and Prove [27] | Every accepted proof also passes the project’s auditor and has a provenance record |
 | Planted errors that a proof must catch | Mutation analysis for Coq [33]; the draft standard of a Lean quantum topology library [34] requires tests that reject deliberately wrong definitions | A short, hand-picked list, applied to the theories and the Python model, with the lemma or test that must fail named for each |
 | Restating proved theorems and checking their axioms | The quantum topology library [34] has a check file per result that compares the proof with its statement and prints its axioms | Isabelle’s `Thm_Deps.all_oracles` fails the build. A text snapshot also covers the definitions |
@@ -82,7 +85,10 @@ The research that this project’s design builds on or resembles, and what the p
 33. A. Celik et al. Mutation analysis for Coq. *Automated Software Engineering*, 2019. [doi:10.1109/ASE.2019.00057](https://doi.org/10.1109/ASE.2019.00057)
 34. D. Jordan, S. Longpre et al. Quantum topology in Lean 4, 2026. [Draft standard](https://github.com/formal-math-library/quantum-topology/blob/4934c65/STANDARD.md)
 35. O. Kupferman and M. Y. Vardi. Vacuity detection in temporal model checking. *International Journal on Software Tools for Technology Transfer*, 2003. [doi:10.1007/s100090100062](https://doi.org/10.1007/s100090100062)
-36. A. D. Birrell and B. J. Nelson. Implementing remote procedure calls. *ACM Transactions on Computer Systems*, 1984. [doi:10.1145/2080.357392](https://doi.org/10.1145/2080.357392)
+36. I. Whiteside et al. Towards formal proof script refactoring. *Intelligent Computer Mathematics*, 2011. [doi:10.1007/978-3-642-22673-1_18](https://doi.org/10.1007/978-3-642-22673-1_18)
+37. W. M. McKeeman. Differential testing for software. *Digital Technical Journal*, 1998. [dblp entry](https://dblp.org/rec/journals/dtj/McKeeman98.html)
+38. R. A. DeMillo, R. J. Lipton and F. G. Sayward. Hints on test data selection: help for the practicing programmer. *Computer*, 1978. [doi:10.1109/C-M.1978.218136](https://doi.org/10.1109/C-M.1978.218136)
+39. A. D. Birrell and B. J. Nelson. Implementing remote procedure calls. *ACM Transactions on Computer Systems*, 1984. [doi:10.1145/2080.357392](https://doi.org/10.1145/2080.357392)
 
 ## Adding an entry
 

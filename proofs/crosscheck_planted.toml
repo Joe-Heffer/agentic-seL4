@@ -1,0 +1,126 @@
+# Deliberate errors in the monitor semantics that the cross-check must catch.
+#
+# Each entry replaces `find`, which must occur exactly once in
+# proofs/theories/Agentic_Semantics.thy, with `replace`. The cross-check runs the
+# altered copy on every scenario and fails if it still agrees with the reference
+# model. The theory itself is never changed.
+
+# Errors in the actions of domains and tool servers
+
+[[error]]
+id = "reply_no_taint"
+description = "A reply does not taint the callers"
+find = 'if m_pds st caller \<noteq> None then do_taint caller (o_label obj) st else st'
+replace = 'st'
+
+[[error]]
+id = "reply_not_received"
+description = "A reply does not record the data the tool received"
+find = 'o_received obj @ map (\<lambda>(_, _, d). d) infl, o_inflight'
+replace = 'o_received obj, o_inflight'
+
+[[error]]
+id = "call_no_taint"
+description = "A call that is answered at once does not taint the caller"
+find = 's2 = do_taint holder (o_label obj) s1'
+replace = 's2 = s1'
+
+[[error]]
+id = "transfer_no_taint"
+description = "Receiving a readable capability does not taint the recipient"
+find = 's4 = (if Read \<in> c_rights cap then do_taint to_pd (o_label target_obj) s3 else s3)'
+replace = 's4 = s3'
+
+[[error]]
+id = "transfer_not_mapped"
+description = "Receiving a buffer does not map it"
+find = 's3 = map_buffer_if_rw to_pd (c_obj cap) (c_rights cap) s2;'
+replace = 's3 = s2;'
+
+[[error]]
+id = "transfer_ignores_clearance"
+description = "A transfer ignores whether the object admits the recipient's taint"
+find = '\<not> admits target_obj (p_taint rpd)'
+replace = 'False'
+
+[[error]]
+id = "transfer_new_client"
+description = "A transfer gives a buffer to a domain that does not have it"
+find = '\<not> buffer_open_to target_obj to_pd (c_rights cap)'
+replace = 'False'
+
+[[error]]
+id = "transfer_down_in_taint"
+description = "A tainted domain can pass a capability to a less tainted one"
+find = '\<not> p_taint hpd \<subseteq> p_taint rpd'
+replace = 'False'
+
+[[error]]
+id = "copy_without_rights"
+description = "A capability with no rights can be copied"
+find = 'if rs = {} \<or> \<not> (rs \<subseteq> c_rights cap) then None'
+replace = 'if \<not> (rs \<subseteq> c_rights cap) then None'
+
+# Errors in the monitor operations
+
+[[error]]
+id = "mint_reuses_badge"
+description = "mint accepts a badge that has been used"
+find = 'o_kind obj \<noteq> Tool \<or> \<not> badge_free s oid b'
+replace = 'o_kind obj \<noteq> Tool'
+
+[[error]]
+id = "badge_not_used_up"
+description = "Requesting a badge does not use it up"
+find = 'o_badges := insert b (o_badges obj)'
+replace = 'o_badges := o_badges obj'
+
+[[error]]
+id = "grant_call"
+description = "grant can give call on a buffer or store"
+find = 'o_kind obj = Tool \<or> o_kind obj = Sanitiser \<or> Call \<in> rs'
+replace = 'o_kind obj = Tool \<or> o_kind obj = Sanitiser'
+
+[[error]]
+id = "grant_keeps_old_client"
+description = "A grant leaves a buffer with its previous client"
+find = 'then change_client oid holder s0 else s0'
+replace = 'then s0 else s0'
+
+[[error]]
+id = "narrow_keeps_issued"
+description = "Narrowing does not lower the rights the capability was issued with"
+find = 'c_rights := c_rights cap \<inter> rs, c_issued := rs'
+replace = 'c_rights := c_rights cap \<inter> rs'
+
+# Errors in clean-up and in the cut-off after a taint
+
+[[error]]
+id = "cleanup_ignores_queue_badge"
+description = "Queued messages are dropped while another capability with their badge can send"
+find = 'Write \<in> removed \<and> \<not> has_badge_right s oid b Write'
+replace = 'Write \<in> removed'
+
+[[error]]
+id = "cleanup_ignores_call_badge"
+description = "Calls are aborted while another capability with their badge can call"
+find = 'Call \<in> removed \<and> \<not> has_badge_right s oid b Call'
+replace = 'Call \<in> removed'
+
+[[error]]
+id = "cleanup_ignores_other_caps"
+description = "A buffer is unmapped while its holder has another capability to it"
+find = 'if has_rw_cap s holder oid then o_mapped obj'
+replace = 'if False then o_mapped obj'
+
+[[error]]
+id = "wipe_shows_taint"
+description = "A buffer is wiped at once even if that shows its client's taint"
+find = 'taint_of s holder \<subseteq> o_label obj \<and>'
+replace = ''
+
+[[error]]
+id = "cut_off_keeps_call"
+description = "A domain cut off from an object keeps call"
+find = 'c_rights := c_rights c - {Write, Call}'
+replace = 'c_rights := c_rights c - {Write}'

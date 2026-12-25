@@ -26,7 +26,7 @@ Instructions for AI coding agents working in `agentic-seL4`.
 | `sandbox/system/` | Root task and CMake build of the sandbox image |
 | `sandbox/tests/` | Host tests of the C code against the reference model |
 | `evaluation/` | Agent-escape TOML scenarios (`scenarios/`), runner (`run_scenarios.py`), model backends (`backends.py`) and skeletons of the system backends (`implementations.py`) |
-| `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
+| `proofs/` | Isabelle theories (`theories/`), static auditor (`audit.py`), style check (`lint.py`), provenance (`provenance/`), prover harness (`prover/`), and unit tests (`tests/`) |
 | `benchmarks/sandbox/` | Plan and checker for P1/P2 performance results |
 | `benchmarks/proving/` | Frozen TOML benchmark suites for the prover harness, and the held-out facts (`holdout.toml`) |
 | `proofs/refinement/` | Unchecked start of the refinement proof for `core.c` (`THM-11`) |
@@ -50,6 +50,7 @@ Focused, step-by-step skills live in `.claude/skills/`:
 
 * [`change-monitor-operation`](.claude/skills/change-monitor-operation/SKILL.md) — propagate a monitor operation or invariant change across all layers in order.
 * [`prove-theorem`](.claude/skills/prove-theorem/SKILL.md) — state and prove Isabelle/HOL theorems registered in `project/plan.toml`.
+* [`refactor-proofs`](.claude/skills/refactor-proofs/SKILL.md) — restructure or shorten Isabelle proofs without changing what the theorems say.
 * [`run-experiment`](.claude/skills/run-experiment/SKILL.md) — plan, run, and record prover evaluations and seL4 benchmarks.
 * [`sel4-monitor-dev`](.claude/skills/sel4-monitor-dev/SKILL.md) — implement kernel calls, tool servers and boot code in `sandbox/`.
 * [`write-escape-scenario`](.claude/skills/write-escape-scenario/SKILL.md) — turn a published attack or red-team finding into an `evaluation/scenarios/` TOML scenario.
@@ -63,7 +64,7 @@ make test          # full fast suite: scripts, model, scenarios, proofs, monitor
 make scenarios     # run agent-escape scenarios against the reference model
 make crosscheck-proofs  # run the scenarios on the Isabelle semantics and compare with the model (needs Docker)
 make check-skeleton  # check the proof skeleton, where sorry is allowed (needs Docker)
-make audit-proofs  # static audit of theories, plan.toml theorems, and AI provenance
+make audit-proofs  # static audit of theories, plan.toml theorems, AI provenance, and proof style
 make progress      # regenerate docs/project/progress.md from project/plan.toml
 python3 -m proofs.prover eval --suite benchmarks/proving/dev_suite.toml --mock
 ```

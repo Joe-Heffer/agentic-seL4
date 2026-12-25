@@ -69,15 +69,16 @@ evaluate:
 progress:
 	@python3 scripts/progress.py
 
-# Static audit of Isabelle/HOL theories, theorem status and AI provenance.
+# Static audit of Isabelle/HOL theories, theorem status, AI provenance and proof style.
 audit-proofs:
 	@python3 proofs/audit.py
+	@python3 proofs/lint.py
 
 # Machine-check the Agentic_seL4 Isabelle/HOL session (Docker or ISABELLE_NATIVE=1).
 check-proofs:
 	@scripts/isabelle.sh build
 
-# Cross-check exported Isabelle monitor semantics against evaluation/scenarios/.
+# Compare the Isabelle monitor semantics with the reference model (Docker or ISABELLE_NATIVE=1).
 crosscheck-proofs:
 	@scripts/isabelle.sh crosscheck
 

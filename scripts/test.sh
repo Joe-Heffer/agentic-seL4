@@ -296,6 +296,8 @@ expect "proof auditor unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/proofs/tests"
 expect "proof audit passes" 0 \
     python3 "$ROOT/proofs/audit.py"
+expect "proof style check passes" 0 \
+    python3 "$ROOT/proofs/lint.py"
 expect "every planted model error is caught" 0 \
     python3 "$ROOT/proofs/planted.py" model
 expect "docs site builder unit tests pass" 0 \
