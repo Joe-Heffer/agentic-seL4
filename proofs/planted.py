@@ -184,10 +184,14 @@ def check_audit(data: dict, source: Path = ROOT) -> list[str]:
                 return ["the unchanged theories fail the audit, so the other results mean nothing"]
             continue
         name, want = entry["id"], entry["caught_by"]
+        messages = [
+            *result.errors,
+            *(f"forbidden token {a.token!r} at {a.file}:{a.line}" for a in result.axioms),
+        ]
         if result.ok:
             problems.append(f"{name}: NOT CAUGHT: {entry['description']}")
-        elif not any(want in error for error in result.errors):
-            problems.append(f"{name}: expected an error with {want!r}, but the errors were {result.errors}")
+        elif not any(want in message for message in messages):
+            problems.append(f"{name}: expected an error with {want!r}, but the errors were {messages}")
         else:
             print(f"ok   {name}: caught by the audit")
     return problems

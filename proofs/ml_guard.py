@@ -83,8 +83,11 @@ ALLOWED_ANTIQUOTATIONS = frozenset(
 
 # Isabelle needs no space before a command, so 5ML and simp-ML are both read as ML.
 _NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_']*(?:\.[A-Za-z][A-Za-z0-9_']*)*")
-_QUOTED_METHOD_RE = re.compile(r'["`]\s*(?:[\w\']+\.)*(?:raw_)?tactic\s*["`]')
-_ANTIQUOTATION_RE = re.compile(r"@\{\s*([A-Za-z][\w.']*)?|\\<\^(\w+)>\s*\\<open>")
+_QUOTED_METHOD_RE = re.compile(r'(?:["`]|\\<open>)\s*(?:[\w\']+\.)*(?:raw_)?tactic\s*(?:["`]|\\<close>)')
+_ANTIQUOTATION_RE = re.compile(
+    r'@\{\s*([A-Za-z][\w.\']*(?=[\s\[\}"`]|\\<open>|$))?|\\<\^(\w+)>\s*(?:\[[^\]]*\]\s*)?\\<open>'
+)
+_VERBATIM_RE = re.compile(r"\{\*")
 _ESCAPE_RE = re.compile(r"\\\d{3}")
 _NON_ASCII_RE = re.compile(r"[^\x00-\x7f]")
 
@@ -144,6 +147,8 @@ def ml_errors(theory: str, raw: str) -> list[tuple[int, str]]:
     for m in _ANTIQUOTATION_RE.finditer(clean):
         if (m.group(1) or m.group(2)) not in ALLOWED_ANTIQUOTATIONS:
             found.append((m.start(), f"the antiquotation {m.group().strip()!r} is not on the list of those known not to run ML"))
+    for m in _VERBATIM_RE.finditer(mask):
+        found.append((m.start(), "verbatim '{* ... *}' delimiters are not allowed; use \\<open>...\\<close>"))
     for m in _ESCAPE_RE.finditer(clean):
         found.append((m.start(), f"the character code {m.group()!r} could hide a name from the audit"))
     return [(clean.count("\n", 0, pos) + 1, message) for pos, message in sorted(found)]

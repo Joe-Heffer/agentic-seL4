@@ -213,6 +213,42 @@ class StripAndScanTests(unittest.TestCase):
             self.assertFalse(res.ok)
             self.assertTrue(any("escapes" in e for e in res.errors))
 
+    def test_detects_quoted_config_options_in_attributes(self):
+        cases = (
+            ('declare [[ "quick_and_dirty" = true ]]', "quick_and_dirty"),
+            ('using [[ "quick_and_dirty" = true ]]', "quick_and_dirty"),
+            ("declare [[ \\<open>quick_and_dirty\\<close> = true ]]", "quick_and_dirty"),
+            ('declare [[ "skip_proofs" = true ]]', "skip_proofs"),
+        )
+        for line, token in cases:
+            with self.subTest(line), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                _make_tree(root, {"Attr.thy": f"theory Attr imports Main begin\n{line}\nend\n"})
+                res = audit.audit(None, root)
+                self.assertFalse(res.ok)
+                self.assertEqual([(f.token, f.line) for f in res.axioms], [(token, 2)])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_tree(
+                root,
+                {"AttrOk.thy": 'theory AttrOk imports Main begin\ndeclare [[ (* "quick_and_dirty" *) simp ]]\nend\n'},
+            )
+            res = audit.audit(None, root)
+            self.assertTrue(res.ok)
+            self.assertEqual(res.axioms, [])
+
+    def test_subdirectory_agentic_checks_gets_no_ml_exception(self):
+        checks_src = (audit.ROOT / "proofs" / "theories" / "Agentic_Checks.thy").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skel_dir = root / "proofs" / "theories" / "skeleton"
+            skel_dir.mkdir(parents=True, exist_ok=True)
+            (skel_dir / "Agentic_Checks.thy").write_text(checks_src, encoding="utf-8")
+            res = audit.audit(None, root)
+            self.assertFalse(res.ok)
+            self.assertTrue(any("is not on the list of commands known not to run ML" in e for e in res.errors))
+
 
 class TheoremAndWitnessTests(unittest.TestCase):
     def test_proved_fails_if_missing(self):
@@ -600,6 +636,25 @@ class SessionTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.errors({"ROOT": root, "T.thy": f"theory T imports {name} begin end\n"}), [])
         self.assertIn("cannot find", self.errors({"ROOT": root})[0])
+
+    def test_root_parent_must_be_hol_or_pure(self):
+        thy = "theory T imports Main begin end\n"
+        for parent in ('"HOL-ex"', '"HOL-Library"'):
+            with self.subTest(parent):
+                root = _root_file(["T"]).replace("= HOL +", f"= {parent} +")
+                self.assertTrue(any("must extend HOL or Pure" in e for e in self.errors({"ROOT": root, "T.thy": thy})))
+
+    def test_root_allows_brackets_in_description(self):
+        thy = "theory T imports Main begin end\n"
+        root = _root_file(["T"]).replace("  options", '  description "Agentic-seL4 [v1]"\n  options')
+        self.assertEqual(self.errors({"ROOT": root, "T.thy": thy}), [])
+
+    def test_root_rejects_character_escapes_outside_options(self):
+        thy = "theory Agentic_Model imports Main begin end\n"
+        root = _root_file(['"Agentic\\095Model"'])
+        self.assertTrue(
+            any("may set only the option 'timeout'" in e for e in self.errors({"ROOT": root, "Agentic_Model.thy": thy}))
+        )
 
 
 class SnapshotTests(unittest.TestCase):

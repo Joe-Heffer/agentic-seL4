@@ -5,12 +5,13 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import ml_guard  # noqa: E402
 
-CHECKS = (ml_guard.__file__.removesuffix("ml_guard.py")) + "theories/Agentic_Checks.thy"
+CHECKS = Path(ml_guard.__file__).parent / "theories" / "Agentic_Checks.thy"
 O, C = "\\<open>", "\\<close>"
 
 
@@ -48,14 +49,18 @@ class MlGuardTests(unittest.TestCase):
                 self.assertRejected(f"{before}ML{O}x{C}")
 
     def test_proof_methods(self):
-        for name in ("tactic", "raw_tactic", "Pure.tactic", '"tactic"', '"Pure.raw_tactic"', '"\\116actic"'):
+        for name in (
+            "tactic", "raw_tactic", "Pure.tactic", '"tactic"', '"Pure.raw_tactic"', '"\\116actic"',
+            f"{O}tactic{C}", f"{O}Pure.raw_tactic{C}",
+        ):  # fmt: skip
             with self.subTest(name):
                 self.assertRejected(f"lemma True by ({name} {O}x{C})")
 
     def test_antiquotations(self):
         for text in (
             f"@{{ML {O}x{C}}}", f"@{{ ML_type {O}x{C}}}", f'@{{"ML" {O}x{C}}}', f"\\<^ML>{O}x{C}",
-            f'@{{lemma "True" by (simp)}}', f"{O}@{{ML x}}{C}", f"@{{term.x y}}",
+            f"\\<^ML>[source]{O}x{C}", f'@{{lemma "True" by (simp)}}', f"{O}@{{ML x}}{C}",
+            f"@{{term.x y}}", f"@{{term-x y}}", f"@{{text\\<^sub>1 x}}", f"@{{thm/x}}",
         ):  # fmt: skip
             for where in (f"text {O}{text}{C}", f"section {O}{text}{C}", f"lemma a: True \\<comment> {O}{text}{C} by simp"):
                 with self.subTest(where):
@@ -64,12 +69,14 @@ class MlGuardTests(unittest.TestCase):
 
     def test_a_character_cannot_hide_a_command(self):
         self.assertRejected(f"text {O} ‹ {C}\nML {O}x{C}\ntext {O} › {C}")
+        self.assertRejected(f"text {{* (* *}}\nML {O}x{C}\ntext {{* *) *}}")
 
     def test_what_theories_may_use(self):
         for body in (
             f"(* ML {O}x{C} ‹ *)",
             f"text {O} ML, setup and tactic are words here. {C}",
-            f"text {O} \\<^item> @{{term x}} and \\<^emph>{O}y{C} and @{{thm conjI}} {C}",
+            f"text {O} \\<^item> @{{term x}} and @{{term[show_types] x}} and \\<^emph>{O}y{C} and @{{thm conjI}} {C}",
+            f"text {O} {{* ok *}} {C}",
             'definition ML_x where "ML_x \\<equiv> setup"',
             'lemma tactic_ok: "True" and b.ML: "True" by simp_all',
             'fun f where "f 0 = 1"\nexport_code f in SML module_name M file_prefix "m"',
@@ -79,8 +86,7 @@ class MlGuardTests(unittest.TestCase):
                 self.assertEqual(errors(body), [])
 
     def test_only_the_reviewed_ml_is_accepted(self):
-        with open(CHECKS, encoding="utf-8") as f:
-            raw = f.read()
+        raw = CHECKS.read_text(encoding="utf-8")
         self.assertEqual(ml_guard.ml_errors("Agentic_Checks", raw), [])
         self.assertTrue(ml_guard.ml_errors("Other", raw))
         for old, new in (

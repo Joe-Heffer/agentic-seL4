@@ -84,7 +84,7 @@ _TIMEOUT_RE = re.compile(r"\[\s*timeout\s*=\s*\d+\s*\]")
 # Other library theories can add commands and proof methods that run ML. For example,
 # HOL-ex.Cartouche_Examples has the method ml_tactic.
 _LIBRARY_THEORIES = frozenset({"Main", "Complex_Main", "Pure"})
-_LIBRARY_SESSION_RE = re.compile(r"HOL(?:-[A-Za-z_]+)*|Pure")
+_LIBRARY_SESSIONS = frozenset({"HOL", "Pure"})
 _IMPLICATION_RE = re.compile(r"\\<(?:Long|long)rightarrow>|\\<Rrightarrow>|==>|-->|⟹|⟶")
 _PROP_RE = re.compile(
     r'(?P<string>"[^"]*")|(?P<label>[A-Za-z][\w\']*\s*(?:\[[^\]]*\]\s*)?:(?!:))|(?P<word>[A-Za-z][\w\'.]*)|(?P<pattern>\(\s*is\b)'
@@ -133,11 +133,15 @@ class Theories:
         if not root.is_file():
             self.errors.append("proofs/theories/ROOT is missing")
             return
-        clean, _ = mask_source(root.read_text(encoding="utf-8"))
+        clean, mask = mask_source(root.read_text(encoding="utf-8"))
         for option in sorted(set(_UNSAFE_OPTION_RE.findall(clean))):
             self.errors.append(f"proofs/theories/ROOT must not set {option!r}")
         # An option name may be quoted, with characters written as codes, so allow only what is used.
-        if not clean.isascii() or not all(_TIMEOUT_RE.fullmatch(o) for o in re.findall(r"\[[^\]]*\]?", clean)):
+        if (
+            not clean.isascii()
+            or re.search(r"\\\d{3}", clean)
+            or not all(_TIMEOUT_RE.fullmatch(o) for o in re.findall(r"\[[^\]]*\]?", mask))
+        ):
             self.errors.append("proofs/theories/ROOT may set only the option 'timeout'")
         session = next((s for s in parse_root(root, "") if s.name == SESSION), None)
         if session is None:
@@ -148,8 +152,8 @@ class Theories:
                 f"proofs/theories/ROOT builds {SESSION} from another directory, {session.directory.name!r}"
             )
             return
-        if not _LIBRARY_SESSION_RE.fullmatch(session.parent):
-            self.errors.append(f"proofs/theories/ROOT: {SESSION} must extend a HOL session, not {session.parent!r}")
+        if session.parent not in _LIBRARY_SESSIONS:
+            self.errors.append(f"proofs/theories/ROOT: {SESSION} must extend HOL or Pure, not {session.parent!r}")
 
         def visit(name: str, importer: Path, where: str) -> str:
             """Load a theory and return its base name, or "" for a library theory."""

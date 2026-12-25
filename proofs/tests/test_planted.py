@@ -89,6 +89,11 @@ class PlantedTests(unittest.TestCase):
             self.assertEqual(planted.check_audit({"audit": [entry]}), [])
             self.assertIn("expected an error", planted.check_audit({"audit": [entry | {"caught_by": "x"}]})[0])
             self.assertIn("NOT CAUGHT", planted.check_audit({"audit": [entry | {"replace": "\n\nend"}]})[0])
+            axiom_entry = data["audit"][0] | {
+                "replace": "\naxiomatization x :: nat\nend",
+                "caught_by": "forbidden token 'axiomatization'",
+            }
+            self.assertEqual(planted.check_audit({"audit": [axiom_entry]}), [])
 
     def test_broken_baseline_fails(self):
         self.assertIn("unchanged theories", self.judge(_error(4))[0])
