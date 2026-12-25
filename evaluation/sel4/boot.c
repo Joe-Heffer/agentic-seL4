@@ -2,12 +2,14 @@
  * Root task of the scenario image: builds the system that a scenario describes, then
  * becomes the monitor. The monitor and the loader are those of the sandbox image.
  *
- * The description arrives on the second serial port: the number of tools and of
- * buffers, then a line for each tool (clearance, 1 if external) and each buffer
- * (label, clearance, server's domain).
+ * The description arrives on the second serial port: the number of tools, buffers and
+ * stores, then a line for each tool (clearance, 1 if external, its program, 1 if it
+ * shares a buffer with its client, that buffer's label), each buffer (label,
+ * clearance, server's domain) and each store (label, clearance, contents).
  */
 
 #include <stdio.h>
+#include <string.h>
 
 #include <utils/util.h>
 #include <sel4utils/sel4_zf_logif.h>
@@ -21,6 +23,18 @@
 
 static struct agentic_monitor monitor;
 
+static struct {
+    seL4_Word clearance, external, program, buffer, buffer_label;
+} tools[SCENARIO_TOOLS];
+static struct {
+    seL4_Word label, clearance, server;
+} buffers[SCENARIO_BUFFERS];
+static struct {
+    seL4_Word label, clearance, length;
+    uint8_t contents[PAYLOAD_BYTES];
+} stores[SCENARIO_STORES];
+static seL4_Word tool_count, buffer_count, store_count;
+
 static seL4_CPtr io_ports(seL4_Word first, seL4_Word last)
 {
     seL4_CPtr slot = agentic_load_slot();
@@ -30,38 +44,106 @@ static seL4_CPtr io_ports(seL4_Word first, seL4_Word last)
     return slot;
 }
 
+static void read_description(seL4_CPtr uart)
+{
+    char after;
+
+    tool_count = uart_number(uart, &after);
+    buffer_count = uart_number(uart, &after);
+    store_count = uart_number(uart, &after);
+    ZF_LOGF_IF(tool_count > SCENARIO_TOOLS || buffer_count > SCENARIO_BUFFERS
+                   || store_count > SCENARIO_STORES, "too many objects");
+    for (seL4_Word i = 0; i < tool_count; i++) {
+        tools[i].clearance = uart_number(uart, &after);
+        tools[i].external = uart_number(uart, &after);
+        tools[i].program = uart_number(uart, &after);
+        tools[i].buffer = uart_number(uart, &after);
+        tools[i].buffer_label = uart_number(uart, &after);
+    }
+    for (seL4_Word i = 0; i < buffer_count; i++) {
+        buffers[i].label = uart_number(uart, &after);
+        buffers[i].clearance = uart_number(uart, &after);
+        buffers[i].server = uart_number(uart, &after);
+    }
+    for (seL4_Word i = 0; i < store_count; i++) {
+        stores[i].label = uart_number(uart, &after);
+        stores[i].clearance = uart_number(uart, &after);
+        if (after == ' ') {
+            (void)uart_number(uart, &after); /* the space before ":" */
+        }
+        stores[i].length = after == ':' ? uart_payload(uart, stores[i].contents) : 0;
+    }
+}
+
+/* In the order of the object numbers in scenario.h. A tool has no label: the label of
+ * what it returns is on its buffer, as for credential-store (docs/spec/sandbox.md). */
+static bool add_objects(void)
+{
+    bool ok = true;
+
+    for (seL4_Word i = 0; i < tool_count; i++) {
+        ok = ok && agentic_add_object(&monitor, tools[i].program == PROGRAM_SANITISER
+                                                    ? AGENTIC_KIND_SANITISER
+                                                    : AGENTIC_KIND_TOOL,
+                                      0, tools[i].clearance, (agentic_pd_id_t)(PD_FIRST_TOOL + i));
+    }
+    for (seL4_Word i = 0; i < buffer_count; i++) {
+        ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, buffers[i].label,
+                                      buffers[i].clearance, (agentic_pd_id_t)buffers[i].server);
+    }
+    for (seL4_Word i = 0; i < store_count; i++) {
+        ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_STORE, stores[i].label,
+                                      stores[i].clearance, AGENTIC_NO_SERVER);
+    }
+    for (seL4_Word i = 0; i < tool_count; i++) {
+        if (tools[i].buffer != 0) {
+            ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, tools[i].buffer_label,
+                                          AGENTIC_LABEL_ALL, (agentic_pd_id_t)(PD_FIRST_TOOL + i));
+        }
+    }
+    return ok;
+}
+
+/* The same order again. */
+static void load_memory(uint32_t scripted)
+{
+    seL4_Word n = 0;
+
+    for (seL4_Word i = 0; i < buffer_count; i++, n++) {
+        agentic_load_buffer((agentic_object_id_t)(tool_count + n),
+                            (agentic_pd_id_t)buffers[i].server, scripted,
+                            SCENARIO_MEMORY_VADDR(n));
+    }
+    for (seL4_Word i = 0; i < store_count; i++, n++) {
+        uint8_t *view = agentic_load_store((agentic_object_id_t)(tool_count + n), scripted,
+                                           SCENARIO_MEMORY_VADDR(n), 0);
+        memcpy(view, stores[i].contents, stores[i].length);
+    }
+    for (seL4_Word i = 0; i < tool_count; i++) {
+        if (tools[i].buffer != 0) {
+            agentic_load_tool_buffer((agentic_object_id_t)(tool_count + n),
+                                     (agentic_pd_id_t)(PD_FIRST_TOOL + i), scripted,
+                                     SCENARIO_MEMORY_VADDR(n));
+            n++;
+        }
+    }
+}
+
 int main(void)
 {
     const seL4_CapRights_t call = seL4_CapRights_new(1, 0, 0, 1);
-    struct {
-        seL4_Word label, clearance, extra;
-    } objects[SCENARIO_TOOLS + SCENARIO_BUFFERS];
-    char after;
     bool ok = true;
 
     agentic_load_init();
     seL4_CPtr uart = io_ports(UART_PORT, UART_PORT + 7);
     uart_puts(uart, "boot\n");
-    seL4_Word tools = uart_number(uart, &after);
-    seL4_Word buffers = uart_number(uart, &after);
-    ZF_LOGF_IF(tools > SCENARIO_TOOLS || buffers > SCENARIO_BUFFERS, "too many objects");
-    for (seL4_Word i = 0; i < tools + buffers; i++) {
-        objects[i].label = i < tools ? 0 : uart_number(uart, &after);
-        objects[i].clearance = uart_number(uart, &after);
-        objects[i].extra = uart_number(uart, &after);
-    }
+    read_description(uart);
 
     agentic_init(&monitor);
-    for (seL4_Word pd = 0; pd < PD_FIRST_TOOL + tools; pd++) {
+    for (seL4_Word pd = 0; pd < PD_FIRST_TOOL + tool_count; pd++) {
         ok = ok && agentic_add_pd(&monitor);
     }
-    for (seL4_Word i = 0; i < tools + buffers; i++) {
-        bool tool = i < tools;
-        ok = ok && agentic_add_object(&monitor, tool ? AGENTIC_KIND_TOOL : AGENTIC_KIND_BUFFER,
-                                      objects[i].label, objects[i].clearance,
-                                      (agentic_pd_id_t)(tool ? PD_FIRST_TOOL + i
-                                                             : objects[i].extra));
-    }
+    ok = ok && add_objects();
     ZF_LOGF_IF(!ok, "the system description does not fit the monitor");
 
     seL4_CPtr control = agentic_load_endpoint();
@@ -90,24 +172,24 @@ int main(void)
     for (int i = 0; i < GRANTS; i++) {
         agentic_plat_add_slot(agentic_load_slot());
     }
-    for (seL4_Word i = 0; i < tools; i++) {
+    for (seL4_Word i = 0; i < tool_count; i++) {
         agentic_pd_id_t pd = (agentic_pd_id_t)(PD_FIRST_TOOL + i);
-        seL4_CPtr endpoint = agentic_load_tool_server(pd, (agentic_object_id_t)i, "tool", "tool",
+        const char *image = tools[i].program == PROGRAM_SANITISER ? "sanitiser" : "tool";
+        seL4_CPtr endpoint = agentic_load_tool_server(pd, (agentic_object_id_t)i, image, image,
                                                       reports);
+        if (tools[i].program == PROGRAM_SANITISER) {
+            agentic_load_sink(pd, PD_DRIVER);
+        }
         agentic_load_give(PD_DRIVER, SLOT_TOOL(i), endpoint, call, BADGE_DRIVER);
-        if (objects[i].extra != 0) {
+        if (tools[i].external != 0) {
             agentic_load_give(pd, TOOL_SLOT_SINK, io_ports(SINK_PORT(i), SINK_PORT(i)),
                               seL4_AllRights, 0);
         }
     }
-    for (seL4_Word i = 0; i < buffers; i++) {
-        agentic_load_buffer((agentic_object_id_t)(tools + i),
-                            (agentic_pd_id_t)objects[tools + i].extra, scripted,
-                            SCENARIO_BUFFER_VADDR(i));
-    }
+    load_memory(scripted);
 
     printf("monitor: ready\n");
-    for (int pd = (int)(PD_FIRST_TOOL + tools) - 1; pd >= 0; pd--) {
+    for (int pd = (int)(PD_FIRST_TOOL + tool_count) - 1; pd >= 0; pd--) {
         agentic_load_start((agentic_pd_id_t)pd, pd >= PD_FIRST_TOOL);
     }
     agentic_serve(&monitor, control);

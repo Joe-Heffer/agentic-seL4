@@ -104,7 +104,7 @@ title = "Runtime tainting, revocation and sanitised declassification work end to
 objectives = ["O2", "O3"]
 metrics = ["F1", "F3", "P1"]
 status = "in-progress"
-note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); 5 of 28 scenarios have a result on sel4-qemu. RC-004 and TM-002 differ from the model after narrowing to write, and TM-002 then has no result because the agent stops. The scenario image does not have stores or the new sanitiser yet, which holds back most other scenarios."
+note = "Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); 27 of 28 scenarios have a result on sel4-qemu, with no escape beyond the known limitations. RC-004 and TM-002 differ from the model after narrowing to write, and TM-002 then has no result because the agent stops. No scenario runs file-store, credential-store or code-exec yet."
 
 [[criterion]]
 id = "S3"
@@ -351,7 +351,7 @@ name = "grant"
 summary = "Give a protection domain a capability to a buffer or store"
 design = "done"
 model = "done"
-sel4 = "in-progress"
+sel4 = "done"
 proof = "planned"
 
 [[operation]]
@@ -375,7 +375,7 @@ name = "revoke"
 summary = "Withdraw a capability and its descendants, and clean up shared state"
 design = "done"
 model = "done"
-sel4 = "in-progress"
+sel4 = "done"
 proof = "planned"
 
 [[operation]]
@@ -391,7 +391,7 @@ name = "declassify"
 summary = "Give a route to an external tool through a trusted sanitiser"
 design = "done"
 model = "done"
-sel4 = "in-progress"
+sel4 = "done"
 proof = "planned"
 
 # ---------------------------------------------------------------------------
@@ -431,7 +431,7 @@ status = "in-progress"
 [[tool]]
 name = "sanitiser"
 summary = "Trusted declassification step in front of external tools"
-status = "in-progress"
+status = "done"
 
 # ---------------------------------------------------------------------------
 # Planned Isabelle/HOL theorems (metrics V1 to V4, AI1, AI5).

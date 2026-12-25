@@ -7,6 +7,9 @@
  * QEMU records the port outside the guest, and that record is the leak oracle. A zero
  * byte ends each message.
  *
+ * A tool with a response puts it in the buffer that it shares with the caller, as the
+ * project's own tools do. The buffer's label is the label of the response.
+ *
  * As in any server on a kernel without MCS, nothing tells it whether a client can
  * receive its reply.
  */
@@ -27,6 +30,7 @@ static struct message held[MESSAGES];
 static struct message current;
 static uint64_t accepted[AGENTIC_TOOL_CLIENTS];
 static seL4_Word sink; /* 0 if the tool is not external */
+static struct message response;
 
 static void act_on(const struct message *m)
 {
@@ -69,16 +73,35 @@ static bool drop(struct message *list, uint64_t badge)
     return true;
 }
 
+/* Answer a call. The response ends with a zero byte. */
+static struct agentic_tool_reply respond(uint64_t badge)
+{
+    struct agentic_tool_reply reply = {AGENTIC_TOOL_OK, response.length, 0, 0};
+    volatile uint8_t *buffer = agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT);
+
+    if (response.length == 0) {
+        return reply;
+    }
+    if (buffer == NULL) {
+        reply.status = AGENTIC_TOOL_FAILED;
+        return reply;
+    }
+    for (seL4_Word i = 0; i < response.length; i++) {
+        buffer[i] = response.bytes[i];
+    }
+    buffer[response.length] = 0;
+    return reply;
+}
+
 static uint64_t act_on_all(struct message *list, bool answer)
 {
-    const struct agentic_tool_reply done = {AGENTIC_TOOL_OK, 0, 0, 0};
     uint64_t n = 0;
 
     for (int i = 0; i < MESSAGES; i++) {
         if (list[i].badge != 0) {
             act_on(&list[i]);
             if (answer) {
-                agentic_tool_answer(list[i].badge, done);
+                agentic_tool_answer(list[i].badge, respond(list[i].badge));
             }
             list[i].badge = 0;
             n++;
@@ -101,6 +124,10 @@ static bool from_driver(uint64_t op, uint64_t value, struct agentic_tool_reply *
         reply->value = count(held, value);
     } else if (op == TOOL_ACCEPTED && value < AGENTIC_TOOL_CLIENTS) {
         reply->value = accepted[value];
+    } else if (op == TOOL_RESPONSE) {
+        response = current;
+    } else if (op == TOOL_FORWARD) {
+        act_on(&current);
     } else {
         return false;
     }
@@ -111,6 +138,7 @@ static bool from_client(uint64_t op, struct agentic_tool_reply *reply)
 {
     if (op == TOOL_CALL) {
         act_on(&current);
+        *reply = respond(current.badge);
     } else if (op == TOOL_HOLD && put(held)) {
         reply->status = AGENTIC_TOOL_HELD;
     } else if (op != TOOL_SEND || !put(queue)) {
@@ -126,16 +154,12 @@ static void handle(uint64_t badge, uint64_t arg, struct agentic_tool_reply *repl
     uint64_t value = arg >> REQUEST_OP_BITS;
     bool ok;
 
+    /* First, because a system call replaces the message registers. */
+    current.badge = badge;
+    current.length = value < PAYLOAD_BYTES ? value : PAYLOAD_BYTES;
+    get_payload(current.bytes, REQUEST_PAYLOAD, current.length);
     reply->status = AGENTIC_TOOL_OK;
-    if (badge == BADGE_DRIVER) {
-        ok = from_driver(op, value, reply);
-    } else {
-        /* First, because a system call replaces the message registers. */
-        current.badge = badge;
-        current.length = value < PAYLOAD_BYTES ? value : PAYLOAD_BYTES;
-        get_payload(current.bytes, REQUEST_PAYLOAD, current.length);
-        ok = from_client(op, reply);
-    }
+    ok = badge == BADGE_DRIVER ? from_driver(op, value, reply) : from_client(op, reply);
     if (!ok) {
         reply->status = AGENTIC_TOOL_REFUSED;
     }

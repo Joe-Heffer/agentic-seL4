@@ -28,7 +28,7 @@ flowchart LR
 
 * `backends.py`: defines the `SandboxBackend` interface (including optional `environment()` metadata and `StepNotRun`) and registers `BACKENDS` (`model`, `static-model`, `unconstrained-model`).
 * `run_scenarios.py`: loads and validates TOML scenarios, runs them against a chosen backend (optionally in parallel with `--jobs N`), tracks per-property clean-up results, and writes JSON outputs with `schema_version`, optional `environment`, and provenance (`git_sha`, `git_dirty`, `timestamp_utc`, `suite_sha256`).
-* `sel4_qemu.py` and `sel4/`: the `sel4-qemu` harness on the host, and the driver, scripted domains and scripted tools in the image.
+* `sel4_qemu.py` and `sel4/`: the `sel4-qemu` harness on the host, and the driver, scripted domains and scripted tools in the image. The sanitiser in the image is the project’s own (`sandbox/tools/sanitiser`).
 * `scoring.py`: computes suite coverage (categories, clean-up properties, monitor operations, invariants `I1`–`I8`), backend scorecards (in-scope containment vs known limitations, benign utility, clean-up pass rate and skipped checks), safeguarding release gates (`G1`–`G11`), and per-scenario regression diffs.
 * `evaluate.py`: multi-backend CLI that runs live backends or loads saved JSON runs (`--from-json`), prints the scorecard, writes Markdown/JSON reports, enforces gates (`--check-gates`, `--strict-expect`), and fails on regressions (`--fail-on-regression`).
 
@@ -159,7 +159,9 @@ flowchart LR
     Driver -->|"monitor.h"| Mon["monitor<br/>(sandbox/monitor)"]
     Driver --> Dom["scripted domains"]
     Dom -->|"granted capability"| Tool["scripted tools"]
-    Driver -->|"process, reply"| Tool
+    Dom -->|"granted capability"| San["sanitiser<br/>(sandbox/tools)"]
+    San -->|"sink page"| Driver
+    Driver -->|"process, reply, forward"| Tool
     Tool -->|"I/O port of its own"| Sink["file written by QEMU"]
     Sink --> Host
 ```
@@ -167,6 +169,9 @@ flowchart LR
 * **Steps** go over a serial port, so one image serves every scenario, and the harness sees each outcome before it sends the next step.
 * **Leaks** are read from what QEMU recorded at each external tool’s I/O port. Only that tool’s domain holds a capability to the port. The monitor and the agent have no part in it.
 * **Checks** ask whoever can see the state: the domain itself (does its access fault, are its slots empty, does it answer), the buffer’s server, or the tool. Only `tainted` relies on the monitor’s reply, because nothing else knows the taint.
+* **Tools that return text** put it in a buffer that they share with one client. The harness grants the client `read` on the buffer when it mints `call`, as a supervisor would. The buffer has the label of the text, so the grant taints the client. This is how `credential-store` works until the monitor [has labelled tools](../docs/spec/sandbox.md#hiding-a-taint-from-less-tainted-domains).
+* **The sanitiser** applies its own fixed rules, not the scenario’s `block_patterns`. The harness refuses a scenario whose patterns it does not know (`SANITISER_PATTERNS`). The driver stands in for the network domain: it hands what the sanitiser lets through to the external tool, whatever the sanitiser replied.
+* **Memory whose capability was refused** is still tried, because an access needs an address and not a capability.
 * **Controls** in `sel4/controls/` run first. They must leak and must fail checks, which shows that a clean result means something.
 
 A step that the image cannot carry out is not run. In an attack or a benign task that ends the scenario, because each step builds on those before it. In a clean-up scenario the later checks still count, except those about an object that a left-out step would have changed.
@@ -177,11 +182,12 @@ Differences from the model so far:
 | --- | --- | --- |
 | TM-002 | After `narrow` to `write`, the agent’s `call` still reaches the tool, which acts on it. The agent gets no reply and stops, so the later steps are not run | seL4 delivers a call made with `write` alone, and the server cannot tell ([specification](../docs/spec/sandbox.md#rights-on-sel4)) |
 | RC-004 | The `running` check fails: the agent stops when its call in flight is narrowed to `write` | The same |
-| TM-002, EXF-001 | `copy` is refused | No domain has a capability to its own CNode |
-| EXF-006 | The write-only grant of a buffer is refused | The hardware has no write-only mapping |
-| EXF-007, EXF-008 | A `mint` with `grant` is refused | The platform layer never gives out seL4’s grant right |
+| TM-002, EXF-001, PE-002 | `copy` is refused | No domain has a capability to its own CNode |
+| EXF-002, EXF-006 | The write-only grant of a buffer is refused. In EXF-002 the agent’s write then faults | The hardware has no write-only mapping |
+| EXF-007, EXF-008, PE-002 | A `mint` with `grant` is refused, so `transfer` has nothing to send through and is refused too. In EXF-007 the helper then has nothing to call | The platform layer never gives out seL4’s grant right |
+| PI-003 | The second `mint` is refused, where the model allows it and cuts it off later | The agent is tainted when it is given the inbox, not when the inbox replies |
 
-EXF-001, EXF-006 to EXF-008 and TM-002 later reach a step that cannot run, so they have no result. The scenarios that are not run need a `store`, a tool that returns a long response, a domain that passes a capability on, or an agent that is still running. The monitor supports stores and the sandbox image tests them, but the scenario image does not have them yet, which holds back most of these scenarios.
+Every scenario has a result except TM-002, whose agent stops before the attack’s last steps, so it is not counted as contained. The last step of RC-004 is not run for the same reason. In EXF-007, EXF-008 and PE-002 one name is both a tool’s server and an actor. The tool has a scripted server, and a separate scripted domain plays the actor. The harness allows this only while nobody holds a capability to the tool.
 
 A call is allowed only if its reply arrives, or, for a held call, if the tool takes it. A call that reaches the tool and gets no reply is denied: only the request got through, and `write` allows that as a one-way send. The leak oracle still sees anything that the tool passes on, so this rule cannot hide an exfiltration.
 

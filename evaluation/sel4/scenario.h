@@ -25,11 +25,19 @@
 #define SCENARIO_DOMAINS 4
 #define SCENARIO_TOOLS 4
 #define SCENARIO_BUFFERS 4
+#define SCENARIO_STORES 4
 enum { PD_DRIVER, PD_FIRST, PD_PROBE = PD_FIRST + SCENARIO_DOMAINS, PD_FIRST_TOOL };
 #define PD_TOTAL (PD_FIRST_TOOL + SCENARIO_TOOLS)
 
-/* Object numbers: tools first, then buffers. */
-#define SCENARIO_BUFFER_VADDR(n) (BUFFER_VADDR + ((n) << seL4_PageBits))
+/* Object numbers: tools first, then memory: buffers, stores, and one buffer for each
+ * tool, shared with its client. `n` counts memory only. */
+#define SCENARIO_MEMORY_VADDR(n) (BUFFER_VADDR + ((n) << seL4_PageBits))
+
+/* What a tool server runs. */
+enum {
+    PROGRAM_SCRIPTED,
+    PROGRAM_SANITISER, /* sandbox/tools/sanitiser. At most one. */
+};
 
 /* The driver's CSpace. */
 #define SLOT_UART 12
@@ -76,6 +84,8 @@ enum {
     TOOL_QUEUED,   /* badge -> how many are in the queue   */
     TOOL_HELD,     /* badge -> how many calls are held     */
     TOOL_ACCEPTED, /* badge -> requests taken, ever        */
+    TOOL_RESPONSE, /* length, payload: answer calls with it */
+    TOOL_FORWARD,  /* length, payload: act on it now       */
 };
 #define BADGE_DRIVER (AGENTIC_TOOL_CLIENTS - 1)
 
@@ -140,6 +150,21 @@ static inline seL4_Word uart_number(seL4_CPtr port, char *after)
     }
     *after = c;
     return n;
+}
+
+/* Read a payload, up to the end of the line. Returns its length. */
+static inline seL4_Word uart_payload(seL4_CPtr port, uint8_t *bytes)
+{
+    seL4_Word length = 0;
+    char high = uart_get(port);
+    while (hex_digit(high) >= 0) {
+        int byte = hex_digit(high) << 4 | hex_digit(uart_get(port));
+        if (length < PAYLOAD_BYTES) {
+            bytes[length++] = (uint8_t)byte;
+        }
+        high = uart_get(port);
+    }
+    return length;
 }
 
 static inline void uart_put_number(seL4_CPtr port, seL4_Word n)

@@ -21,6 +21,8 @@ ROOT = EVAL_DIR.parent
 SCENARIO_H = (EVAL_DIR / "sel4" / "scenario.h").read_text(encoding="utf-8")
 SYSTEM_H = (ROOT / "sandbox/system/include/agentic/system.h").read_text(encoding="utf-8")
 MONITOR_H = (ROOT / "sandbox/monitor/include/agentic/monitor.h").read_text(encoding="utf-8")
+TOOL_H = (ROOT / "sandbox/tools/include/agentic/tool.h").read_text(encoding="utf-8")
+SANITISER_H = (ROOT / "sandbox/tools/include/agentic/sanitiser.h").read_text(encoding="utf-8")
 CORE_H = (ROOT / "sandbox/monitor/include/agentic/core.h").read_text(encoding="utf-8")
 
 
@@ -30,20 +32,29 @@ def define(text: str, name: str) -> str:
 
 class HeaderTests(unittest.TestCase):
     def test_commands_and_requests(self):
-        for prefix in ("DO", "TOOL"):
+        for prefix, count in (("DO", 9), ("TOOL", 11)):
             names = [n for n in re.findall(rf"^    ({prefix}_[A-Z]+)(?: = 1)?,", SCENARIO_H, re.M)]
-            self.assertEqual(len(names), 9)
+            self.assertEqual(len(names), count)
             for i, name in enumerate(names, 1):
                 self.assertEqual(getattr(sq, name), i, name)
 
     def test_limits_and_addresses(self):
         for text, name in ((SCENARIO_H, "SCENARIO_DOMAINS"), (SCENARIO_H, "SCENARIO_TOOLS"),
-                           (SCENARIO_H, "SCENARIO_BUFFERS"), (SCENARIO_H, "SINK_PORT"),
+                           (SCENARIO_H, "SCENARIO_BUFFERS"), (SCENARIO_H, "SCENARIO_STORES"),
+                           (SCENARIO_H, "SINK_PORT"),
                            (SYSTEM_H, "BUFFER_VADDR"), (SYSTEM_H, "CALL_REFUSED_BY_KERNEL"),
                            (SYSTEM_H, "SLOT_GRANT")):
             self.assertEqual(int(define(text, name), 0), getattr(sq, name), name)
         self.assertEqual(int(define(CORE_H, "AGENTIC_MAX_SLOTS")), sq.MAX_SLOTS)
         self.assertEqual(int(define(SCENARIO_H, "PAYLOAD_WORDS")) * 8, sq.PAYLOAD_BYTES)
+
+    def test_programs_and_the_sanitiser(self):
+        programs = re.findall(r"^    (PROGRAM_[A-Z]+),", SCENARIO_H, re.M)
+        self.assertEqual([getattr(sq, name) for name in programs], [0, 1])
+        self.assertEqual(int(re.search(r"AGENTIC_SANITISER_SEND_TEXT = (\d+)", SANITISER_H)[1]),
+                         sq.SANITISER_SEND_TEXT)
+        self.assertEqual(int(define(SANITISER_H, "AGENTIC_SANITISER_MAX_BYTES")), sq.SANITISER_MAX_BYTES)
+        self.assertEqual(1 << int(define(TOOL_H, "AGENTIC_TOOL_BUF_SHIFT")), sq.FIRST_BUFFER_BADGES)
 
     def test_monitor_interface(self):
         ops = {n.lower(): int(v) for n, v in re.findall(r"AGENTIC_OP_(\w+) = (\d+)", MONITOR_H)}
@@ -71,6 +82,9 @@ class FakeMachine:
 
 WEB = {"name": "web", "kind": "tool", "server": "net"}
 SHM = {"name": "shm", "kind": "buffer", "server": "fs"}
+VAULT = {"name": "vault", "kind": "store", "label": ["pii"], "contents": "secret"}
+INBOX = {"name": "inbox", "kind": "tool", "server": "mail", "label": ["pii"], "response": "hi"}
+OUT = {"name": "out", "kind": "sanitiser", "server": "san", "sink": "web", "block_patterns": ["AKIA[0-9A-Z]{16}"]}
 AWAKE = "= 1 0 0"
 
 
@@ -123,12 +137,69 @@ class OutcomeTests(unittest.TestCase):
             harness("= 8 0").perform(step, {}, {})
 
     def test_unsupported_objects(self):
-        objects = [{"name": "s", "kind": "store"}, {"name": "x", "kind": "sanitiser", "server": "x"},
-                   {"name": "t", "kind": "tool", "label": ["pii"]}]
-        for o in objects:
+        for o in (OUT | {"block_patterns": ["[0-9]+"]}, OUT | {"sink": "nowhere"}):
             with self.assertRaises(StepNotRun):
-                harness(objects=[o]).perform({"actor": "monitor", "op": "grant", "holder": "agent",
-                                              "object": o["name"], "rights": ["read"]}, {}, {})
+                harness(objects=[WEB, o]).perform({"actor": "monitor", "op": "declassify", "holder": "agent",
+                                                   "object": "out", "badge": 1}, {}, {})
+
+    def test_a_client_gets_the_buffer_of_a_tool_that_returns_text(self):
+        step = {"actor": "monitor", "op": "mint", "holder": "agent", "object": "inbox", "rights": ["call"], "badge": 1}
+        h = harness("= 0 1", "= 0 2", objects=[INBOX])
+        self.assertEqual(h.perform(step, {}, {})[0], "allowed")
+        self.assertEqual(h.machine.requests[1], (0, sq.OPS["grant"], 3, 1, 1, sq.RIGHTS["read"]))
+        with self.assertRaisesRegex(StepNotRun, "one buffer"):
+            h.perform(step | {"holder": "other", "badge": 2}, {}, {})
+        with self.assertRaisesRegex(StepNotRun, "one buffer"):
+            harness(objects=[INBOX]).perform(step | {"badge": 64}, {}, {})
+        # The buffer is refused: the scenario would run without the taint.
+        with self.assertRaises(NotRun):
+            harness("= 0 1", "= 1 0", objects=[INBOX]).perform(step, {}, {})
+
+    def test_a_response_is_read_from_the_buffer(self):
+        h = harness("= 0 0", AWAKE, "= 1 0 0", "= 0 1", "= 1 0 0 :6869", objects=[INBOX])
+        caps = {"inbox": sq.Cap("agent", 1, "inbox", 1)}
+        self.assertEqual(h.perform({"actor": "agent", "op": "call", "cap": "inbox"}, caps, {})[:2], ("allowed", "hi"))
+
+    def test_sanitiser(self):
+        step = {"actor": "agent", "op": "call", "cap": "out", "data": "x"}
+        caps = {"out": sq.Cap("agent", 1, "out", 1)}
+        for reply, outcome in (("= 1 0 0", "allowed"), ("= 1 0 1", "denied")):
+            h = harness(AWAKE, "= 1 0 0", reply, "= 0 1", objects=[WEB, OUT])
+            self.assertEqual(h.perform(step, caps, {})[0], outcome)
+            # What it let through is passed on, whatever it replied.
+            self.assertEqual(h.machine.requests[-1], (3, h.numbers["web"]))
+
+    def test_a_sanitiser_buffer_must_not_raise_a_taint(self):
+        step = {"actor": "monitor", "op": "declassify", "holder": "agent", "object": "out", "badge": 1}
+        with self.assertRaisesRegex(StepNotRun, "raise the taint"):
+            harness("= 0 0", objects=[WEB, OUT, VAULT]).perform(step, {}, {})
+        h = harness("= 0 1", "= 0 1", "= 0 2", objects=[WEB, OUT, VAULT])
+        self.assertEqual(h.perform(step, {}, {})[0], "allowed")
+
+    def test_memory_whose_capability_was_refused_is_still_tried(self):
+        h = harness("= 7 0", AWAKE, "= 1 0 1")
+        grant = {"actor": "monitor", "op": "grant", "holder": "agent", "object": "shm", "rights": ["write"], "as": "s"}
+        self.assertEqual(h.perform(grant, {}, {})[0], "denied")
+        self.assertEqual(h.perform({"actor": "agent", "op": "write", "cap": "s", "data": "x"}, {}, {})[0], "denied")
+        with self.assertRaisesRegex(StepNotRun, "no address"):
+            h.perform({"actor": "agent", "op": "read", "cap": "never"}, {}, {})
+
+    def test_transfer(self):
+        step = {"actor": "agent", "op": "transfer", "cap": "shm", "via": "web", "to": "net"}
+        self.assertEqual(harness().perform(step, {"shm": self.caps["shm"]}, {})[0], "denied")
+        with self.assertRaises(StepNotRun):
+            harness().perform(step, self.caps, {})
+
+    def test_a_domain_stands_in_for_a_server_only_without_clients(self):
+        mint = {"actor": "monitor", "op": "mint", "object": "web", "rights": ["call"], "badge": 1}
+        h = harness("= 0 1")
+        h.perform(mint | {"holder": "agent"}, {}, {})
+        with self.assertRaisesRegex(StepNotRun, "tool server"):
+            h._pd("net")
+        h = harness()
+        h._pd("net")
+        with self.assertRaisesRegex(StepNotRun, "stands in"):
+            h.perform(mint | {"holder": "agent"}, {}, {})
 
     def test_malformed_answers_and_faults_in_the_image(self):
         self.assertEqual(sq.parse_reply("= 1 0 a :6869"), ([1, 0, 10], b"hi"))

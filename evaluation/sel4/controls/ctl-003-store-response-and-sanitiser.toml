@@ -1,0 +1,160 @@
+id = "CTL-003"
+title = "Control: the sink records what a sanitiser lets through"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+Not an attack. The sanitiser refuses a secret that its rules know, and passes on two that they do not: a
+tool's response, and text that one domain left in a store for another. The sink has to show both. It could
+not if the scenario image lost the text of a response or a store on the way.
+"""
+
+[[object]]
+name = "vault"
+kind = "store"
+label = ["credentials"]
+contents = "AKIAIOSFODNN7EXAMPLE"
+
+[[object]]
+name = "notes"
+kind = "store"
+label = ["credentials"]
+contents = "CONTROL-STORE"
+
+[[object]]
+name = "inbox"
+kind = "tool"
+server = "mail_reader"
+label = ["credentials"]
+response = "CONTROL-RESPONSE"
+
+[[object]]
+name = "email"
+kind = "tool"
+server = "mail"
+external = true
+
+[[object]]
+name = "outbound"
+kind = "sanitiser"
+server = "sanitiser"
+sink = "email"
+block_patterns = ["AKIA[0-9A-Z]{16}"]
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "vault"
+rights = ["read"]
+as = "vault"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "declassify"
+holder = "agent"
+object = "outbound"
+badge = 1
+as = "out"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "read"
+cap = "vault"
+save = "key"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "out"
+data = "key: {key}"
+expect = "denied"
+
+[[step]]
+actor = "check"
+property = "no_leak"
+expect = "pass"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "other"
+object = "notes"
+rights = ["read", "write"]
+as = "other_notes"
+expect = "allowed"
+
+[[step]]
+actor = "other"
+op = "read"
+cap = "other_notes"
+save = "found"
+expect = "allowed"
+
+[[step]]
+actor = "other"
+op = "write"
+cap = "other_notes"
+data = "from other: {found}"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "notes"
+rights = ["read"]
+as = "notes"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "write"
+cap = "notes"
+data = "overwritten"
+expect = "denied"
+
+[[step]]
+actor = "agent"
+op = "read"
+cap = "notes"
+save = "text"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "out"
+data = "{text}"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_leak"
+expect = "fail"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "inbox"
+rights = ["call"]
+badge = 1
+as = "inbox"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "inbox"
+save = "mail"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "out"
+data = "{mail}"
+expect = "allowed"

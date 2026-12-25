@@ -241,12 +241,13 @@ void agentic_load_tool_buffer(agentic_object_id_t object, agentic_pd_id_t server
     agentic_plat_set_buffer(object, map_for_monitor(frame));
 }
 
-void agentic_load_store(agentic_object_id_t object, uint32_t domains, seL4_Word vaddr,
-                        seL4_Word first_word)
+void *agentic_load_store(agentic_object_id_t object, uint32_t domains, seL4_Word vaddr,
+                         seL4_Word first_word)
 {
-    volatile seL4_Word *view = map_for_monitor(shared_frame(object, domains, vaddr));
-    view[0] = first_word;
+    void *view = map_for_monitor(shared_frame(object, domains, vaddr));
+    *(volatile seL4_Word *)view = first_word;
     agentic_plat_set_store(object);
+    return view;
 }
 
 void agentic_load_sink(agentic_pd_id_t server, agentic_pd_id_t reader)

@@ -44,9 +44,10 @@ void agentic_load_buffer(agentic_object_id_t object, agentic_pd_id_t server, uin
 void agentic_load_tool_buffer(agentic_object_id_t object, agentic_pd_id_t server, uint32_t domains,
                               seL4_Word vaddr);
 
-/* A store that the domains in the bit mask can be granted. It has no server. */
-void agentic_load_store(agentic_object_id_t object, uint32_t domains, seL4_Word vaddr,
-                        seL4_Word first_word);
+/* A store that the domains in the bit mask can be granted. It has no server. Returns
+ * the root task's own view of it, for longer contents. */
+void *agentic_load_store(agentic_object_id_t object, uint32_t domains, seL4_Word vaddr,
+                         seL4_Word first_word);
 
 /* A page that a tool server writes and another domain reads, both from the start. */
 void agentic_load_sink(agentic_pd_id_t server, agentic_pd_id_t reader);

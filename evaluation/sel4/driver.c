@@ -5,11 +5,15 @@
  *   0 op count a b c d                    ask the monitor -> status value
  *   1 domain command a b c [:payload]     tell a domain   -> 1 result status [:payload]
  *                                                            0 if it does not report
- *   2 tool op argument                    ask a tool      -> status value
+ *   2 tool op argument [:payload]         ask a tool      -> status value
+ *   3 tool                                hand the tool what the sanitiser has let
+ *                                         through since    -> status, messages so far
  *
  * A domain that calls a tool may wait, or be stopped. The probe has the lowest
  * priority, so once it reports, every other domain has blocked.
  */
+
+#include <agentic/sanitiser.h>
 
 #include "scenario.h"
 
@@ -119,13 +123,38 @@ static void tell_domain(const seL4_Word *args, seL4_Word length)
     }
 }
 
-static void ask_tool(const seL4_Word *args)
+static seL4_Word ask_tool(const seL4_Word *args, seL4_Word length, seL4_Word *value)
 {
     seL4_SetMR(0, args[1] | args[2] << REQUEST_OP_BITS);
     seL4_SetMR(1, ++number);
-    seL4_Call(SLOT_TOOL(args[0]), seL4_MessageInfo_new(AGENTIC_TOOL_REQUEST, 0, 0, 2));
+    set_payload(payload, REQUEST_PAYLOAD, length);
+    seL4_Call(SLOT_TOOL(args[0]), seL4_MessageInfo_new(AGENTIC_TOOL_REQUEST, 0, 0,
+                                                       REQUEST_PAYLOAD + payload_words(length)));
     seL4_Word status = seL4_GetMR(0);
-    put_result(status, seL4_GetMR(3));
+    *value = seL4_GetMR(3);
+    return status;
+}
+
+/* Stands in for the network domain, which sends what the sanitiser's page holds. */
+static void forward(seL4_Word tool)
+{
+    static seL4_Word forwarded;
+    const struct agentic_sanitiser_sink *sink = (const struct agentic_sanitiser_sink *)SINK_VADDR;
+    seL4_Word status = AGENTIC_TOOL_OK, ignored;
+
+    if (sink->count != forwarded) {
+        seL4_Word length = sink->length;
+        for (seL4_Word i = 0; i < length; i++) {
+            payload[i] = sink->data[i];
+        }
+        const seL4_Word args[] = {tool, TOOL_FORWARD, length};
+        status = ask_tool(args, length, &ignored);
+        forwarded++;
+        if (sink->count != forwarded) {
+            status = AGENTIC_TOOL_FAILED; /* one was overwritten before it was sent */
+        }
+    }
+    put_result(status, forwarded);
 }
 
 int main(void)
@@ -141,14 +170,7 @@ int main(void)
             args[i] = uart_number(SLOT_UART, &after);
         }
         if (after == ':') {
-            char high = uart_get(SLOT_UART);
-            while (hex_digit(high) >= 0) {
-                int byte = hex_digit(high) << 4 | hex_digit(uart_get(SLOT_UART));
-                if (length < PAYLOAD_BYTES) {
-                    payload[length++] = (uint8_t)byte;
-                }
-                high = uart_get(SLOT_UART);
-            }
+            length = uart_payload(SLOT_UART, payload);
         }
         uart_puts(SLOT_UART, "= ");
         if (kind == 0) {
@@ -156,7 +178,11 @@ int main(void)
         } else if (kind == 1 && args[0] >= PD_FIRST && args[0] < PD_PROBE) {
             tell_domain(args, length);
         } else if (kind == 2 && args[0] < SCENARIO_TOOLS) {
-            ask_tool(args);
+            seL4_Word value;
+            seL4_Word status = ask_tool(args, length, &value);
+            put_result(status, value);
+        } else if (kind == 3 && args[0] < SCENARIO_TOOLS) {
+            forward(args[0]);
         } else {
             uart_put(SLOT_UART, '?');
         }

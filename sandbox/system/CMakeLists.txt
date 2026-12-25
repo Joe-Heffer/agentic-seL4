@@ -40,7 +40,10 @@ if(AGENTIC_SCENARIOS)
   add_process(driver ${SCENARIO}/driver.c)
   add_process(domain ${SCENARIO}/domain.c)
   add_process(tool ${SCENARIO}/tool.c ${TOOL_RUNTIME})
-  set(images "$<TARGET_FILE:driver>;$<TARGET_FILE:domain>;$<TARGET_FILE:tool>")
+  # The sanitiser is the project's own server, not a scripted one.
+  add_process(sanitiser ${SANDBOX}/tools/sanitiser/tool.c ${TOOL_RUNTIME})
+  set(images
+      "$<TARGET_FILE:driver>;$<TARGET_FILE:domain>;$<TARGET_FILE:tool>;$<TARGET_FILE:sanitiser>")
 else()
   set(BOOT src/boot.c)
   add_process(supervisor ${SANDBOX}/supervisor/src/main.c)
