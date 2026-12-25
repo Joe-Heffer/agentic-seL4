@@ -44,10 +44,11 @@ bool agentic_plat_map(agentic_pd_id_t pd, agentic_object_id_t object, uint32_t r
 bool agentic_plat_unmap(agentic_pd_id_t pd, agentic_object_id_t object);
 bool agentic_plat_wipe(agentic_object_id_t object);
 
-/* Clean-up steps 4 and 5: ask the server, and wait a limited time for its
- * acknowledgement (sandbox/tools/include/agentic/tool.h). The core suspends the
- * client first. No other function here lets another domain run. */
-bool agentic_plat_drain(agentic_object_id_t endpoint, uint32_t badge);
-bool agentic_plat_abort(agentic_object_id_t endpoint, uint32_t badge);
+/* Clean-up steps 4 (`drain`) and 5 (`abort`), or one of them: ask the server, and
+ * wait a limited time for its acknowledgement (sandbox/tools/include/agentic/tool.h).
+ * The core suspends the client first. No other function here lets another domain
+ * run. */
+bool agentic_plat_ask_server(agentic_object_id_t endpoint, uint32_t badge, bool drain,
+                             bool abort);
 
 #endif /* AGENTIC_PLATFORM_H */

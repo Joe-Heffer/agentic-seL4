@@ -1,9 +1,10 @@
 /*
  * Messages that a tool server accepts, and the interface each tool implements.
  *
- * Agents reach a server through a capability with a badge, and the monitor
- * through one without. The kernel reports a missing badge as 0, and the monitor
- * never issues badge 0, so a client cannot pass itself off as the monitor.
+ * Agents call a server on its endpoint, with a badge below AGENTIC_TOOL_CLIENTS.
+ * The monitor signals a notification that is bound to the server's thread, with a
+ * badge above that range, so a client cannot pass itself off as the monitor. What
+ * the monitor asks for is in a mailbox, a page that it shares with this server.
  *
  * The kernel can deliver a call twice: a client that is suspended while it waits
  * for a reply makes the call again when it resumes (docs/spec/sandbox.md, "Calls
@@ -27,15 +28,31 @@
 
 #include <agentic/monitor.h>
 
-#define AGENTIC_TOOL_MONITOR_BADGE 0u
 #define AGENTIC_TOOL_CLIENT_BITS 8 /* badges are below 2^8, as in core.h */
 #define AGENTIC_TOOL_CLIENTS (1u << AGENTIC_TOOL_CLIENT_BITS)
+#define AGENTIC_TOOL_MONITOR_BADGE AGENTIC_TOOL_CLIENTS
 
 typedef enum agentic_tool_op {
     AGENTIC_TOOL_REQUEST = 1, /* client: what the tool defines, request number */
-    AGENTIC_TOOL_DRAIN = 2,   /* monitor: badge; drop its queued messages    */
-    AGENTIC_TOOL_ABORT = 3,   /* monitor: badge; abandon its calls, no reply */
 } agentic_tool_op_t;
+
+/* What the monitor can ask a server to do about a badge. One message can ask for
+ * both. */
+enum {
+    AGENTIC_TOOL_DRAIN = 1, /* drop its messages that are received, not started */
+    AGENTIC_TOOL_ABORT = 2, /* abandon its calls and do not reply               */
+};
+
+/* The monitor fills in the first three fields and signals. The server does what
+ * they say, then sets `ok`, and last copies `number` to `answered`. An answer that
+ * comes too late has an old number, so it is not taken for a later one. */
+struct agentic_tool_mailbox {
+    volatile uint64_t number;
+    volatile uint64_t steps;
+    volatile uint64_t badge;
+    volatile uint64_t ok;
+    volatile uint64_t answered;
+};
 
 typedef enum agentic_tool_status {
     AGENTIC_TOOL_OK = 0,
@@ -53,8 +70,8 @@ struct agentic_tool_reply {
 };
 
 /* A NULL function is not implemented, and its requests fail. `handle` can set the
- * status to AGENTIC_TOOL_HELD and answer later with agentic_tool_answer. After
- * `abort` returns true it must not answer that client's held call. */
+ * status to AGENTIC_TOOL_HELD and answer later with agentic_tool_answer. Once
+ * `abort` returns true, the shared code no longer holds that client's call. */
 struct agentic_tool {
     const char *name;               /* as in project/plan.toml */
     void (*handle)(uint64_t badge, uint64_t arg, struct agentic_tool_reply *reply);
@@ -67,6 +84,13 @@ extern const struct agentic_tool agentic_this_tool;
 
 struct agentic_tool_reply agentic_tool_dispatch(const struct agentic_tool *tool, uint64_t badge,
                                                 uint64_t op, uint64_t arg, uint64_t number);
+
+/* For the runtime: do what the monitor asks about a badge. Every step is tried.
+ * Returns false if one failed or is not implemented. */
+bool agentic_tool_clean_up(const struct agentic_tool *tool, uint64_t steps, uint64_t badge);
+
+/* For a tool: is a call from this client held? */
+bool agentic_tool_holds(uint64_t badge);
 
 /* For a tool: answer the call it holds for this client. Ignored if there is none. */
 void agentic_tool_answer(uint64_t badge, struct agentic_tool_reply reply);

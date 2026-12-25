@@ -179,7 +179,7 @@ static void tool_access(void)
     start_call(PD_AGENT, idle, 0);
     tell("next client: runs", PD_NEXT_CLIENT, CMD_NOTHING, 0, 0);
     /* FS is below the supervisor, so it starts once the monitor waits for it. */
-    start(PD_FS, CMD_SERVE_MONITOR, 2, 0, 0);
+    start(PD_FS, CMD_SERVE_MONITOR, 0, 0, 0);
     request("revoke with a request queued", AGENTIC_OP_REVOKE, 2, PD_AGENT, idle, 0);
     finish("fs: queued requests delivered after revoke", PD_FS, CMD_SERVE_MONITOR);
     finish("agent: its queued call after revoke", PD_AGENT, CMD_CALL);
@@ -197,6 +197,13 @@ static void tool_access(void)
     seL4_Word spare = mint("mint after them", PD_SPARE_CLIENT, OBJECT_IDLE_TOOL, CALL);
     request("revoke, server silent", AGENTIC_OP_REVOKE, 2, PD_SPARE_CLIENT, spare, 0);
     check_stopped("spare client", PD_SPARE_CLIENT);
+
+    /* The same server answers the next message. */
+    idle = mint("mint the idle tool again", PD_AGENT, OBJECT_IDLE_TOOL, CALL);
+    start(PD_FS, CMD_SERVE_MONITOR, 0, 0, 0);
+    request("revoke, server answers again", AGENTIC_OP_REVOKE, 2, PD_AGENT, idle, 0);
+    finish("fs: queued requests delivered", PD_FS, CMD_SERVE_MONITOR);
+    tell("agent: still runs", PD_AGENT, CMD_NOTHING, 0, 0);
 
     /* The buffer below has a label, so its clients must hold no tool: a cut-off
      * is not implemented. */

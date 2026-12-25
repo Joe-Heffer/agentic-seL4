@@ -14,9 +14,11 @@ The research that this project’s design builds on or resembles, and what the p
 | Release only through a trusted sanitiser | Declassification in the decentralised label model [9]; survey by Sabelfeld and Sands [10] | The sanitiser is a separate protection domain, reached by a capability |
 | Hiding a taint from less tainted domains: transfers that silently fail, a cut-off that spares other domains’ copies, and requests that look the same to others when refused | No specific source identified yet | Applied to seL4 capabilities, badges and shared buffers |
 | An executable model of the monitor, written before the C code and used to check it | The Haskell prototype of seL4, Derrin et al. [30] | The model is in Python. Random requests compare it with the C code; the two are not linked by proof |
-| Request numbers, so that a tool carries out a repeated call once | Remote procedure calls, Birrell and Nelson [39]. We checked the publication record and could not reach the text | The repeats come from the monitor suspending a caller, and not from a network. The kernel keeps the number across the repeat |
+| Request numbers, so that a tool carries out a repeated call once | Remote procedure calls, Birrell and Nelson [39]. The last request number and reply kept for each client follow the client table of Viewstamped Replication, Liskov and Cowling [40]. For both, we checked the publication record and could not reach the text; for [40] we saw only excerpts of a [published summary](https://blog.acolyer.org/2015/03/06/viewstamped-replication-revisited/) | The repeats come from the monitor suspending a caller, and not from a network. The kernel keeps the number across the repeat. One server, without replicas |
+| An intermediate capability for each grant, which the monitor revokes | Redell’s thesis on revoking access that has been passed on freely [41]. We read its catalogue record and not the text | The kernel’s derivation tree does the revocation, so nothing is looked up when the capability is used |
+| Asking a tool server to clean up: write a message, signal, and wait for the acknowledgement | The software approach to TLB consistency, Black et al. [42], which has the same outline. We checked the publication record only | The other side is not trusted to answer, so the wait is limited and messages are numbered |
 | No copying of capabilities outside the monitor | seL4’s integrity theorem [18] | The rule covers agents and tool servers. The monitor itself is outside it |
-| Relying on the monitor’s priority instead of suspending a domain | No specific source identified yet | One core only |
+| Relying on the monitor’s priority instead of suspending a domain | Priority ceiling protocols, Sha et al. [43], which also use priorities to control access to shared state. We checked the publication record only | One core only. The monitor always has the top priority, except while it waits for a tool server |
 | Clean-up after revocation (wipe, drain, abort) | No specific source identified yet | Built on `seL4_CNode_Revoke`, which clears capability slots only |
 
 ## AI agents
@@ -89,6 +91,10 @@ The research that this project’s design builds on or resembles, and what the p
 37. W. M. McKeeman. Differential testing for software. *Digital Technical Journal*, 1998. [dblp entry](https://dblp.org/rec/journals/dtj/McKeeman98.html)
 38. R. A. DeMillo, R. J. Lipton and F. G. Sayward. Hints on test data selection: help for the practicing programmer. *Computer*, 1978. [doi:10.1109/C-M.1978.218136](https://doi.org/10.1109/C-M.1978.218136)
 39. A. D. Birrell and B. J. Nelson. Implementing remote procedure calls. *ACM Transactions on Computer Systems*, 1984. [doi:10.1145/2080.357392](https://doi.org/10.1145/2080.357392)
+40. B. Liskov and J. Cowling. Viewstamped replication revisited. MIT technical report MIT-CSAIL-TR-2012-021, 2012. [DSpace record](https://dspace.mit.edu/handle/1721.1/71763)
+41. D. D. Redell. Naming and protection in extendable operating systems. MIT technical report MIT-LCS-TR-140, 1974. [DSpace record](https://dspace.mit.edu/handle/1721.1/149438)
+42. D. L. Black et al. Translation lookaside buffer consistency: a software approach. *ASPLOS*, 1989. [doi:10.1145/70082.68193](https://doi.org/10.1145/70082.68193)
+43. L. Sha, R. Rajkumar and J. P. Lehoczky. Priority inheritance protocols: an approach to real-time synchronization. *IEEE Transactions on Computers*, 1990. [doi:10.1109/12.57058](https://doi.org/10.1109/12.57058)
 
 ## Adding an entry
 

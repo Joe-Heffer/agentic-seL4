@@ -290,7 +290,7 @@ class FailureHandling(unittest.TestCase):
 
     def test_failed_clean_up_leaves_the_holder_suspended(self):
         agent, internal = PDS.index("agent"), [o[0] for o in OBJECTS].index("internal")
-        # suspend, revoke, drain, abort
+        # suspend, revoke, ask the server, resume
         for call in (1, 2, 3, 4):
             pair = Pair()
             self.assertEqual(pair.core(OPS["mint"], agent, internal, 1 << RIGHTS.index("call"), 1), (OK, 1))

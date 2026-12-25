@@ -44,9 +44,13 @@ supervisor: mints that failed part-way: 5
 supervisor: mint after them: status 0, value 1
 supervisor: revoke, server silent: status 6, value 0
 spare client: stopped
+supervisor: mint the idle tool again: status 0, value 4
+supervisor: revoke, server answers again: status 0, value 0
+fs: queued requests delivered: 0x0
+agent: still runs: 0x0
 supervisor: revoke from next client: status 0, value 0
 supervisor: grant write only: status 7, value 0
-supervisor: grant to agent: status 0, value 5
+supervisor: grant to agent: status 0, value 6
 agent: writes: 0x0
 fs: reads: 0x5ec4e7
 supervisor: revoke from agent: status 0, value 0

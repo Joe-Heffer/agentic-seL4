@@ -7,8 +7,9 @@
  * capabilities, and no other capability can get in: nobody has the grant right to
  * send one, and the server cannot name its endpoint as a source to copy from.
  *
- * Arguments: the endpoint, then the first address of the reply CNode. Slot 0 of
- * that CNode, which no client uses, holds the capability to the CNode itself.
+ * Arguments: the endpoint, the first address of the reply CNode, and the address
+ * of the mailbox. Slot 0 of that CNode, which no client uses, holds the capability
+ * to the CNode itself.
  */
 
 #include <stdio.h>
@@ -27,20 +28,49 @@ static seL4_MessageInfo_t set_message(struct agentic_tool_reply r)
     return seL4_MessageInfo_new(0, 0, 0, 4);
 }
 
+/* Do what the monitor asks, and say so in the mailbox. If the monitor gave up on
+ * an earlier message and wrote a new one while this read it, read it again. */
+static void answer_monitor(struct agentic_tool_mailbox *box, seL4_CPtr replies)
+{
+    uint64_t number, steps, badge;
+    bool ok;
+
+    do {
+        number = box->number;
+        steps = box->steps;
+        badge = box->badge;
+    } while (number != box->number);
+    ok = agentic_tool_clean_up(&agentic_this_tool, steps, badge);
+    if (ok && (steps & AGENTIC_TOOL_ABORT) != 0) {
+        ok = seL4_CNode_Delete(replies, badge, AGENTIC_TOOL_CLIENT_BITS) == seL4_NoError;
+    }
+    box->ok = ok;
+    box->answered = number;
+}
+
 int main(int argc, char **argv)
 {
     seL4_Word badge;
     seL4_CPtr endpoint, replies;
     seL4_MessageInfo_t info;
+    struct agentic_tool_mailbox *box;
 
-    if (argc < 2) {
-        printf("%s: no endpoint given\n", agentic_this_tool.name);
+    if (argc < 3) {
+        printf("%s: arguments missing\n", agentic_this_tool.name);
         return 1;
     }
     endpoint = (seL4_CPtr)strtoul(argv[0], NULL, 10);
     replies = (seL4_CPtr)strtoul(argv[1], NULL, 10);
+    box = (struct agentic_tool_mailbox *)strtoul(argv[2], NULL, 10);
     info = seL4_Recv(endpoint, &badge);
     for (;;) {
+        /* The kernel delivers this before any request that is queued. Nobody waits
+         * for a reply to it. */
+        if (badge == AGENTIC_TOOL_MONITOR_BADGE) {
+            answer_monitor(box, replies);
+            info = seL4_Recv(endpoint, &badge);
+            continue;
+        }
         seL4_Word length = seL4_MessageInfo_get_length(info);
         seL4_Word op = seL4_MessageInfo_get_label(info);
         uint64_t arg = length > 0 ? seL4_GetMR(0) : 0;
@@ -54,11 +84,6 @@ int main(int argc, char **argv)
          * kernel has removed the reply capability and this has no effect. */
         while (agentic_tool_next_answer(&client, &answer)) {
             seL4_Send(replies + client, set_message(answer));
-        }
-        if (badge == AGENTIC_TOOL_MONITOR_BADGE && op == AGENTIC_TOOL_ABORT
-            && r.status == AGENTIC_TOOL_OK
-            && seL4_CNode_Delete(replies, arg, AGENTIC_TOOL_CLIENT_BITS) != seL4_NoError) {
-            r.status = AGENTIC_TOOL_FAILED;
         }
         if (r.status == AGENTIC_TOOL_HELD) {
             /* A repeated call replaces the reply capability of the first one. If

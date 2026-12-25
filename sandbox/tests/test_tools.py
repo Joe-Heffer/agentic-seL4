@@ -14,7 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 TOOLS = ROOT / "sandbox" / "tools"
 CC = shutil.which("cc")
-REQUEST, DRAIN, ABORT = 1, 2, 3
+REQUEST = 1
+DRAIN, ABORT = 1, 2
 OK, REFUSED, FAILED, UNIMPLEMENTED, HELD = range(5)
 READ, APPEND, APPEND_WAIT, WAITING = 1, 2, 3, 4
 
@@ -34,6 +35,7 @@ class Server:
         self.lib = ctypes.CDLL(str(out))
         self.lib.agentic_tool_dispatch.restype = Reply
         self.lib.agentic_tool_next_answer.restype = ctypes.c_bool
+        self.lib.agentic_tool_clean_up.restype = ctypes.c_bool
         self.tool = ctypes.byref(ctypes.c_char.in_dll(self.lib, "agentic_this_tool"))
 
     def send(self, badge, op, arg, number=0):
@@ -43,6 +45,9 @@ class Server:
     def request(self, badge, arg, number):
         r = self.send(badge, REQUEST, arg, number)
         return r.status, r.value
+
+    def clean_up(self, steps, badge):
+        return self.lib.agentic_tool_clean_up(self.tool, ctypes.c_uint64(steps), ctypes.c_uint64(badge))
 
     def answers(self):
         found, badge, reply = [], ctypes.c_uint64(), Reply()
@@ -88,17 +93,23 @@ class FileStoreTests(unittest.TestCase):
         self.fs.request(1, APPEND_WAIT, 1)
         self.fs.request(2, APPEND_WAIT, 1)
         self.assertEqual(self.fs.answers(), [(1, OK, 2)])
-        self.assertEqual(self.fs.send(0, DRAIN, 2).status, OK)
-        self.assertEqual(self.fs.send(0, ABORT, 2).status, OK)
-        self.assertEqual(self.fs.request(3, APPEND, 1), (OK, 3))
+        self.assertTrue(self.fs.clean_up(DRAIN, 2))
+        self.assertEqual(self.fs.request(3, WAITING, 1), (OK, 1))  # draining leaves the call
+        self.assertTrue(self.fs.clean_up(DRAIN | ABORT, 2))
+        self.assertTrue(self.fs.clean_up(DRAIN | ABORT, 2))  # asking again does no harm
+        self.assertEqual(self.fs.request(3, APPEND, 2), (OK, 3))
         self.assertEqual(self.fs.answers(), [])
         self.assertEqual(self.fs.request(2, APPEND_WAIT, 1), (FAILED, 0))
-        self.assertEqual(self.fs.request(3, WAITING, 2), (OK, 0))
+        self.assertEqual(self.fs.request(3, WAITING, 3), (OK, 0))
 
     def test_badges_that_no_client_can_have(self):
         for badge in (0, 256, 2**64 - 1):
-            self.assertEqual(self.fs.send(0, ABORT, badge).status, REFUSED)
-        self.assertEqual(self.fs.request(256, APPEND, 1), (REFUSED, 0))
+            self.assertFalse(self.fs.clean_up(ABORT, badge))
+            self.assertEqual(self.fs.request(badge, APPEND, 1), (REFUSED, 0))
+
+    def test_unknown_clean_up_steps_fail(self):
+        for steps in (0, 4, ABORT | 4):
+            self.assertFalse(self.fs.clean_up(steps, 1))
 
 
 class ToolTests(unittest.TestCase):
@@ -123,11 +134,13 @@ class ToolTests(unittest.TestCase):
                     return server.send(badge, op, 1, 1).status
 
                 source = path.read_text(encoding="utf-8")
-                for op, function in ((REQUEST, "handle"), (DRAIN, "drain"), (ABORT, "abort")):
+                if ".handle = NULL" in source:
+                    self.assertEqual(send(1, REQUEST), UNIMPLEMENTED, name)
+                for steps, function in ((DRAIN, "drain"), (ABORT, "abort")):
                     if f".{function} = NULL" in source:
-                        badge = 1 if op == REQUEST else 0
-                        self.assertEqual(send(badge, op), UNIMPLEMENTED, (name, function))
-                for badge, op in ((1, DRAIN), (1, ABORT), (0, REQUEST), (1, 0), (1, 4)):
+                        self.assertFalse(server.clean_up(steps, 1), (name, function))
+                        self.assertFalse(server.clean_up(DRAIN | ABORT, 1), (name, function))
+                for badge, op in ((0, REQUEST), (256, REQUEST), (1, 0), (1, 2), (1, 3)):
                     self.assertEqual(send(badge, op), REFUSED, (name, badge, op))
 
 
