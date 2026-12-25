@@ -31,7 +31,9 @@ from prover.extraction import extract_premises, mask_source  # noqa: E402
 
 _BANNED_RE = re.compile(r"(?<![\w'.])(?:back|sledgehammer|smt_oracle)(?![\w'.])")
 _FINDER_RE = re.compile(r"(?<![\w'.])(nitpick|quickcheck|nunchaku)(?![\w'.])\s*(\[[^\]]*\])?")
-_GENERATED_RE = re.compile(r"_tac\s+(?:\(\S+\)\s+)?\"?([a-z]{1,2}a)\b")
+# Isabelle renames a clashing x to xa, then xb. Only x, y and z are covered: names such as
+# sa or pda may be deliberate, and xs, ys and zs are the usual names for lists.
+_GENERATED_RE = re.compile(r"_tac\s+(?:\(\S+\)\s+)?\"?([xyz]a?[a-e])\b")
 _ANONYMOUS_RE = re.compile(r"^[ \t]*(?:lemma|theorem|corollary|proposition)\s*\[", re.MULTILINE)
 _NAME_RE = re.compile(r"[^\W\d][\w']*")
 _LEMMA_KINDS = frozenset({"lemma", "theorem", "corollary", "proposition"})

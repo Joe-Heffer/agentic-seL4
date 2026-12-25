@@ -20,6 +20,14 @@ class LintTests(unittest.TestCase):
         self.assertEqual(self.lint('(* back *)\nlemma a [simp]: "back = x"\n  by (case_tac y) auto'), [])
         self.assertEqual(self.lint("nitpick [expect = none]"), [])
 
+    def test_only_names_that_isabelle_generates_are_reported(self):
+        for name in ("x", "xs", "zs", "sa", "pa", "dma", "pda", "extra"):
+            with self.subTest(name):
+                self.assertEqual(self.lint(f"  apply (case_tac {name})"), [])
+        for name in ("xa", "xb", "yc", "xaa"):
+            with self.subTest(name):
+                self.assertEqual(len(self.lint(f"  apply (case_tac {name})")), 1)
+
     def test_reports_each_rule(self):
         for body in (
             "  back",

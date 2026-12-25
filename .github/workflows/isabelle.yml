@@ -1,14 +1,14 @@
 name: Isabelle proofs
 
 # Pushes run only on main: branches with a pull request are covered by the
-# pull_request event.
+# pull_request event. The style check (proofs/lint.py) needs no Isabelle and runs
+# in lint.yml. Documentation inside these directories does not affect a proof.
 on:
   push:
     branches: [main]
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
-      - "proofs/lint.py"
       - "proofs/planted.py"
       - "proofs/planted_errors.toml"
       - "proofs/prover/**"
@@ -18,13 +18,14 @@ on:
       - "evaluation/**"
       - "sandbox/model/**"
       - "proofs/docker/**"
+      - "project/plan.toml"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
+      - "!**/*.md"
   pull_request:
     paths:
       - "proofs/theories/**"
       - "proofs/audit.py"
-      - "proofs/lint.py"
       - "proofs/planted.py"
       - "proofs/planted_errors.toml"
       - "proofs/prover/**"
@@ -34,8 +35,10 @@ on:
       - "evaluation/**"
       - "sandbox/model/**"
       - "proofs/docker/**"
+      - "project/plan.toml"
       - "scripts/isabelle.sh"
       - ".github/workflows/isabelle.yml"
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:
@@ -58,7 +61,7 @@ jobs:
           python-version: "3.12"
 
       - name: Static proof audit
-        run: make audit-proofs
+        run: python3 proofs/audit.py
 
       - name: Cache Isabelle user heaps
         uses: actions/cache@v6
