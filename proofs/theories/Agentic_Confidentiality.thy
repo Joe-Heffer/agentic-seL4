@@ -369,26 +369,8 @@ qed
 
 section \<open>Raising taints\<close>
 
-text \<open>Raise several domains at once and leave the clean-up to one settle.\<close>
-
-definition raised :: "config \<Rightarrow> pd_id set \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> sys" where
-  "raised g P l s \<equiv> s\<lparr>
-    y_taint := \<lambda>p. if p \<in> P then y_taint s p \<union> l else y_taint s p,
-    y_caps := \<lambda>p k. if p \<in> P then map_option (cut_kcap g (y_taint s p \<union> l)) (y_caps s p k) else y_caps s p k\<rparr>"
-
-lemma raised_fields [simp]:
-  "y_taint (raised g P l s) p = (if p \<in> P then y_taint s p \<union> l else y_taint s p)"
-  "p \<notin> P \<Longrightarrow> y_caps (raised g P l s) p = y_caps s p"
-  "y_next (raised g P l s) = y_next s" "y_seen (raised g P l s) = y_seen s"
-  "y_mem (raised g P l s) = y_mem s" "y_recv (raised g P l s) = y_recv s" "y_resp (raised g P l s) = y_resp s"
-  "y_badges (raised g P l s) = y_badges s" "y_queue (raised g P l s) = y_queue s" "y_calls (raised g P l s) = y_calls s"
-  by (simp_all add: raised_def)
-
 lemma raised_view [simp]: "yobj_view g L (raised g' P l s) = yobj_view g L s"
   by (simp add: yobj_view_def fun_eq_iff)
-
-lemma raised_shrinks: "shrinks s (raised g P l s)"
-  unfolding shrinks_def kfewer_def raised_def using cut_kcap_rights(1) by (auto split: if_split_asm)
 
 lemma raised_none: "raised g {} l s = s"
   by (intro sys.equality) (simp_all add: raised_def)
@@ -411,10 +393,7 @@ proof (cases "l \<subseteq> y_taint s p")
   then show ?thesis using True settle_idle[OF ok] by (simp add: raise_def)
 next
   case False
-  have "s\<lparr>y_taint := (y_taint s)(p := y_taint s p \<union> l),
-      y_caps := (y_caps s)(p := \<lambda>k. map_option (cut_kcap g (y_taint s p \<union> l)) (y_caps s p k))\<rparr> = raised g {p} l s"
-    by (intro sys.equality) (auto simp: raised_def fun_eq_iff)
-  then show ?thesis using False p by (simp add: raise_def)
+  then show ?thesis using p by (simp add: raise_raised)
 qed
 
 lemma cut_cut: "cut_kcap g l (cut_kcap g l c) = cut_kcap g l c"
@@ -523,23 +502,6 @@ lemma sole_backs_own:
   assumes "sys_ok g s" "sole_caller s"
   shows "backs_own L P s"
   using sys_okD(2)[OF assms(1)] assms(2) unfolding backs_own_def messages_ok_def sole_caller_def by metis
-
-lemma sys_ok_raised:
-  assumes ok: "sys_ok g s"
-  shows "sys_ok g (settle g s (raised g P l s))"
-proof (rule sys_ok_settle[OF ok raised_shrinks])
-  show "lines_ok (raised g P l s)"
-    by (rule lines_ok_same[OF sys_okD(3)[OF ok]]) (simp add: raised_def option.rel_map option.rel_refl)
-  show "clears (g_clear g (k_obj c)) (y_taint (raised g P l s) p)"
-    if c: "y_caps (raised g P l s) p k = Some c" "outbound (k_rights c)" for p k c
-  proof (cases "p \<in> P")
-    case True
-    then show ?thesis using c cut_kcap_rights(2) by (auto simp: raised_def)
-  next
-    case False
-    then show ?thesis using c sys_ok_cap(4)[OF ok] by simp
-  qed
-qed simp_all
 
 lemma raised_consistent:
   assumes low: "ylow g L s t" and ok: "sys_ok g s" "sys_ok g t" and tight: "tight_config g"

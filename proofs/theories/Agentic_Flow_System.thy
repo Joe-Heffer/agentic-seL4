@@ -425,30 +425,54 @@ proof (intro allI impI, elim conjE)
   then show "\<exists>a. kcap_at t k = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line c)" using a by auto
 qed
 
-lemma sys_ok_raise:
-  assumes ok: "sys_ok g s"
-  shows "sys_ok g (raise g p l s)"
-proof (cases "p = monitor_pd \<or> l \<subseteq> y_taint s p")
-  case True then show ?thesis using ok by (simp add: raise_def)
-next
-  case False
-  let ?l = "y_taint s p \<union> l"
-  let ?t = "s\<lparr>y_taint := (y_taint s)(p := ?l),
-      y_caps := (y_caps s)(p := \<lambda>k. map_option (cut_kcap g ?l) (y_caps s p k))\<rparr>"
-  have "shrinks s ?t"
-    unfolding shrinks_def kfewer_def using cut_kcap_rights(1) by auto
-  moreover have "lines_ok ?t"
-    by (rule lines_ok_same[OF sys_okD(3)[OF ok]]) (simp add: option.rel_map option.rel_refl)
-  moreover have "clears (g_clear g (k_obj c)) (y_taint ?t q)"
-    if c: "y_caps ?t q k = Some c" "outbound (k_rights c)" for q k c
-  proof (cases "q = p")
-    case True then show ?thesis using c cut_kcap_rights(2) by auto
-  next
-    case False then show ?thesis using c sys_ok_cap(4)[OF ok] by simp
-  qed
-  ultimately have "sys_ok g (settle g s ?t)" by (intro sys_ok_settle[OF ok]) simp_all
-  then show ?thesis using False by (simp add: raise_def)
+text \<open>Raise several domains at once and leave the clean-up to one settle.\<close>
+
+definition raised :: "config \<Rightarrow> pd_id set \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> sys" where
+  "raised g P l s \<equiv> s\<lparr>
+    y_taint := \<lambda>p. if p \<in> P then y_taint s p \<union> l else y_taint s p,
+    y_caps := \<lambda>p k. if p \<in> P then map_option (cut_kcap g (y_taint s p \<union> l)) (y_caps s p k) else y_caps s p k\<rparr>"
+
+lemma raised_fields [simp]:
+  "y_taint (raised g P l s) p = (if p \<in> P then y_taint s p \<union> l else y_taint s p)"
+  "p \<notin> P \<Longrightarrow> y_caps (raised g P l s) p = y_caps s p"
+  "y_next (raised g P l s) = y_next s" "y_seen (raised g P l s) = y_seen s"
+  "y_mem (raised g P l s) = y_mem s" "y_recv (raised g P l s) = y_recv s" "y_resp (raised g P l s) = y_resp s"
+  "y_badges (raised g P l s) = y_badges s" "y_queue (raised g P l s) = y_queue s" "y_calls (raised g P l s) = y_calls s"
+  by (simp_all add: raised_def)
+
+lemma raised_shrinks: "shrinks s (raised g P l s)"
+  unfolding shrinks_def kfewer_def raised_def using cut_kcap_rights(1) by (auto split: if_split_asm)
+
+lemma raise_raised:
+  "raise g p l s =
+    (if p = monitor_pd \<or> l \<subseteq> y_taint s p then s else settle g s (raised g {p} l s))"
+proof -
+  have "s\<lparr>y_taint := (y_taint s)(p := y_taint s p \<union> l),
+      y_caps := (y_caps s)(p := \<lambda>k. map_option (cut_kcap g (y_taint s p \<union> l)) (y_caps s p k))\<rparr> =
+    raised g {p} l s"
+    by (intro sys.equality) (auto simp: raised_def fun_eq_iff)
+  then show ?thesis unfolding raise_def by (simp only:)
 qed
+
+lemma sys_ok_raised:
+  assumes ok: "sys_ok g s"
+  shows "sys_ok g (settle g s (raised g P l s))"
+proof (rule sys_ok_settle[OF ok raised_shrinks])
+  show "lines_ok (raised g P l s)"
+    by (rule lines_ok_same[OF sys_okD(3)[OF ok]]) (simp add: raised_def option.rel_map option.rel_refl)
+  show "clears (g_clear g (k_obj c)) (y_taint (raised g P l s) p)"
+    if c: "y_caps (raised g P l s) p k = Some c" "outbound (k_rights c)" for p k c
+  proof (cases "p \<in> P")
+    case True
+    then show ?thesis using c cut_kcap_rights(2) by (auto simp: raised_def)
+  next
+    case False
+    then show ?thesis using c sys_ok_cap(4)[OF ok] by simp
+  qed
+qed simp_all
+
+lemma sys_ok_raise: "sys_ok g s \<Longrightarrow> sys_ok g (raise g p l s)"
+  by (simp add: raise_raised sys_ok_raised)
 
 lemma drop_below_at: "y_caps (drop_below k (set_kcap k e s)) p i =
     (case (if (p, i) = k then e else y_caps s p i) of None \<Rightarrow> None
@@ -966,20 +990,8 @@ lemma private_settle:
   "private_badges g t \<Longrightarrow> private_badges g (settle g' s t)"
   by (erule private_less) (auto simp: shrinks_refl settle_calls)
 
-lemma private_raise:
-  assumes "private_badges g s"
-  shows "private_badges g (raise g' p l s)"
-proof (cases "p = monitor_pd \<or> l \<subseteq> y_taint s p")
-  case True then show ?thesis using assms by (simp add: raise_def)
-next
-  case False
-  let ?l = "y_taint s p \<union> l"
-  let ?t = "s\<lparr>y_taint := (y_taint s)(p := ?l),
-      y_caps := (y_caps s)(p := \<lambda>k. map_option (cut_kcap g' ?l) (y_caps s p k))\<rparr>"
-  have "shrinks s ?t" unfolding shrinks_def kfewer_def using cut_kcap_rights(1) by auto
-  then have "private_badges g ?t" by (rule private_less[OF assms]) simp_all
-  from private_settle[OF this] show ?thesis using False by (simp add: raise_def)
-qed
+lemma private_raise: "private_badges g s \<Longrightarrow> private_badges g (raise g' p l s)"
+  using private_settle[OF private_less[OF _ raised_shrinks]] by (simp add: raise_raised)
 
 lemma private_add:
   assumes s: "private_badges g s"
