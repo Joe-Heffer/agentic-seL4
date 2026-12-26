@@ -21,12 +21,24 @@ sel4_libs_import_libraries()
 set(SANDBOX ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(PROCESS_LIBS sel4runtime sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug)
 
+# Every program is compiled with these, and scripts/check_c.py --compile uses them on the host.
+# The headers of the seL4 libraries do not pass, so they count as system headers.
+file(STRINGS ${SANDBOX}/warnings.txt WARNINGS REGEX "^-")
+
+function(use_warnings target)
+  target_compile_options(${target} PRIVATE ${WARNINGS})
+  foreach(library ${ARGN})
+    target_include_directories(
+      ${target} SYSTEM PRIVATE $<TARGET_PROPERTY:${library},INTERFACE_INCLUDE_DIRECTORIES>)
+  endforeach()
+endfunction()
+
 function(add_process name)
   add_executable(${name} ${ARGN})
   target_include_directories(${name} PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
                                              ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  target_compile_options(${name} PRIVATE -Wall -Wextra -Werror)
   target_link_libraries(${name} ${PROCESS_LIBS})
+  use_warnings(${name} ${PROCESS_LIBS})
 endfunction()
 
 # The scenario image (evaluation/sel4) has the same monitor and loader. Only the root
@@ -73,16 +85,9 @@ add_executable(
           ${SANDBOX}/monitor/src/platform_sel4.c)
 target_include_directories(monitor PRIVATE ${SANDBOX}/monitor/include ${SANDBOX}/tools/include
                                            ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(
-  monitor
-  sel4
-  muslc
-  utils
-  sel4muslcsys
-  sel4platsupport
-  sel4utils
-  sel4debug
-  sel4allocman)
+set(MONITOR_LIBS sel4 muslc utils sel4muslcsys sel4platsupport sel4utils sel4debug sel4allocman)
+target_link_libraries(monitor ${MONITOR_LIBS})
+use_warnings(monitor ${MONITOR_LIBS})
 
 include(rootserver)
 DeclareRootserver(monitor)

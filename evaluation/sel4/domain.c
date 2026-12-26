@@ -110,8 +110,8 @@ int main(void)
             }
         } else if (command == DO_COPY) {
             /* Slot 1 is where the seL4 libraries put a process's own CNode. */
-            result = seL4_CNode_Copy(1, SLOT_GRANT(0), CSPACE_BITS, 1, a, CSPACE_BITS,
-                                     seL4_AllRights);
+            result =
+                seL4_CNode_Copy(1, SLOT_GRANT(0), CSPACE_BITS, 1, a, CSPACE_BITS, seL4_AllRights);
         } else if (command == DO_LOAD) {
             long n = load_text((const seL4_Word *)a);
             status = n < 0;

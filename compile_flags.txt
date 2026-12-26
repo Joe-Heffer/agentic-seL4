@@ -1,0 +1,3 @@
+-std=c11
+-Isandbox/monitor/include
+-Isandbox/tools/include

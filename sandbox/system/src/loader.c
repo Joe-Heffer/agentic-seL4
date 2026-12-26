@@ -27,6 +27,8 @@
 #define POOL_SIZE (BIT(seL4_PageBits) * 64)
 #define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 512)
 
+#define TOOL_ARGUMENTS 6 /* as tools/common/main.c reads them */
+
 static char pool[POOL_SIZE];
 static sel4utils_alloc_data_t vspace_data;
 static simple_t simple;
@@ -51,8 +53,8 @@ void agentic_load_init(void)
     ZF_LOGF_IF(allocman == NULL, "cannot create the allocator");
     allocman_make_vka(&vka, allocman);
 
-    int error = sel4utils_bootstrap_vspace_with_bootinfo_leaky(
-        &vspace, &vspace_data, simple_get_pd(&simple), &vka, info);
+    int error = sel4utils_bootstrap_vspace_with_bootinfo_leaky(&vspace, &vspace_data,
+                                                               simple_get_pd(&simple), &vka, info);
     ZF_LOGF_IFERR(error, "cannot set up the address space");
 
     void *vaddr;
@@ -72,8 +74,8 @@ seL4_CPtr agentic_load_slot(void)
 void agentic_load_give(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr cap, seL4_CapRights_t rights,
                        seL4_Word badge)
 {
-    int error = seL4_CNode_Mint(cnodes[pd].cptr, slot, CSPACE_BITS, seL4_CapInitThreadCNode,
-                                cap, seL4_WordBits, rights, badge);
+    int error = seL4_CNode_Mint(cnodes[pd].cptr, slot, CSPACE_BITS, seL4_CapInitThreadCNode, cap,
+                                seL4_WordBits, rights, badge);
     ZF_LOGF_IFERR(error, "cannot give domain %u a capability", pd);
 }
 
@@ -157,9 +159,9 @@ seL4_CPtr agentic_load_tool(agentic_object_id_t object, agentic_pd_id_t server)
     ZF_LOGF_IFERR(error, "cannot create a tool's endpoint");
     error = vka_alloc_notification(&vka, &notification);
     ZF_LOGF_IFERR(error, "cannot create a notification");
-    error = seL4_CNode_Mint(seL4_CapInitThreadCNode, signal, seL4_WordBits,
-                            seL4_CapInitThreadCNode, notification.cptr, seL4_WordBits,
-                            seL4_CanWrite, AGENTIC_TOOL_MONITOR_BADGE);
+    error = seL4_CNode_Mint(seL4_CapInitThreadCNode, signal, seL4_WordBits, seL4_CapInitThreadCNode,
+                            notification.cptr, seL4_WordBits, seL4_CanWrite,
+                            AGENTIC_TOOL_MONITOR_BADGE);
     ZF_LOGF_IFERR(error, "cannot badge a notification");
     error = seL4_TCB_BindNotification(processes[server].thread.tcb.cptr, notification.cptr);
     ZF_LOGF_IFERR(error, "cannot bind a notification");
@@ -169,21 +171,21 @@ seL4_CPtr agentic_load_tool(agentic_object_id_t object, agentic_pd_id_t server)
 
 /* A tool server receives on its endpoint and saves the callers it answers later
  * in a separate CNode (tools/common/main.c). */
-seL4_CPtr agentic_load_tool_server(agentic_pd_id_t pd, agentic_object_id_t object,
-                                   const char *name, const char *image, seL4_CPtr reports)
+seL4_CPtr agentic_load_tool_server(agentic_pd_id_t pd, agentic_object_id_t object, const char *name,
+                                   const char *image, seL4_CPtr reports)
 {
     vka_object_t replies;
     int error = vka_alloc_cnode_object(&vka, AGENTIC_TOOL_CLIENT_BITS, &replies);
     ZF_LOGF_IFERR(error, "cannot create a reply CNode");
 
-    agentic_load_domain(pd, name, image, AGENTIC_PRIORITY_TOOL, reports,
-                        AGENTIC_TOOL_CLIENT_BITS);
-    agentic_load_give(pd, TOOL_SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1), BADGE_FAULT(pd));
+    agentic_load_domain(pd, name, image, AGENTIC_PRIORITY_TOOL, reports, AGENTIC_TOOL_CLIENT_BITS);
+    agentic_load_give(pd, TOOL_SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1),
+                      BADGE_FAULT(pd));
     seL4_CPtr endpoint = agentic_load_tool(object, pd);
     agentic_load_give(pd, TOOL_SLOT_ENDPOINT, endpoint, seL4_CanRead, 0);
     agentic_load_give(pd, TOOL_SLOT_REPLIES, replies.cptr, seL4_AllRights, 0);
-    error = seL4_CNode_Copy(replies.cptr, 0, AGENTIC_TOOL_CLIENT_BITS,
-                            seL4_CapInitThreadCNode, replies.cptr, seL4_WordBits, seL4_AllRights);
+    error = seL4_CNode_Copy(replies.cptr, 0, AGENTIC_TOOL_CLIENT_BITS, seL4_CapInitThreadCNode,
+                            replies.cptr, seL4_WordBits, seL4_AllRights);
     ZF_LOGF_IFERR(error, "cannot give %s its reply CNode", name);
     return endpoint;
 }
@@ -273,13 +275,13 @@ seL4_CPtr agentic_load_endpoint(void)
 
 void agentic_load_start(agentic_pd_id_t pd, bool tool)
 {
-    char arguments[6][WORD_STRING_SIZE];
-    char *argv[6];
+    char arguments[TOOL_ARGUMENTS][WORD_STRING_SIZE];
+    char *argv[TOOL_ARGUMENTS];
 
-    sel4utils_create_word_args(arguments, argv, 6, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
+    sel4utils_create_word_args(arguments, argv, TOOL_ARGUMENTS, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
                                TOOL_ADDRESS(TOOL_SLOT_REPLIES), MAILBOX_VADDR, TOOL_BUFFERS_VADDR,
                                tool_pages[pd].buffers, tool_pages[pd].sink ? SINK_VADDR : 0ul);
-    int error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? 6 : 0,
+    int error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? TOOL_ARGUMENTS : 0,
                                           tool ? argv : NULL, 1);
     ZF_LOGF_IFERR(error, "cannot start domain %u", pd);
 }

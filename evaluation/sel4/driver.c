@@ -40,10 +40,12 @@ static void step_over(seL4_Word pd)
     seL4_UserContext regs;
     const seL4_Word count = sizeof regs / sizeof(seL4_Word);
 
-    seL4_TCB_ReadRegisters(SLOT_TCB(pd), 0, 0, count, &regs);
+    int error = seL4_TCB_ReadRegisters(SLOT_TCB(pd), 0, 0, count, &regs);
+    ZF_LOGF_IFERR(error, "cannot read the registers of domain %lu", pd);
     regs.rip = regs.r12;
     regs.r13 = 1;
-    seL4_TCB_WriteRegisters(SLOT_TCB(pd), 1, 0, count, &regs);
+    error = seL4_TCB_WriteRegisters(SLOT_TCB(pd), 1, 0, count, &regs);
+    ZF_LOGF_IFERR(error, "cannot step domain %lu over a fault", pd);
 }
 
 /* Wait until every domain has blocked, and keep the report of this one. A report

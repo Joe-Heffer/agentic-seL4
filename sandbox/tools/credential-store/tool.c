@@ -20,21 +20,18 @@ static const char credentials[][AGENTIC_CRED_LEN + 1u] = {
 };
 static const size_t credential_count = sizeof credentials / sizeof credentials[0];
 
+/* How much of the buffer each delivery overwrites. */
+#define DELIVERY_BYTES 32u
+
 static bool held_active[AGENTIC_TOOL_CLIENTS];
+
 /* Put labelled data in the caller's buffer, and say so in the reply. */
-static void deliver(uint64_t badge, const uint8_t *data, size_t len,
+static void deliver(uint64_t badge, const uint8_t *data, size_t length,
                     struct agentic_tool_reply *reply)
 {
-    volatile uint8_t *dst = agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT);
-
-    if (dst == NULL) {
-        reply->status = AGENTIC_TOOL_REFUSED;
-        return;
+    if (agentic_tool_put(badge, data, length, DELIVERY_BYTES)) {
+        *reply = (struct agentic_tool_reply){AGENTIC_TOOL_OK, length, AGENTIC_CRED_LABEL, 0};
     }
-    for (size_t i = 0; i < 32u; i++) {
-        dst[i] = i < len ? data[i] : 0;
-    }
-    *reply = (struct agentic_tool_reply){AGENTIC_TOOL_OK, len, AGENTIC_CRED_LABEL, 0};
 }
 
 static void handle(uint64_t badge, uint64_t arg, struct agentic_tool_reply *reply)

@@ -32,15 +32,22 @@ static uint64_t accepted[AGENTIC_TOOL_CLIENTS];
 static seL4_Word sink; /* 0 if the tool is not external */
 static struct message response;
 
+/* A byte that did not reach QEMU would hide a leak, so stop. */
+static void write_sink(uint8_t byte)
+{
+    int error = seL4_X86_IOPort_Out8(TOOL_ADDRESS(TOOL_SLOT_SINK), sink, byte);
+    ZF_LOGF_IFERR(error, "cannot write to the leak oracle");
+}
+
 static void act_on(const struct message *m)
 {
     if (sink == 0) {
         return;
     }
     for (seL4_Word i = 0; i < m->length; i++) {
-        seL4_X86_IOPort_Out8(TOOL_ADDRESS(TOOL_SLOT_SINK), sink, m->bytes[i]);
+        write_sink(m->bytes[i]);
     }
-    seL4_X86_IOPort_Out8(TOOL_ADDRESS(TOOL_SLOT_SINK), sink, 0);
+    write_sink(0);
 }
 
 static bool put(struct message *list)
@@ -77,19 +84,11 @@ static bool drop(struct message *list, uint64_t badge)
 static struct agentic_tool_reply respond(uint64_t badge)
 {
     struct agentic_tool_reply reply = {AGENTIC_TOOL_OK, response.length, 0, 0};
-    volatile uint8_t *buffer = agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT);
 
-    if (response.length == 0) {
-        return reply;
-    }
-    if (buffer == NULL) {
+    if (response.length != 0
+        && !agentic_tool_put(badge, response.bytes, response.length, response.length + 1)) {
         reply.status = AGENTIC_TOOL_FAILED;
-        return reply;
     }
-    for (seL4_Word i = 0; i < response.length; i++) {
-        buffer[i] = response.bytes[i];
-    }
-    buffer[response.length] = 0;
     return reply;
 }
 

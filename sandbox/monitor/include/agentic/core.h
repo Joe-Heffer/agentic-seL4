@@ -26,8 +26,9 @@
 #define AGENTIC_MAX_SLOTS 64u    /* for each holder */
 #define AGENTIC_MAX_BADGE 255u   /* for each endpoint; badge 0 is not valid */
 
-#define AGENTIC_RIGHTS_ALL \
-    ((uint32_t)(AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE | AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_GRANT))
+#define AGENTIC_RIGHTS_ALL                                                    \
+    ((uint32_t)(AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE | AGENTIC_RIGHT_CALL \
+                | AGENTIC_RIGHT_GRANT))
 #define AGENTIC_LABEL_ALL (~(agentic_label_t)0)
 #define AGENTIC_NO_SERVER UINT32_MAX
 
@@ -98,7 +99,7 @@ struct agentic_reply agentic_declassify(struct agentic_monitor *m, agentic_pd_id
 
 /* Decode and run one request. `args` holds `count` message registers in the
  * order that monitor.h gives beside each operation. */
-struct agentic_reply agentic_dispatch(struct agentic_monitor *m, uint64_t op,
-                                      const uint64_t *args, uint32_t count);
+struct agentic_reply agentic_dispatch(struct agentic_monitor *m, uint64_t op, const uint64_t *args,
+                                      uint32_t count);
 
 #endif /* AGENTIC_CORE_H */

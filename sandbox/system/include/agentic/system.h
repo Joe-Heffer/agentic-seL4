@@ -6,6 +6,8 @@
 #ifndef AGENTIC_SYSTEM_H
 #define AGENTIC_SYSTEM_H
 
+#include <agentic/tool.h>
+
 /* Protection domains. The supervisor and the four local tool servers run their
  * own programs. The others run the scripted agent, FS too: it stands in for the
  * server of OBJECT_SHM, for the idle tool, and reads the sanitiser sink page. */

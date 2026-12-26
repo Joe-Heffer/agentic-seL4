@@ -22,9 +22,8 @@ typedef enum agentic_file_op {
 #define AGENTIC_FILE_MAX_BYTES 512u
 
 #define AGENTIC_FILE_REQUEST(op, file) ((uint64_t)(op) | (uint64_t)(file) << AGENTIC_FILE_OP_BITS)
-#define AGENTIC_FILE_BUF_WRITE_REQ(file, len) \
-    ((uint64_t)AGENTIC_FILE_BUF_WRITE         \
-     | (((uint64_t)(file) & 0xffu) << AGENTIC_FILE_OP_BITS) \
+#define AGENTIC_FILE_BUF_WRITE_REQ(file, len)                                                \
+    ((uint64_t)AGENTIC_FILE_BUF_WRITE | (((uint64_t)(file) & 0xffu) << AGENTIC_FILE_OP_BITS) \
      | ((uint64_t)(len) << (AGENTIC_FILE_OP_BITS + AGENTIC_FILE_ID_BITS)))
 
 #endif /* AGENTIC_FILE_STORE_H */

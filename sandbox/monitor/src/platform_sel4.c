@@ -1,8 +1,5 @@
 /*
  * Kernel calls for the monitor core.
- *
- * Buffers, stores, tool and sanitiser endpoints, narrow and cut-off are
- * implemented.
  */
 
 #include <stddef.h>
@@ -12,6 +9,8 @@
 #include <agentic/platform.h>
 #include <agentic/serve.h>
 #include <agentic/tool.h>
+
+#define MEMORY_RIGHTS ((uint32_t)(AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE))
 
 /* One thread for each domain for now. */
 static seL4_CPtr tcbs[AGENTIC_MAX_PDS];
@@ -98,8 +97,7 @@ void agentic_plat_set_frame(agentic_object_id_t object, agentic_pd_id_t pd, seL4
     }
 }
 
-void agentic_plat_set_cspace(agentic_pd_id_t pd, seL4_CPtr cnode, seL4_Uint8 bits,
-                             seL4_Word first)
+void agentic_plat_set_cspace(agentic_pd_id_t pd, seL4_CPtr cnode, seL4_Uint8 bits, seL4_Word first)
 {
     if (pd < AGENTIC_MAX_PDS && first + 2u * AGENTIC_MAX_SLOTS < BIT(bits)) {
         cspaces[pd] = (struct cspace){cnode, bits, first};
@@ -167,7 +165,8 @@ static bool install_endpoint(agentic_pd_id_t holder, uint32_t slot, seL4_CPtr en
     middle = free_slots[free_count - 1u];
     /* All rights, which seL4_CNode_CancelBadgedSends requires. */
     if (seL4_CNode_Mint(seL4_CapInitThreadCNode, middle, seL4_WordBits, seL4_CapInitThreadCNode,
-                        endpoint, seL4_WordBits, seL4_AllRights, badge) != seL4_NoError) {
+                        endpoint, seL4_WordBits, seL4_AllRights, badge)
+        != seL4_NoError) {
         return false;
     }
     if (!copy_endpoint_slots(c, middle, slot, rights)) {
@@ -214,11 +213,10 @@ static bool apply_store_mapping(agentic_pd_id_t holder, agentic_object_id_t obje
 static bool install_store(agentic_pd_id_t holder, uint32_t slot, agentic_object_id_t object,
                           uint32_t rights)
 {
-    if ((rights & (AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_GRANT)) != 0
-        || mappings[object][holder].frame == seL4_CapNull) {
+    if ((rights & ~MEMORY_RIGHTS) != 0 || mappings[object][holder].frame == seL4_CapNull) {
         return false;
     }
-    uint32_t mem = rights & (AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE);
+    uint32_t mem = rights & MEMORY_RIGHTS;
     uint32_t next = store_union(holder, object, 0, 0) | mem;
 
     if (next != 0 && (next & AGENTIC_RIGHT_READ) == 0) {
@@ -233,11 +231,11 @@ static bool install_store(agentic_pd_id_t holder, uint32_t slot, agentic_object_
 
 static bool replace_store(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
 {
-    if ((rights & (AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_GRANT)) != 0) {
+    if ((rights & ~MEMORY_RIGHTS) != 0) {
         return false;
     }
     agentic_object_id_t object = store_slots[holder][slot].object;
-    uint32_t mem = rights & (AGENTIC_RIGHT_READ | AGENTIC_RIGHT_WRITE);
+    uint32_t mem = rights & MEMORY_RIGHTS;
     uint32_t next = store_union(holder, object, slot, mem);
 
     /* Even if the mapping fails, so that a later change to another grant cannot map
@@ -325,8 +323,7 @@ static bool replace_endpoint(agentic_pd_id_t holder, uint32_t slot, uint32_t rig
     const struct cspace *c = &cspaces[holder];
     seL4_CPtr middle = intermediates[holder][slot];
 
-    if ((rights & (AGENTIC_RIGHT_READ | AGENTIC_RIGHT_GRANT)) != 0
-        || c->cnode == seL4_CapNull) {
+    if ((rights & (AGENTIC_RIGHT_READ | AGENTIC_RIGHT_GRANT)) != 0 || c->cnode == seL4_CapNull) {
         return false;
     }
     if (revoke_descendants) {
@@ -351,28 +348,27 @@ static bool replace_endpoint(agentic_pd_id_t holder, uint32_t slot, uint32_t rig
     return copy_endpoint_slots(c, middle, slot, rights);
 }
 
-bool agentic_plat_narrow(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
+static bool replace_rights(agentic_pd_id_t holder, uint32_t slot, uint32_t rights,
+                           bool revoke_descendants)
 {
     if (intermediates[holder][slot] != seL4_CapNull) {
-        return replace_endpoint(holder, slot, rights, true);
+        return replace_endpoint(holder, slot, rights, revoke_descendants);
     }
     if (store_slots[holder][slot].live) {
         return replace_store(holder, slot, rights);
     }
-    /* The core calls `map` or `unmap` next with the union of live grants. */
-    return buffer_slots[holder][slot] && (rights & (AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_GRANT)) == 0;
+    /* A buffer. The core calls `map` or `unmap` next with the union of live grants. */
+    return buffer_slots[holder][slot] && (rights & ~MEMORY_RIGHTS) == 0;
+}
+
+bool agentic_plat_narrow(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
+{
+    return replace_rights(holder, slot, rights, true);
 }
 
 bool agentic_plat_cut_off(agentic_pd_id_t holder, uint32_t slot, uint32_t rights)
 {
-    if (intermediates[holder][slot] != seL4_CapNull) {
-        return replace_endpoint(holder, slot, rights, false);
-    }
-    if (store_slots[holder][slot].live) {
-        return replace_store(holder, slot, rights);
-    }
-    /* Used by both taint cut-off and change_client; `map` or `unmap` follows. */
-    return buffer_slots[holder][slot] && (rights & (AGENTIC_RIGHT_CALL | AGENTIC_RIGHT_GRANT)) == 0;
+    return replace_rights(holder, slot, rights, false);
 }
 
 /* Mapping a frame again at the same address replaces its rights in one step
@@ -386,9 +382,9 @@ bool agentic_plat_map(agentic_pd_id_t pd, agentic_object_id_t object, uint32_t r
     if (m->frame == seL4_CapNull || (rights & AGENTIC_RIGHT_READ) == 0) {
         return false;
     }
-    return seL4_X86_Page_Map(m->frame, m->vspace, m->vaddr,
-                             write ? seL4_ReadWrite : seL4_CanRead,
-                             seL4_X86_Default_VMAttributes) == seL4_NoError;
+    return seL4_X86_Page_Map(m->frame, m->vspace, m->vaddr, write ? seL4_ReadWrite : seL4_CanRead,
+                             seL4_X86_Default_VMAttributes)
+           == seL4_NoError;
 }
 
 bool agentic_plat_unmap(agentic_pd_id_t pd, agentic_object_id_t object)

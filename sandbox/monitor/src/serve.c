@@ -19,7 +19,7 @@ void agentic_serve(struct agentic_monitor *m, seL4_CPtr control)
 
         if (count <= MAX_ARGS) {
             for (seL4_Word i = 0; i < count; i++) {
-                args[i] = seL4_GetMR(i);
+                args[i] = seL4_GetMR((int)i);
             }
             r = agentic_dispatch(m, seL4_MessageInfo_get_label(info), args, (uint32_t)count);
         }

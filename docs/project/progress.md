@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including capabilities with many descendants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 2868 non-blank lines in 21 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 2968 non-blank lines in 21 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -183,27 +183,27 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 
 | File | Non-blank lines |
 | --- | --- |
-| `sandbox/monitor/include/agentic/core.h` | 89 |
+| `sandbox/monitor/include/agentic/core.h` | 90 |
 | `sandbox/monitor/include/agentic/monitor.h` | 58 |
-| `sandbox/monitor/include/agentic/platform.h` | 43 |
-| `sandbox/monitor/include/agentic/serve.h` | 40 |
-| `sandbox/monitor/src/core.c` | 519 |
-| `sandbox/monitor/src/platform_sel4.c` | 401 |
+| `sandbox/monitor/include/agentic/platform.h` | 42 |
+| `sandbox/monitor/include/agentic/serve.h` | 39 |
+| `sandbox/monitor/src/core.c` | 554 |
+| `sandbox/monitor/src/platform_sel4.c` | 395 |
 | `sandbox/monitor/src/serve.c` | 25 |
-| `sandbox/supervisor/src/main.c` | 499 |
-| `sandbox/system/include/agentic/loader.h` | 44 |
-| `sandbox/system/include/agentic/system.h` | 101 |
-| `sandbox/system/src/boot.c` | 134 |
-| `sandbox/system/src/loader.c` | 250 |
-| `sandbox/tools/common/dispatch.c` | 121 |
-| `sandbox/tools/common/main.c` | 107 |
-| `sandbox/tools/credential-store/tool.c` | 68 |
+| `sandbox/supervisor/src/main.c` | 517 |
+| `sandbox/system/include/agentic/loader.h` | 45 |
+| `sandbox/system/include/agentic/system.h` | 102 |
+| `sandbox/system/src/boot.c` | 189 |
+| `sandbox/system/src/loader.c` | 251 |
+| `sandbox/tools/common/dispatch.c` | 153 |
+| `sandbox/tools/common/main.c` | 121 |
+| `sandbox/tools/credential-store/tool.c` | 64 |
 | `sandbox/tools/include/agentic/code_exec.h` | 16 |
 | `sandbox/tools/include/agentic/credential_store.h` | 16 |
-| `sandbox/tools/include/agentic/file_store.h` | 24 |
+| `sandbox/tools/include/agentic/file_store.h` | 23 |
 | `sandbox/tools/include/agentic/sanitiser.h` | 24 |
-| `sandbox/tools/include/agentic/tool.h` | 96 |
-| `sandbox/tools/sanitiser/tool.c` | 193 |
+| `sandbox/tools/include/agentic/tool.h` | 106 |
+| `sandbox/tools/sanitiser/tool.c` | 138 |
 
 ## Measurements
 

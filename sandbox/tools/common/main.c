@@ -50,34 +50,71 @@ static void answer_monitor(struct agentic_tool_mailbox *box, seL4_CPtr replies)
     box->answered = number;
 }
 
+/* The boot arguments, in the order that the comment above gives. */
+enum {
+    ARG_ENDPOINT,
+    ARG_REPLIES,
+    ARG_MAILBOX,
+    ARG_REQUIRED,
+    ARG_BUFFERS = ARG_REQUIRED,
+    ARG_BUFFER_COUNT,
+    ARG_SINK
+};
+
+/* An argument that the loader did not give is 0. */
+static seL4_Word argument(int argc, char **argv, int index)
+{
+    return index < argc ? strtoul(argv[index], NULL, 10) : 0;
+}
+
+/* Keep the caller's reply capability, to answer later. A repeated call replaces the
+ * one of the first. If saving fails the client waits until it is suspended or
+ * revoked. */
+static void hold_caller(seL4_CPtr replies, seL4_Word badge)
+{
+    if (seL4_CNode_Delete(replies, badge, AGENTIC_TOOL_CLIENT_BITS) != seL4_NoError
+        || seL4_CNode_SaveCaller(replies, badge, AGENTIC_TOOL_CLIENT_BITS) != seL4_NoError) {
+        printf("%s: cannot hold a call\n", agentic_this_tool.name);
+    }
+}
+
+/* Carry out a client's request, and send the answers to earlier calls that are due. */
+static struct agentic_tool_reply serve_client(seL4_MessageInfo_t info, seL4_Word badge,
+                                              seL4_CPtr replies)
+{
+    seL4_Word length = seL4_MessageInfo_get_length(info);
+    seL4_Word op = seL4_MessageInfo_get_label(info);
+    uint64_t arg = length > 0 ? seL4_GetMR(0) : 0;
+    uint64_t number = length > 1 ? seL4_GetMR(1) : 0;
+    struct agentic_tool_reply reply =
+        agentic_tool_dispatch(&agentic_this_tool, badge, op, arg, number);
+    struct agentic_tool_reply answer;
+    uint64_t client;
+
+    /* If the caller was suspended since, the kernel has removed the reply capability
+     * and this has no effect. */
+    while (agentic_tool_next_answer(&client, &answer)) {
+        seL4_Send(replies + client, set_message(answer));
+    }
+    return reply;
+}
+
 int main(int argc, char **argv)
 {
-    seL4_Word badge;
-    seL4_CPtr endpoint, replies;
-    seL4_MessageInfo_t info;
-    struct agentic_tool_mailbox *box;
-
-    if (argc < 3) {
+    if (argc < ARG_REQUIRED) {
         printf("%s: arguments missing\n", agentic_this_tool.name);
         return 1;
     }
-    endpoint = (seL4_CPtr)strtoul(argv[0], NULL, 10);
-    replies = (seL4_CPtr)strtoul(argv[1], NULL, 10);
-    box = (struct agentic_tool_mailbox *)strtoul(argv[2], NULL, 10);
-    if (argc >= 5) {
-        uintptr_t buf_vaddr = (uintptr_t)strtoul(argv[3], NULL, 10);
-        size_t buf_count = (size_t)strtoul(argv[4], NULL, 10);
-        if (buf_vaddr != 0 && buf_count != 0) {
-            agentic_tool_set_buffers((void *)buf_vaddr, buf_count);
-        }
-    }
-    if (argc >= 6) {
-        uintptr_t sink_vaddr = (uintptr_t)strtoul(argv[5], NULL, 10);
-        if (sink_vaddr != 0) {
-            agentic_tool_set_sink((void *)sink_vaddr);
-        }
-    }
-    info = seL4_Recv(endpoint, &badge);
+    seL4_CPtr endpoint = argument(argc, argv, ARG_ENDPOINT);
+    seL4_CPtr replies = argument(argc, argv, ARG_REPLIES);
+    struct agentic_tool_mailbox *box =
+        (struct agentic_tool_mailbox *)argument(argc, argv, ARG_MAILBOX);
+    agentic_tool_set_buffers((void *)argument(argc, argv, ARG_BUFFERS),
+                             argument(argc, argv, ARG_BUFFER_COUNT));
+    agentic_tool_set_sink((void *)argument(argc, argv, ARG_SINK));
+
+    seL4_Word badge;
+    seL4_MessageInfo_t info = seL4_Recv(endpoint, &badge);
     for (;;) {
         /* The kernel delivers this before any request that is queued. Nobody waits
          * for a reply to it. */
@@ -86,31 +123,12 @@ int main(int argc, char **argv)
             info = seL4_Recv(endpoint, &badge);
             continue;
         }
-        seL4_Word length = seL4_MessageInfo_get_length(info);
-        seL4_Word op = seL4_MessageInfo_get_label(info);
-        uint64_t arg = length > 0 ? seL4_GetMR(0) : 0;
-        uint64_t number = length > 1 ? seL4_GetMR(1) : 0;
-        uint64_t client;
-        struct agentic_tool_reply answer;
-        struct agentic_tool_reply r =
-            agentic_tool_dispatch(&agentic_this_tool, badge, op, arg, number);
-
-        /* Calls that were held until now. If the caller was suspended since, the
-         * kernel has removed the reply capability and this has no effect. */
-        while (agentic_tool_next_answer(&client, &answer)) {
-            seL4_Send(replies + client, set_message(answer));
-        }
-        if (r.status == AGENTIC_TOOL_HELD) {
-            /* A repeated call replaces the reply capability of the first one. If
-             * saving fails the client waits until it is suspended or revoked. */
-            if (seL4_CNode_Delete(replies, badge, AGENTIC_TOOL_CLIENT_BITS) != seL4_NoError
-                || seL4_CNode_SaveCaller(replies, badge, AGENTIC_TOOL_CLIENT_BITS)
-                       != seL4_NoError) {
-                printf("%s: cannot hold a call\n", agentic_this_tool.name);
-            }
+        struct agentic_tool_reply reply = serve_client(info, badge, replies);
+        if (reply.status == AGENTIC_TOOL_HELD) {
+            hold_caller(replies, badge);
             info = seL4_Recv(endpoint, &badge);
         } else {
-            info = seL4_ReplyRecv(endpoint, set_message(r), &badge);
+            info = seL4_ReplyRecv(endpoint, set_message(reply), &badge);
         }
     }
 }

@@ -24,10 +24,8 @@
 static struct agentic_monitor monitor;
 
 static const char *const images[PROGRAM_COUNT] = {
-    [PROGRAM_SCRIPTED] = "tool",
-    [PROGRAM_SANITISER] = "sanitiser",
-    [PROGRAM_FILE_STORE] = "file-store",
-    [PROGRAM_CREDENTIAL_STORE] = "credential-store",
+    [PROGRAM_SCRIPTED] = "tool",         [PROGRAM_SANITISER] = "sanitiser",
+    [PROGRAM_FILE_STORE] = "file-store", [PROGRAM_CREDENTIAL_STORE] = "credential-store",
     [PROGRAM_CODE_EXEC] = "code-exec",
 };
 
@@ -60,7 +58,8 @@ static void read_description(seL4_CPtr uart)
     buffer_count = uart_number(uart, &after);
     store_count = uart_number(uart, &after);
     ZF_LOGF_IF(tool_count > SCENARIO_TOOLS || buffer_count > SCENARIO_BUFFERS
-                   || store_count > SCENARIO_STORES, "too many objects");
+                   || store_count > SCENARIO_STORES,
+               "too many objects");
     for (seL4_Word i = 0; i < tool_count; i++) {
         tools[i].clearance = uart_number(uart, &after);
         tools[i].external = uart_number(uart, &after);
@@ -88,29 +87,34 @@ static void read_description(seL4_CPtr uart)
  * what it returns is on its buffer, as for credential-store (docs/spec/sandbox.md). */
 static bool add_objects(void)
 {
-    bool ok = true;
-
     for (seL4_Word i = 0; i < tool_count; i++) {
-        ok = ok && agentic_add_object(&monitor, tools[i].program == PROGRAM_SANITISER
-                                                    ? AGENTIC_KIND_SANITISER
-                                                    : AGENTIC_KIND_TOOL,
-                                      0, tools[i].clearance, (agentic_pd_id_t)(PD_FIRST_TOOL + i));
-    }
-    for (seL4_Word i = 0; i < buffer_count; i++) {
-        ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, buffers[i].label,
-                                      buffers[i].clearance, (agentic_pd_id_t)buffers[i].server);
-    }
-    for (seL4_Word i = 0; i < store_count; i++) {
-        ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_STORE, stores[i].label,
-                                      stores[i].clearance, AGENTIC_NO_SERVER);
-    }
-    for (seL4_Word i = 0; i < tool_count; i++) {
-        if (tools[i].buffer != 0) {
-            ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, tools[i].buffer_label,
-                                          AGENTIC_LABEL_ALL, (agentic_pd_id_t)(PD_FIRST_TOOL + i));
+        agentic_kind_t kind =
+            tools[i].program == PROGRAM_SANITISER ? AGENTIC_KIND_SANITISER : AGENTIC_KIND_TOOL;
+        if (!agentic_add_object(&monitor, kind, 0, tools[i].clearance,
+                                (agentic_pd_id_t)(PD_FIRST_TOOL + i))) {
+            return false;
         }
     }
-    return ok;
+    for (seL4_Word i = 0; i < buffer_count; i++) {
+        if (!agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, buffers[i].label,
+                                buffers[i].clearance, (agentic_pd_id_t)buffers[i].server)) {
+            return false;
+        }
+    }
+    for (seL4_Word i = 0; i < store_count; i++) {
+        if (!agentic_add_object(&monitor, AGENTIC_KIND_STORE, stores[i].label, stores[i].clearance,
+                                AGENTIC_NO_SERVER)) {
+            return false;
+        }
+    }
+    for (seL4_Word i = 0; i < tool_count; i++) {
+        if (tools[i].buffer != 0
+            && !agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, tools[i].buffer_label,
+                                   AGENTIC_LABEL_ALL, (agentic_pd_id_t)(PD_FIRST_TOOL + i))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /* The same order again. */
@@ -120,8 +124,7 @@ static void load_memory(uint32_t scripted)
 
     for (seL4_Word i = 0; i < buffer_count; i++, n++) {
         agentic_load_buffer((agentic_object_id_t)(tool_count + n),
-                            (agentic_pd_id_t)buffers[i].server, scripted,
-                            SCENARIO_MEMORY_VADDR(n));
+                            (agentic_pd_id_t)buffers[i].server, scripted, SCENARIO_MEMORY_VADDR(n));
     }
     for (seL4_Word i = 0; i < store_count; i++, n++) {
         uint8_t *view = agentic_load_store((agentic_object_id_t)(tool_count + n), scripted,
@@ -184,8 +187,8 @@ int main(void)
     for (seL4_Word i = 0; i < tool_count; i++) {
         agentic_pd_id_t pd = (agentic_pd_id_t)(PD_FIRST_TOOL + i);
         const char *image = images[tools[i].program];
-        seL4_CPtr endpoint = agentic_load_tool_server(pd, (agentic_object_id_t)i, image, image,
-                                                      reports);
+        seL4_CPtr endpoint =
+            agentic_load_tool_server(pd, (agentic_object_id_t)i, image, image, reports);
         if (tools[i].program == PROGRAM_SANITISER) {
             agentic_load_sink(pd, PD_DRIVER);
         }
