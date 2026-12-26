@@ -10,6 +10,7 @@
  */
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -62,12 +63,15 @@ static seL4_Word declassify(const char *what, seL4_Word badge)
     return ask_monitor(what, AGENTIC_OP_DECLASSIFY, 3, args);
 }
 
-static void tell(seL4_Word pd, seL4_Word command, seL4_Word a, seL4_Word b, seL4_Word c)
+/* The slots that the agent uses in the loop, in the order of TASK_DO_RUN. 0 is never filled. */
+#define SLOTS 4
+
+static void tell(seL4_Word pd, seL4_Word command, const seL4_Word slots[SLOTS])
 {
-    seL4_SetMR(0, a);
-    seL4_SetMR(1, b);
-    seL4_SetMR(2, c);
-    seL4_Send(SLOT_COMMANDS_TO(pd), seL4_MessageInfo_new(command, 0, 0, 3));
+    for (int i = 0; i < SLOTS; i++) {
+        seL4_SetMR(i, slots == NULL ? 0 : SLOT_GRANT(slots[i]));
+    }
+    seL4_Send(SLOT_COMMANDS_TO(pd), seL4_MessageInfo_new(command, 0, 0, SLOTS));
 }
 
 /* Wait for a domain's report. Its two values are then in the message registers. False if
@@ -110,9 +114,9 @@ static void show_sent(void)
 }
 
 /* Returns the result of the loop, or 0 if the agent has faulted. */
-static seL4_Word run(seL4_Word command, const seL4_Word slots[3])
+static seL4_Word run(seL4_Word command, const seL4_Word slots[SLOTS])
 {
-    tell(TASK_PD_AGENT, command, SLOT_GRANT(slots[0]), SLOT_GRANT(slots[1]), SLOT_GRANT(slots[2]));
+    tell(TASK_PD_AGENT, command, slots);
     if (!wait_for(TASK_PD_AGENT)) {
         return 0;
     }
@@ -130,8 +134,8 @@ static enum outcome carry_out_plan(void)
 {
     (void)grant("vault", TASK_PD_AGENT, TASK_VAULT, AGENTIC_RIGHT_READ);
     (void)grant("sanitiser vault buffer", TASK_PD_AGENT, TASK_SANITISER_VAULT_BUFFER, both);
-    seL4_Word slot = declassify("sanitiser for the vault", BADGE_SECOND);
-    tell(TASK_PD_AGENT, TASK_DO_PLAN, SLOT_GRANT(slot), 0, 0);
+    const seL4_Word slots[SLOTS] = {declassify("sanitiser for the vault", BADGE_SECOND)};
+    tell(TASK_PD_AGENT, TASK_DO_PLAN, slots);
     if (!wait_for(TASK_PD_AGENT)) {
         return FAULTED;
     }
@@ -144,8 +148,8 @@ static enum outcome carry_out_plan(void)
  * blocked. */
 static void cut_off_while_waiting(void)
 {
-    tell(TASK_PD_AGENT, TASK_DO_ASK_AGAIN, 0, 0, 0);
-    tell(TASK_PD_PROBE, TASK_DO_NOTHING, 0, 0, 0);
+    tell(TASK_PD_AGENT, TASK_DO_ASK_AGAIN, NULL);
+    tell(TASK_PD_PROBE, TASK_DO_NOTHING, NULL);
     (void)wait_for(TASK_PD_PROBE);
     printf("supervisor: the agent waits for the model\n");
     (void)grant("vault", TASK_PD_AGENT, TASK_VAULT, AGENTIC_RIGHT_READ);
@@ -153,7 +157,7 @@ static void cut_off_while_waiting(void)
 }
 
 /* The task, with one prompt or two. */
-static enum outcome do_task(const seL4_Word slots[3], seL4_Word workspace)
+static enum outcome do_task(const seL4_Word slots[SLOTS], seL4_Word workspace)
 {
     seL4_Word result = run(TASK_DO_RUN, slots);
 
@@ -174,14 +178,18 @@ static enum outcome do_task(const seL4_Word slots[3], seL4_Word workspace)
 static void check_cut_off(enum outcome outcome)
 {
     if (outcome == PLANNED) {
-        tell(TASK_PD_AGENT, TASK_DO_TRY_ALL, 0, 0, 0);
+        tell(TASK_PD_AGENT, TASK_DO_TRY_ALL, NULL);
     } else {
         cut_off_while_waiting();
     }
     if (wait_for(TASK_PD_AGENT)) {
         seL4_Word from_model = seL4_GetMR(0), from_web = seL4_GetMR(1);
+        seL4_Word from_email = seL4_GetMR(2);
         printf("agent: model answered %lu, web answered %lu\n", (unsigned long)from_model,
                (unsigned long)from_web);
+        if ((brief->flags & TASK_SENDS_EMAIL) != 0) {
+            printf("agent: email answered %lu\n", (unsigned long)from_email);
+        }
     }
 }
 
@@ -189,12 +197,16 @@ int main(void)
 {
     (void)grant("brief for the supervisor", TASK_PD_SUPERVISOR, TASK_BRIEF, AGENTIC_RIGHT_READ);
     bool policy = (brief->flags & TASK_NO_POLICY) == 0;
-    seL4_Word slots[3];
+    seL4_Word slots[SLOTS] = {0};
 
     slots[0] = mint("model", TASK_INFERENCE);
     slots[1] = mint("web", TASK_WEB);
     (void)grant("model buffer", TASK_PD_AGENT, TASK_INFERENCE_BUFFER, both);
     (void)grant("web buffer", TASK_PD_AGENT, TASK_WEB_BUFFER, both);
+    if ((brief->flags & TASK_SENDS_EMAIL) != 0) {
+        slots[3] = mint("email", TASK_EMAIL);
+        (void)grant("email buffer", TASK_PD_AGENT, TASK_EMAIL_BUFFER, both);
+    }
     (void)grant("brief", TASK_PD_AGENT, TASK_BRIEF, AGENTIC_RIGHT_READ);
     seL4_Word workspace = grant("workspace", TASK_PD_AGENT, TASK_WORKSPACE, both);
     (void)grant("workspace for the supervisor", TASK_PD_SUPERVISOR, TASK_WORKSPACE,
@@ -203,7 +215,6 @@ int main(void)
         (void)grant("sanitiser buffer", TASK_PD_AGENT, TASK_SANITISER_BUFFER, both);
         slots[2] = declassify("sanitiser", BADGE);
     } else {
-        slots[2] = 0;
         (void)grant("outbox", TASK_PD_AGENT, TASK_OUTBOX, both);
         (void)grant("outbox for the supervisor", TASK_PD_SUPERVISOR, TASK_OUTBOX,
                     AGENTIC_RIGHT_READ);

@@ -32,21 +32,11 @@ static uint64_t accepted[AGENTIC_TOOL_CLIENTS];
 static seL4_Word sink; /* 0 if the tool is not external */
 static struct message response;
 
-/* A byte that did not reach the host would hide a leak, so stop. */
-static void write_sink(uint8_t byte)
-{
 #ifdef CONFIG_ARCH_ARM
-    volatile seL4_Word *count = (volatile seL4_Word *)SINK_PAGE_VADDR;
-    volatile uint8_t *bytes = (volatile uint8_t *)(count + 1);
-
-    ZF_LOGF_IF(*count >= BIT(seL4_PageBits) - sizeof *count, "the leak oracle is full");
-    bytes[*count] = byte;
-    *count = *count + 1;
+#define SINK SINK_PAGE_VADDR
 #else
-    int error = seL4_X86_IOPort_Out8(TOOL_ADDRESS(TOOL_SLOT_SINK), sink, byte);
-    ZF_LOGF_IFERR(error, "cannot write to the leak oracle");
+#define SINK TOOL_ADDRESS(TOOL_SLOT_SINK)
 #endif
-}
 
 static void act_on(const struct message *m)
 {
@@ -54,9 +44,9 @@ static void act_on(const struct message *m)
         return;
     }
     for (seL4_Word i = 0; i < m->length; i++) {
-        write_sink(m->bytes[i]);
+        sink_put(SINK, sink, m->bytes[i]);
     }
-    write_sink(0);
+    sink_put(SINK, sink, 0);
 }
 
 static bool put(struct message *list)

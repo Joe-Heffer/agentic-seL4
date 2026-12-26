@@ -48,12 +48,12 @@ option(AGENTIC_AGENT "Build the image in which a language model drives the agent
 set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
 
 # The networked tools share the client side of the link to the network domain.
+set(NETWORKED_TOOLS llm-inference web-fetch email)
 function(add_networked_processes)
-  foreach(tool llm-inference web-fetch)
+  foreach(tool ${NETWORKED_TOOLS})
     add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${SANDBOX}/network/src/remote.c
                 ${TOOL_RUNTIME})
   endforeach()
-  add_process(network ${SANDBOX}/network/src/network.c ${SANDBOX}/network/src/frames.c)
 endfunction()
 
 if(AGENTIC_AGENT)
@@ -62,9 +62,10 @@ if(AGENTIC_AGENT)
   add_process(agent-loop ${SANDBOX}/agent/src/task.c ${SANDBOX}/agent/src/loop.c
               ${SANDBOX}/agent/src/plan.c)
   add_networked_processes()
+  add_process(network ${SANDBOX}/network/src/network.c ${SANDBOX}/network/src/frames.c)
   add_process(sanitiser ${SANDBOX}/tools/sanitiser/tool.c ${TOOL_RUNTIME})
   set(images "")
-  foreach(program supervisor-task agent-loop llm-inference web-fetch sanitiser network)
+  foreach(program supervisor-task agent-loop ${NETWORKED_TOOLS} sanitiser network)
     list(APPEND images "$<TARGET_FILE:${program}>")
   endforeach()
 elseif(AGENTIC_SCENARIOS)
@@ -79,6 +80,10 @@ elseif(AGENTIC_SCENARIOS)
     add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${TOOL_RUNTIME})
     list(APPEND images "$<TARGET_FILE:${tool}>")
   endforeach()
+  add_networked_processes()
+  foreach(tool ${NETWORKED_TOOLS})
+    list(APPEND images "$<TARGET_FILE:${tool}>")
+  endforeach()
 else()
   set(BOOT src/boot.c)
   add_process(supervisor ${SANDBOX}/supervisor/src/main.c)
@@ -87,8 +92,6 @@ else()
   foreach(tool file-store sanitiser credential-store code-exec)
     add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${TOOL_RUNTIME})
   endforeach()
-  # Not started. Built so that it keeps compiling (#68).
-  add_process(email ${SANDBOX}/tools/email/tool.c ${TOOL_RUNTIME})
   set(images
       "$<TARGET_FILE:supervisor>;$<TARGET_FILE:agent>;$<TARGET_FILE:file-store>;$<TARGET_FILE:sanitiser>;$<TARGET_FILE:credential-store>;$<TARGET_FILE:code-exec>"
   )

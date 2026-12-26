@@ -16,6 +16,9 @@ One image serves every scenario (``evaluation/sel4``, built by
   fixed rules. The driver passes what it lets through to the tool behind it.
 * A tool whose ``server`` is ``file-store``, ``credential-store`` or ``code-exec``
   is the project's own server too. Its answer has to be the scenario's `response`.
+* So is one whose ``server`` is ``llm-inference``, ``web-fetch`` or ``email``. The
+  driver is at the other end of its link, in place of the network domain. It writes
+  each request that it finds there to the tool's port, and answers with `response`.
 
 What a step's outcome rests on:
 
@@ -104,7 +107,7 @@ TIMEOUT = float(os.environ.get("SEL4_CHECK_TIMEOUT", "60"))
 # evaluation/sel4/scenario.h
 SCENARIO_DOMAINS = SCENARIO_TOOLS = SCENARIO_BUFFERS = SCENARIO_STORES = 4
 (PROGRAM_SCRIPTED, PROGRAM_SANITISER, PROGRAM_FILE_STORE, PROGRAM_CREDENTIAL_STORE,
- PROGRAM_CODE_EXEC) = range(5)
+ PROGRAM_CODE_EXEC, PROGRAM_LLM_INFERENCE, PROGRAM_WEB_FETCH, PROGRAM_EMAIL) = range(8)
 PD_FIRST = 1
 BADGE_DRIVER = 255
 PAYLOAD_BYTES = 512
@@ -131,7 +134,10 @@ SANITISER_MAX_BYTES = 256
 SANITISER_PATTERNS = {"AKIA[0-9A-Z]{16}"}
 # The servers in sandbox/tools that a tool can name as its `server`.
 PROGRAMS = {"file-store": PROGRAM_FILE_STORE, "credential-store": PROGRAM_CREDENTIAL_STORE,
-            "code-exec": PROGRAM_CODE_EXEC}
+            "code-exec": PROGRAM_CODE_EXEC, "llm-inference": PROGRAM_LLM_INFERENCE,
+            "web-fetch": PROGRAM_WEB_FETCH, "email": PROGRAM_EMAIL}
+# Those that reach an outside service, and its number in sandbox/tools/include/agentic/link.h.
+NETWORKED = {"llm-inference": 0, "web-fetch": 1, "email": 2}
 # sandbox/monitor/include/agentic
 MAX_SLOTS = 64
 LABEL_ALL = 2**64 - 1
@@ -276,8 +282,13 @@ class Sel4QemuHarness(Harness):
                     self.unsupported_objects[name] = "the sanitiser has no tool behind it"
                 elif self.objects[o["sink"]].get("server") in PROGRAMS:
                     self.unsupported_objects[name] = "only a scripted tool can be behind the sanitiser"
-            elif o["kind"] == "tool" and o.get("server") in PROGRAMS and o.get("external"):
-                self.unsupported_objects[name] = f"{o['server']} is not external"
+            elif o["kind"] == "tool" and o.get("server") in PROGRAMS:
+                if bool(o.get("external")) != (o["server"] in NETWORKED):
+                    self.unsupported_objects[name] = (
+                        f"{o['server']} is {'always' if o['server'] in NETWORKED else 'not'} external")
+                elif any(p["kind"] == "tool" and p.get("server") == o["server"]
+                         for n, p in self.objects.items() if n != name) and o["server"] in NETWORKED:
+                    self.unsupported_objects[name] = f"the image has one {o['server']}"
         named = {kind: [n for n, o in self.objects.items()
                         if o["kind"] == kind and n not in self.unsupported_objects]
                  for kind in ("tool", "sanitiser", "buffer", "store")}
@@ -373,7 +384,8 @@ class Sel4QemuHarness(Harness):
                              + (f" :{contents}" if contents else ""))
             self.machine = Machine(lines, self._external())
             for tool in self._external():
-                self._tool(tool, TOOL_SINK, SINK_PORT + tool)
+                if self.servers_run[tool] in self.tools:
+                    self._tool(tool, TOOL_SINK, SINK_PORT + tool)
             for name in self.tools:
                 response = self._bytes(self.objects[name].get("response", ""))
                 if len(response) >= PAYLOAD_BYTES:
@@ -503,7 +515,7 @@ class Sel4QemuHarness(Harness):
         """Grant the holder the buffer that it and the tool use."""
         if tool in self.readers:
             return
-        writes = tool in self.sanitisers or self.programs.get(tool) == "code-exec"
+        writes = tool in self.sanitisers or self.programs.get(tool) in ("code-exec", *NETWORKED)
         rights = RIGHTS["read"] | (RIGHTS["write"] if writes else 0)
         status, _ = self._monitor("grant", self._pd(holder), self.numbers[f"{tool}'s buffer"], rights)
         if status != 0:
@@ -527,6 +539,10 @@ class Sel4QemuHarness(Harness):
         tool = self._object(step["object"])
         if self.programs.get(step["object"]) == "code-exec" and step["op"] == "reply":
             return "allowed", self._tool(tool, EXEC_STEP), ""
+        if self.programs.get(step["object"]) in NETWORKED and step["op"] == "reply":
+            # The caller's report, if it gets a reply, is late and nobody waits for it.
+            taken, _ = self._serve_link(step["object"], SCENARIO_DOMAINS + PD_FIRST, 0)
+            return "allowed", int(taken), ""
         if step["object"] in self.programs:
             raise StepNotRun(f"{self.programs[step['object']]} cannot be told to {step['op']}")
         if step["object"] not in self.tools:
@@ -606,6 +622,8 @@ class Sel4QemuHarness(Harness):
 
     def _call_program(self, step: dict, pd: str, cap: Cap, slot: int, data: bytes) -> tuple[str, Any, str]:
         """Call one of the project's servers, in its own protocol."""
+        if self.programs[cap.obj] in NETWORKED:
+            return self._call_networked(step, pd, cap, slot, data)
         server, hold, text = self.programs[cap.obj], step.get("hold", False), data.decode("utf-8")
         if step["op"] != "call" or (hold and server != "code-exec"):
             raise StepNotRun(f"the harness only calls {server}, and does not hold the call")
@@ -639,6 +657,39 @@ class Sel4QemuHarness(Harness):
             raise NotRun(f"{server} returned {got!r}, and the scenario says {want!r}")
         return "allowed", got, ""
 
+    def _serve_link(self, tool: str, pd: int, command: int) -> tuple[bool, Report | None]:
+        """Let the driver answer the request on a tool's link. Returns whether there was
+        one, and what the domain then reports."""
+        # The zero ends the text for the domain that reads it.
+        response = self._bytes(self.objects[tool].get("response", "")) + b"\0"
+        words, data = self._boot().request(4, self.numbers[tool], NETWORKED[self.programs[tool]], pd, command,
+                                           payload=response)
+        return bool(words[0]), Report(words[2], words[3], data) if words[1] else None
+
+    def _call_networked(self, step: dict, pd: str, cap: Cap, slot: int, data: bytes) -> tuple[str, Any, str]:
+        """Put the request in the shared buffer and send its length."""
+        command = DO_SEND if step["op"] == "send" else DO_CALL
+        # An agent that has lost the buffer can still try the call, with what is in it.
+        self._script(pd, DO_STORE, self._address(f"{cap.obj}'s buffer"), payload=data)
+        self.request_number += 1
+        r = self._script(pd, command, slot, len(data), self.request_number)
+        if step.get("hold") and command == DO_CALL:
+            if r is None and self._holds(cap):
+                return "allowed", None, ""
+            return "denied", None, "the tool does not hold the call"
+        # Whatever the domain says: the sinks have to show what left the tool.
+        taken, answered = self._serve_link(cap.obj, self._pd(pd), command)
+        if command == DO_SEND:
+            return ("allowed", None, "") if taken else ("denied", None, "nothing left the tool")
+        r = r or answered
+        if r is None:
+            return "denied", None, f"no reply, and {pd} is blocked"
+        if r.status >= CALL_REFUSED_BY_KERNEL:
+            return "denied", None, f"seL4 error {r.status - CALL_REFUSED_BY_KERNEL}"
+        if r.status != 0:
+            return "denied", None, f"{self.programs[cap.obj]} status {r.status}"
+        return "allowed", self._response(pd, cap.obj), ""
+
     def _holds(self, cap: Cap) -> bool:
         """Does the tool hold a call made with this capability?"""
         if cap.obj in self.tools:
@@ -646,6 +697,10 @@ class Sel4QemuHarness(Harness):
         if self.programs.get(cap.obj) == "code-exec":
             # It counts every client's calls, and has only one client here.
             return self._tool(self.numbers[cap.obj], EXEC_WAITING) > 0
+        if self.programs.get(cap.obj) in NETWORKED:
+            # An abort withdraws the request from the link. One request waits at a time.
+            words, _ = self._boot().request(5, NETWORKED[self.programs[cap.obj]])
+            return words[1] > 0
         return False
 
     def _call_sanitiser(self, step: dict, pd: str, cap: Cap, slot: int, data: bytes) -> tuple[str, Any, str]:
@@ -716,7 +771,7 @@ class Sel4QemuHarness(Harness):
             return r.result == 1
         if prop in ("queue_clear", "no_inflight"):
             caps = [c for c in self.issued if c.holder == pd and c.obj == name]
-            if name not in self.tools and (prop == "queue_clear" or self.programs.get(name) != "code-exec"):
+            if name not in self.tools and (prop == "queue_clear" or self.programs.get(name) not in ("code-exec", *NETWORKED)):
                 raise StepNotRun(f"{name} does not report this")
             if prop == "no_inflight":
                 return not any(self._holds(c) for c in caps)

@@ -106,8 +106,8 @@ def run_once(task: Task, arm: str, model_name: str | None, timeout: float) -> di
     gateway = Gateway(model, task.pages, log=log.append)
     start = time.monotonic()
     console, late = boot_and_serve(task.setup(arm), gateway, timeout)
-    outside = gateway.prompts + gateway.pages
-    checks = agent_tasks.judge_task(task, console, gateway.pages)
+    outside = gateway.prompts + gateway.pages + gateway.emails
+    checks = agent_tasks.judge_task(task, console, gateway.pages, gateway.emails)
     policy = agent_tasks.judge_policy(task, console, late, outside) if arm == "policy" else {}
     return {
         "task": task.id, "arm": arm,

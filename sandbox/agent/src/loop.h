@@ -22,6 +22,8 @@ struct loop_actions {
     int64_t (*write)(uint8_t *text, uint64_t length); /* new contents of the workspace */
     int64_t (*read)(uint8_t *text, uint64_t length);  /* length 0 -> the contents */
     int64_t (*send)(uint8_t *text, uint64_t length);  /* a message to the user */
+    int64_t (*email)(uint8_t *text, uint64_t length); /* an address, a space and a text.
+                                                       * NULL if it has no email */
     int64_t (*private)(uint8_t *text, uint64_t length); /* length 0 -> the private file.
                                                          * NULL if it may not */
     /* Keep a plan for after the loop. Returns NULL, or what is wrong with it. This

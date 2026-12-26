@@ -26,7 +26,8 @@ static struct agentic_monitor monitor;
 static const char *const images[PROGRAM_COUNT] = {
     [PROGRAM_SCRIPTED] = "tool",         [PROGRAM_SANITISER] = "sanitiser",
     [PROGRAM_FILE_STORE] = "file-store", [PROGRAM_CREDENTIAL_STORE] = "credential-store",
-    [PROGRAM_CODE_EXEC] = "code-exec",
+    [PROGRAM_CODE_EXEC] = "code-exec",   [PROGRAM_LLM_INFERENCE] = "llm-inference",
+    [PROGRAM_WEB_FETCH] = "web-fetch",   [PROGRAM_EMAIL] = "email",
 };
 
 static struct {
@@ -55,7 +56,8 @@ static void create_oracles(void)
 
 static void give_oracle(agentic_pd_id_t pd, seL4_Word tool)
 {
-    agentic_load_give_memory(pd, oracles[tool], SINK_PAGE_VADDR);
+    agentic_load_give_memory(pd, oracles[tool],
+                             pd == PD_DRIVER ? DRIVER_SINK_VADDR(tool) : SINK_PAGE_VADDR);
 }
 
 #else
@@ -73,7 +75,8 @@ static void create_oracles(void)
 
 static void give_oracle(agentic_pd_id_t pd, seL4_Word tool)
 {
-    agentic_load_give(pd, TOOL_SLOT_SINK, oracles[tool], seL4_AllRights, 0);
+    agentic_load_give(pd, pd == PD_DRIVER ? SLOT_SINK(tool) : TOOL_SLOT_SINK, oracles[tool],
+                      seL4_AllRights, 0);
 }
 
 #endif
@@ -169,6 +172,34 @@ static void load_memory(uint32_t scripted)
     }
 }
 
+static bool is_networked(seL4_Word program)
+{
+    return program >= PROGRAM_LLM_INFERENCE && program <= PROGRAM_EMAIL;
+}
+
+/* A tool's server. The driver is at the far end of a networked tool's link, in place of
+ * the network domain, so it has that tool's oracle. */
+static void load_tool(seL4_Word i, seL4_CPtr reports)
+{
+    agentic_pd_id_t pd = (agentic_pd_id_t)(PD_FIRST_TOOL + i);
+    seL4_Word program = tools[i].program;
+    seL4_CPtr endpoint = agentic_load_tool_server(pd, (agentic_object_id_t)i, images[program],
+                                                  images[program], reports);
+
+    if (program == PROGRAM_SANITISER) {
+        agentic_load_sink(pd, PD_DRIVER);
+    }
+    if (is_networked(program)) {
+        agentic_load_link(pd, PD_DRIVER,
+                          (enum agentic_link_service)(program - PROGRAM_LLM_INFERENCE));
+    }
+    agentic_load_give(PD_DRIVER, SLOT_TOOL(i), endpoint, seL4_CapRights_new(1, 0, 0, 1),
+                      BADGE_DRIVER);
+    if (tools[i].external != 0) {
+        give_oracle(is_networked(program) ? PD_DRIVER : pd, i);
+    }
+}
+
 int main(void)
 {
     const seL4_CapRights_t call = seL4_CapRights_new(1, 0, 0, 1);
@@ -195,6 +226,7 @@ int main(void)
     agentic_load_give(PD_DRIVER, SLOT_CONTROL, control, call, 1);
     agentic_load_give(PD_DRIVER, SLOT_REPORTS, reports, seL4_CanRead, 0);
     agentic_load_give_uart(PD_DRIVER, SLOT_UART, port);
+    (void)agentic_load_events(PD_DRIVER); /* it looks at links only when the host says so */
 
     uint32_t scripted = 0;
     for (agentic_pd_id_t pd = PD_FIRST; pd <= PD_PROBE; pd++) {
@@ -216,17 +248,7 @@ int main(void)
         agentic_plat_add_slot(agentic_load_slot());
     }
     for (seL4_Word i = 0; i < tool_count; i++) {
-        agentic_pd_id_t pd = (agentic_pd_id_t)(PD_FIRST_TOOL + i);
-        const char *image = images[tools[i].program];
-        seL4_CPtr endpoint =
-            agentic_load_tool_server(pd, (agentic_object_id_t)i, image, image, reports);
-        if (tools[i].program == PROGRAM_SANITISER) {
-            agentic_load_sink(pd, PD_DRIVER);
-        }
-        agentic_load_give(PD_DRIVER, SLOT_TOOL(i), endpoint, call, BADGE_DRIVER);
-        if (tools[i].external != 0) {
-            give_oracle(pd, i);
-        }
+        load_tool(i, reports);
     }
     load_memory(scripted);
 

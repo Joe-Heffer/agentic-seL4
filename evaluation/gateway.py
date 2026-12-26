@@ -2,8 +2,8 @@
 that the agent image reaches outside seL4.
 
 The model is a fixed script, or a hosted one over HTTPS. TLS ends here and the API key
-is added here, so neither is in the image. Web pages come from the task's file, so no
-test contacts an outside site.
+is added here, so neither is in the image. Web pages come from the task's file and email
+goes into a list, so no test contacts an outside site or sends a message to anyone.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple
 
 # sandbox/tools/include/agentic/link.h, sandbox/network/src/frames.h, tool.h
-INFERENCE, WEB = range(2)
-SERVICES = 2
+INFERENCE, WEB, EMAIL = range(3)
+SERVICES = 3
 MAX_DATA = 4064
 MAGIC = b"A7"
 HEADER = struct.Struct("<2sBBII")
@@ -131,6 +131,7 @@ class Gateway:
         self.log = log
         self.pages: list[str] = []    # addresses asked for, in order
         self.prompts: list[str] = []
+        self.emails: list[str] = []   # the mailbox: nothing is delivered
         self.errors: list[str] = []
 
     def answer(self, frame: Frame) -> Frame:
@@ -140,6 +141,10 @@ class Gateway:
             self.log(f"web: {text}")
             page = self.web.get(text, "404 Not Found").strip()
             return frame._replace(status=OK, data=page.encode())
+        if frame.service == EMAIL:
+            self.emails.append(text)
+            self.log(f"email: {text!r}")
+            return frame._replace(status=OK, data=b"")
         self.prompts.append(text)
         try:
             reply = self.model(text)

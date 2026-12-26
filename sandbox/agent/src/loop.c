@@ -107,6 +107,9 @@ static int64_t carry_out(struct line l, const struct loop_actions *actions)
     if (take_word(&l, "SEND")) {
         return actions->send(text, keep(l));
     }
+    if (actions->email != NULL && take_word(&l, "EMAIL")) {
+        return actions->email(text, keep(l));
+    }
     if (take_word(&l, "READ")) {
         return actions->read(text, 0);
     }

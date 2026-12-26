@@ -212,7 +212,7 @@ tcb = true
 [component.supervisor]
 files = ["sandbox/supervisor/src/main.c", "sandbox/supervisor/src/task.c"]
 uses = ["monitor-interface", "tool-protocol", "system-description"]
-system = ["stdbool.h", "stdint.h", "stdio.h", "sel4/sel4.h"]
+system = ["stdbool.h", "stddef.h", "stdint.h", "stdio.h", "sel4/sel4.h"]
 kernel = [
     "seL4_Call",
     "seL4_GetMR",

@@ -259,21 +259,24 @@ These tools have known limits:
 
 ### Networked tools
 
-`llm-inference` and `web-fetch` pass requests to the **network domain**, which is the only domain with a device. The reasons for this design are in [Hosting an LLM agent](../proposals/agent-hosting.md).
+`llm-inference`, `web-fetch` and `email` pass requests to the **network domain**, which is the only domain with a device. The reasons for this design are in [Hosting an LLM agent](../proposals/agent-hosting.md).
 
 ```mermaid
 flowchart LR
     Agent[Agent PD] -->|badged endpoint| Inf[llm-inference]
     Agent -->|badged endpoint| Web[web-fetch]
+    Agent -->|badged endpoint| Mail[email]
     Inf <-->|link| Net[Network PD]
     Web <-->|link| Net
+    Mail <-->|link| Net
     Net <-->|serial line| Gate[Gateway outside seL4]
     Gate -->|HTTPS| Model((Model))
 ```
 
 * **A link is two pages and two notifications** ([`link.h`](../../sandbox/tools/include/agentic/link.h)). Each side can write one of the pages and signal the other side. Signals do not block, so neither side can stop the other.
 * **The link decides the service.** The network domain knows which server a request comes from by the page it is in, so `web-fetch` cannot send a prompt to the model.
-* **An abort withdraws the request.** If it has not been sent, it is not sent. If it has, the answer is dropped, because its number is no longer the current one.
+* **An abort withdraws the request.** If it has not been sent, it is not sent (RC-006). If it has, the answer is dropped, because its number is no longer the current one. An email that has left cannot be called back.
+* **`email` takes one recipient and an optional subject, and no other header.** It refuses control characters in the headers, so a client cannot add a hidden recipient or name a sender. It does not limit who the recipient is or how many messages are sent. That belongs in the policy, which has no format yet.
 * **One request at a time for each server.** A second client is told that the server is busy, which it can observe. Clients that must not learn about each other need separate servers.
 * **The network domain has a serial port and an interrupt, and no direct memory access.** The port is a range of I/O ports on x86-64 and one page of device registers on AArch64. It can read what the networked tools send, and nothing else. The monitor lets only a domain whose taint is empty use those tools.
 * **The gateway is outside the system.** It ends TLS, holds the API key and sees every request. It is trusted as much as the services behind it. Messages from it are checked, and after one that is not valid the network domain stops reading.

@@ -338,25 +338,32 @@ static seL4_CPtr uart_interrupt(void)
     return irq;
 }
 
+seL4_CPtr agentic_load_events(agentic_pd_id_t pd)
+{
+    vka_object_t events;
+    int error = vka_alloc_notification(&vka, &events);
+    ZF_LOGF_IFERR(error, "cannot create a notification");
+    notifications[pd] = events.cptr;
+    return events.cptr;
+}
+
 void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *image,
                           seL4_CPtr reports)
 {
-    vka_object_t events;
+    seL4_CPtr events = agentic_load_events(pd);
     seL4_CPtr irq = uart_interrupt(), signal = agentic_load_slot();
-    int error = vka_alloc_notification(&vka, &events);
-    ZF_LOGF_IFERR(error, "cannot create a notification");
-    error = seL4_CNode_Mint(seL4_CapInitThreadCNode, signal, seL4_WordBits, seL4_CapInitThreadCNode,
-                            events.cptr, seL4_WordBits, seL4_CanWrite, NETWORK_EVENT_IRQ);
+    int error =
+        seL4_CNode_Mint(seL4_CapInitThreadCNode, signal, seL4_WordBits, seL4_CapInitThreadCNode,
+                        events, seL4_WordBits, seL4_CanWrite, NETWORK_EVENT_IRQ);
     ZF_LOGF_IFERR(error, "cannot badge a notification");
     error = seL4_IRQHandler_SetNotification(irq, signal);
     ZF_LOGF_IFERR(error, "cannot direct the interrupt");
-    notifications[pd] = events.cptr;
 
     agentic_load_domain(pd, name, image, AGENTIC_PRIORITY_TOOL, reports, 0);
     agentic_load_give(pd, SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1), BADGE_FAULT(pd));
     agentic_load_give_uart(pd, NETWORK_SLOT_UART, agentic_load_uart());
     agentic_load_give(pd, NETWORK_SLOT_IRQ, irq, seL4_AllRights, 0);
-    agentic_load_give(pd, NETWORK_SLOT_EVENTS, events.cptr, seL4_CanRead, 0);
+    agentic_load_give(pd, NETWORK_SLOT_EVENTS, events, seL4_CanRead, 0);
 }
 
 /* Each side can write one page and signal the other. Neither can block the other, and

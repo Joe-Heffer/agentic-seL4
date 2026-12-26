@@ -43,13 +43,18 @@ enum {
     PROGRAM_FILE_STORE,
     PROGRAM_CREDENTIAL_STORE,
     PROGRAM_CODE_EXEC,
+    /* At most one of each: the link to its service decides what it is. */
+    PROGRAM_LLM_INFERENCE,
+    PROGRAM_WEB_FETCH,
+    PROGRAM_EMAIL,
     PROGRAM_COUNT
 };
 
-/* The driver's CSpace. */
-#define SLOT_UART 12
+/* The driver's CSpace. It also has NETWORK_SLOT_WAKE, from 12 up. */
+#define SLOT_UART 11
 #define SLOT_TCB(pd) (32 + (pd))
 #define SLOT_TOOL(object) (48 + (object))
+#define SLOT_SINK(object) (56 + (object)) /* of a networked tool */
 #define DRIVER_UART UART_HANDLE(SLOT_UART)
 /* A tool server's CSpace: the I/O port of its sink, if it is external. */
 #define TOOL_SLOT_SINK 3
@@ -63,6 +68,25 @@ enum {
  * memory next to one it has just given out. */
 #define SINK_PADDR(tool) (0x60000000ul + 0x1000000ul * (tool))
 #define SINK_PAGE_VADDR 0x60600000ul
+#define DRIVER_SINK_VADDR(tool) (SINK_PAGE_VADDR + 0x1000ul * (tool))
+
+/* Write one byte where the host sees it. `sink` is a capability to the port on pc99, and
+ * the page on bcm2711. A byte that did not arrive would hide a leak, so stop. */
+static inline void sink_put(seL4_Word sink, seL4_Word port, uint8_t byte)
+{
+#ifdef CONFIG_ARCH_ARM
+    volatile seL4_Word *count = (volatile seL4_Word *)sink;
+    volatile uint8_t *bytes = (volatile uint8_t *)(count + 1);
+
+    (void)port;
+    ZF_LOGF_IF(*count >= BIT(seL4_PageBits) - sizeof *count, "the leak oracle is full");
+    bytes[*count] = byte;
+    *count = *count + 1;
+#else
+    int error = seL4_X86_IOPort_Out8(sink, (seL4_Uint16)port, byte);
+    ZF_LOGF_IFERR(error, "cannot write to the leak oracle");
+#endif
+}
 
 /* Messages: these registers, then the payload. */
 #define PAYLOAD_WORDS 64
