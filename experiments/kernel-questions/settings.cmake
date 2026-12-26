@@ -5,8 +5,8 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# EXPERIMENT_PLATFORM is pc99, zynqmp, zynqmp-el1 (without hypervisor support) or
-# spike, and EXPERIMENT_MCS is ON or OFF. All are debug kernels, so none is a configuration that the seL4 proofs cover.
+# EXPERIMENT_PLATFORM is pc99, zynqmp, zynqmp-el1 (without hypervisor support),
+# bcm2711 (Raspberry Pi 4) or spike, and EXPERIMENT_MCS is ON or OFF. All are debug kernels, so none is a configuration that the seL4 proofs cover.
 
 include_guard(GLOBAL)
 
@@ -35,6 +35,15 @@ elseif(EXPERIMENT_PLATFORM MATCHES "^zynqmp")
     set(KernelArmHypervisorSupport ON CACHE BOOL "" FORCE)
   endif()
   ApplyData61ElfLoaderSettings(${KernelPlatform} ${KernelSel4Arch})
+elseif(EXPERIMENT_PLATFORM STREQUAL "bcm2711")
+  # The board and hypervisor setting of configs/AARCH64_bcm2711_verified.cmake, with
+  # the 2 GB of memory that QEMU's raspi4b has.
+  set(RPI4_MEMORY "2048" CACHE STRING "" FORCE)
+  set(KernelArch "arm" CACHE STRING "" FORCE)
+  set(KernelPlatform "bcm2711" CACHE STRING "" FORCE)
+  set(KernelSel4Arch "aarch64" CACHE STRING "" FORCE)
+  set(KernelArmHypervisorSupport ON CACHE BOOL "" FORCE)
+  ApplyData61ElfLoaderSettings(${KernelPlatform} ${KernelSel4Arch})
 elseif(EXPERIMENT_PLATFORM STREQUAL "spike")
   # Not a board that l4v covers. RISC-V boots through OpenSBI; see README.md.
   set(KernelArch "riscv" CACHE STRING "" FORCE)
@@ -42,7 +51,7 @@ elseif(EXPERIMENT_PLATFORM STREQUAL "spike")
   set(KernelSel4Arch "riscv64" CACHE STRING "" FORCE)
   set(OPENSBI_PATH "${SEL4_WORKSPACE}/opensbi" CACHE STRING "" FORCE)
 else()
-  message(FATAL_ERROR "EXPERIMENT_PLATFORM must be pc99, zynqmp, zynqmp-el1 or spike")
+  message(FATAL_ERROR "EXPERIMENT_PLATFORM must be pc99, zynqmp, zynqmp-el1, bcm2711 or spike")
 endif()
 set(KernelIsMCS ${EXPERIMENT_MCS} CACHE BOOL "" FORCE)
 include(${SEL4_WORKSPACE}/kernel/configs/seL4Config.cmake)

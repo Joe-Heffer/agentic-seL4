@@ -21,7 +21,7 @@ The seL4 project publishes Docker images with all of this from [seL4-CAmkES-L4v-
 | Dev container / GitHub Codespaces | Supported through `.devcontainer/`. Useful on Apple Silicon, where the amd64-only image runs slowly under emulation. |
 | Installing the toolchain natively | Possible on Debian or Ubuntu, but it means reproducing the Docker image by hand, including a Haskell build of the capDL tool. Not worth it at this stage. |
 | Claude Code cloud sessions | Supported for building, booting and proof checking, with the same images and scripts. The Docker daemon has to be started in each session; see [Claude Code cloud sessions](#claude-code-cloud-sessions). |
-| Real hardware | Out of scope for now. The `zynq7000` and `pc99` targets both simulate in QEMU. |
+| Real hardware | Needed only for the performance figures P1 and P2. No board has been chosen yet; see the [proposal](proposals/performance-hardware.md). The `zynq7000` and `pc99` targets both simulate in QEMU. |
 
 ## How the pieces fit
 

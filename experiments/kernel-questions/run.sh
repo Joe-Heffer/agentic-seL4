@@ -6,7 +6,8 @@
 #
 # Usage: experiments/kernel-questions/run.sh [configuration...]
 # Configurations: pc99 pc99-mcs zynqmp zynqmp-mcs zynqmp-el1 (the default), and
-# spike spike-mcs, which also need OpenSBI (see README.md).
+# bcm2711 (Raspberry Pi 4), and spike spike-mcs, which also need OpenSBI (see
+# README.md).
 
 set -euo pipefail
 
@@ -26,7 +27,7 @@ run_one() {
     trap 'restore_ownership "${RUN_DIR:-}"' EXIT
     case "$name" in *-mcs) mcs=ON ;; esac
     case "$name" in
-        zynqmp*) cross=(-DCROSS_COMPILER_PREFIX=aarch64-linux-gnu-) ;;
+        zynqmp* | bcm2711) cross=(-DCROSS_COMPILER_PREFIX=aarch64-linux-gnu-) ;;
         spike*) cross=(-DCROSS_COMPILER_PREFIX=riscv64-unknown-elf-) ;;
     esac
     mkdir -p "$dir"
@@ -41,6 +42,14 @@ run_one() {
     # A kernel with hypervisor support starts in EL2, which QEMU's board leaves
     # out by default, and the generated script does not ask for.
     case "$name" in zynqmp | zynqmp-mcs) sed -i 's/"xlnx-zcu102"/"xlnx-zcu102,virtualization=on"/' simulate ;; esac
+    # The build system has no QEMU settings for the Pi 4. seL4 uses its second UART.
+    case "$name" in bcm2711) cat > simulate <<'EOF' ;; esac
+import os
+os.execvp("qemu-system-aarch64", [
+    "qemu-system-aarch64", "-machine", "raspi4b", "-m", "2G", "-display", "none",
+    "-serial", "null", "-serial", "mon:stdio",
+    "-kernel", "images/experiment-image-arm-bcm2711"])
+EOF
     python3 "$ROOT/scripts/check_run.py" "$dir" --timeout 30 --settle 1
 }
 
@@ -58,7 +67,7 @@ fi
 names=()
 for name in "$@"; do
     case "$name" in
-        pc99 | pc99-mcs | zynqmp | zynqmp-mcs | zynqmp-el1 | spike | spike-mcs) ;;
+        pc99 | pc99-mcs | zynqmp | zynqmp-mcs | zynqmp-el1 | bcm2711 | spike | spike-mcs) ;;
         *) echo "unknown: $name" >&2; exit 1 ;;
     esac
     case "$name" in

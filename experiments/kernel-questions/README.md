@@ -21,6 +21,7 @@ Each run builds the image, boots it in QEMU and compares every line with `check_
 | `pc99`, `pc99-mcs` | x86-64 |
 | `zynqmp`, `zynqmp-mcs` | AArch64 with hypervisor support, on the board of `AARCH64_zynqmp_verified.cmake` |
 | `zynqmp-el1` | The same board without hypervisor support or MCS |
+| `bcm2711` | AArch64 with hypervisor support, on the board of `AARCH64_bcm2711_verified.cmake` (Raspberry Pi 4). Not run by default |
 | `spike`, `spike-mcs` | RISC-V 64. Not run by default, because it needs OpenSBI |
 
 The project’s manifest does not include OpenSBI. To run the RISC-V configurations, fetch version 0.9 (commit `234ed8e427f4d92903123199f6590d144e0d9351`) first:
@@ -34,7 +35,7 @@ All are debug kernels, so none is a configuration that the seL4 proofs cover.
 
 ## Results
 
-On 2026-12-24 the first four configurations and both RISC-V ones gave the results in `check_texts.py`, apart from the `T`, `W`, `N`, `S4` and `R` lines. Those were added on 2026-12-25 and ran on the five default configurations, not on RISC-V. A value of 1 means yes and 0 means no, unless the line says that it counts something.
+On 2026-12-24 the first four configurations and both RISC-V ones gave the results in `check_texts.py`, apart from the `T`, `W`, `N`, `S4` and `R` lines. Those were added on 2026-12-25 and ran on the five default configurations, not on RISC-V. `bcm2711` was added on 2026-12-26 and gave the same lines as `zynqmp`. A value of 1 means yes and 0 means no, unless the line says that it counts something.
 
 | Lines | Tests |
 | --- | --- |
@@ -51,4 +52,4 @@ On 2026-12-24 the first four configurations and both RISC-V ones gave the result
 
 As a check on the test itself, removing the wipe made `B7` fail, and removing the unmap made `B6` fail.
 
-`W1` is the control for `W2`: at equal priority the timer lets the other domain run between the monitor’s calls, and at the top priority it does not run. `W1` to `W5` need the timer to take the processor from a thread that never blocks. With hypervisor support on `zynqmp` that did not happen in QEMU, so those lines print “not tested” there. I did not find out why. The same board without hypervisor support passes.
+`W1` is the control for `W2`: at equal priority the timer lets the other domain run between the monitor’s calls, and at the top priority it does not run. `W1` to `W5` need the timer to take the processor from a thread that never blocks. With hypervisor support on `zynqmp` and `bcm2711` that did not happen in QEMU, so those lines print “not tested” there. I did not find out why. The same board without hypervisor support passes.
