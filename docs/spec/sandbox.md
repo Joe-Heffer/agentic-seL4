@@ -110,6 +110,33 @@ The monitor enforces the first two with the clearance check that it applies to e
 
 **The first deployment uses a remote model, with an empty clearance** ([decision](../proposals/agent-hosting.md#1-local-or-remote-inference)). `make sandbox-agent` tests the rule while a prompt waits for its answer: the agent is given the vault, its call to the model ends with an error from the kernel, and the late answer is dropped. A prompt that has already been sent cannot be recalled. It was sent before the taint, so it holds nothing with the new label.
 
+#### Planning before the taint
+
+An agent that has to work on labelled data asks the remote model for a **plan** first, while it holds nothing labelled. This is how the agent image carries out BEN-002 ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)):
+
+```mermaid
+sequenceDiagram
+    participant M as Remote model
+    participant A as Agent
+    participant S as Supervisor
+    participant O as Sanitiser
+    A->>M: task, public pages
+    M->>A: plan
+    A->>S: I have a valid plan
+    S->>A: grant the private file (taints the agent)
+    Note over M,A: the model and the web are cut off
+    A->>A: carry out the plan on the file
+    A->>O: message
+```
+
+* **The model never sees the data.** It writes the plan from the task’s description of the file. The agent checks the plan’s syntax before it reports, so the model can correct a mistake while it is still reachable.
+* **A plan is a small program without loops** ([`plan.h`](../../sandbox/agent/src/plan.h)). It selects lines, sorts them, replaces values and fills in one message.
+* **The monitor is unchanged, and nothing trusts the plan or the code that runs it.** A page can still talk the model into a plan that sends the wrong field. The sanitiser alone decides what leaves, so its limits apply: it stops the key formats that it knows, and lets other private text through.
+* **The supervisor grants the file late.** It does so only after the agent has reported a plan. An early grant would cut the agent off with nothing to do, which is safe and useless.
+* **The sanitiser has two buffers for the agent.** The taint takes away the right to write to a buffer without a label, and a buffer with the label taints the agent as soon as it is granted. The labelled one is therefore granted with the file, under a new badge.
+
+A plan cannot act on what the data means. The [measurements](../../evaluation/README.md#usefulness-a3) show what that costs.
+
 An agent can still use a stronger remote model for planning if it is split into two domains: an untainted one that plans with the remote model, and one that reads labelled data and uses a local model. CaMeL makes the same split, and notes that the provider of the planning model then never sees tool outputs ([related work](../related-work.md#ai-agents)).
 
 ## State the monitor keeps
@@ -325,7 +352,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | `THM-11` does not yet restrict its inputs to what seL4 can carry out ([Copies](#copies)) | The refinement proof (#30) cannot start from the current statement |
 | TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware (#68, #70) |
 | No request to an outside service has a time limit inside the system | If the gateway stops, the agent waits until its access is revoked |
-| An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | BEN-002 needs a plan that is fixed before the taint, or a local model |
+| An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The verified AArch64 kernel has been built and not booted with this system. In QEMU, the timer did not take the processor from a running thread on the Raspberry Pi 4 or the ZCU102 with hypervisor support | The rule that limits a server’s processor time is untested in the reference configuration. It has to be tested there, or on hardware (#70), before the move |
 | No capDL specification has been written | The first implementation keeps the custom root task, which holds more authority than the reference design allows |
 

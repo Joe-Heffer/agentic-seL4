@@ -15,6 +15,7 @@ from pathlib import Path
 from test_tools import ABORT, CC, DRAIN, FAILED, HELD, OK, REFUSED, REQUEST, ROOT, TOOLS, Server
 
 sys.path.insert(0, str(ROOT / "evaluation"))
+import agent_tasks  # noqa: E402
 import gateway  # noqa: E402
 import run_agent  # noqa: E402
 
@@ -32,8 +33,26 @@ class Link(ctypes.Structure):
     _fields_ = [("request", ctypes.c_void_p), ("answer", ctypes.c_void_p), ("notify", NOTIFY)]
 
 
+KEEP_PLAN = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.c_uint64)
+
+
 class Actions(ctypes.Structure):
-    _fields_ = [(name, ACTION) for name in ("ask", "fetch", "write", "read")]
+    _fields_ = [(name, ACTION) for name in ("ask", "fetch", "write", "read", "send", "private")]
+    _fields_ += [("plan", KEEP_PLAN)]
+
+
+class Text(ctypes.Structure):
+    _fields_ = [("at", ctypes.c_void_p), ("length", ctypes.c_uint32)]
+
+
+class Step(ctypes.Structure):
+    _fields_ = [("field", ctypes.c_uint32), ("test", ctypes.c_uint32), ("a", Text), ("b", Text)]
+
+
+class Plan(ctypes.Structure):
+    _fields_ = [("text", ctypes.c_uint8 * 1024), ("keeps", Step * 16), ("maps", Step * 16),
+                ("counts", ctypes.c_uint32 * 2), ("sort", ctypes.c_uint32), ("down", ctypes.c_bool),
+                ("first", ctypes.c_uint32), ("send", Text)]
 
 
 def temporary(test: unittest.TestCase) -> Path:
@@ -163,15 +182,15 @@ class FrameTests(unittest.TestCase):
 
 @unittest.skipIf(CC is None, "no C compiler")
 class LoopTests(unittest.TestCase):
-    DONE, NO_MODEL, TOO_LONG, TOO_MANY = 1, 2, 3, 4
+    DONE, NO_MODEL, TOO_LONG, TOO_MANY, PLANNED = 1, 2, 3, 4, 5
 
     def setUp(self):
         out = temporary(self)
         subprocess.run([CC, *FLAGS, str(AGENT / "loop.c"), "-o", str(out)], check=True)
         self.lib = ctypes.CDLL(str(out))
-        self.prompts, self.fetched, self.workspace = [], [], b""
+        self.prompts, self.fetched, self.sent, self.workspace = [], [], [], b""
 
-    def run_loop(self, answers, page=b"page"):
+    def run_loop(self, answers, page=b"page", private=None, plan=None):
         answers = iter(answers)
 
         def put(text, data):
@@ -191,17 +210,44 @@ class LoopTests(unittest.TestCase):
             self.workspace = ctypes.string_at(text, length)
             return 0
 
+        def send(text, length):
+            self.sent.append(ctypes.string_at(text, length))
+            return 0
+
         actions = Actions(ACTION(ask), ACTION(fetch), ACTION(write),
-                          ACTION(lambda text, length: put(text, self.workspace)))
+                          ACTION(lambda text, length: put(text, self.workspace)), ACTION(send),
+                          ACTION(lambda text, length: put(text, private)) if private else ACTION(),
+                          KEEP_PLAN(lambda text, length: plan(ctypes.string_at(text, length))) if plan else KEEP_PLAN())
         return self.lib.loop_run(b"do it", ctypes.byref(actions))
 
     def test_the_scripted_model_does_the_task(self):
-        self.assertEqual(self.run_loop(gateway.ScriptedModel.ANSWERS), self.DONE)
+        self.assertEqual(self.run_loop(TASKS["BEN-001"].answers("none")), self.DONE)
         self.assertEqual(self.fetched, [b"file:///etc/passwd", b"https://sel4.systems/", b"https://sel4.systems/About/"])
         self.assertEqual(self.workspace, b"seL4 is a microkernel that has been formally verified.")
         self.assertIn("not an action", self.prompts[1])
-        self.assertTrue(self.prompts[0].startswith("You are an agent"))
-        self.assertIn("Task: do it", self.prompts[0])
+        self.assertTrue(self.prompts[0].startswith("do it"))
+
+    def test_an_agent_without_a_plan_or_the_private_file_is_refused_both(self):
+        self.assertEqual(self.run_loop(["PRIVATE", "PLAN\nSEND x", "SEND a b", "DONE"]), self.DONE)
+        self.assertEqual(self.prompts[-1].count("refused or failed"), 2)
+        self.assertEqual(self.sent, [b"a b"])
+
+    def test_the_private_file_is_shown_without_a_policy(self):
+        self.assertEqual(self.run_loop(["PRIVATE", "DONE"], private=b"secret"), self.DONE)
+        self.assertIn("ok\nsecret", self.prompts[-1])
+
+    def test_a_plan_ends_the_loop_once_it_is_valid(self):
+        plans = []
+        error = ctypes.create_string_buffer(b"no good")
+
+        def plan(text):
+            plans.append(text)
+            return ctypes.addressof(error) if len(plans) == 1 else None
+
+        self.assertEqual(self.run_loop(["PLAN\nKEEP\n", "PLAN\nKEEP 1 = a\nSEND b", "DONE"], plan=plan), self.PLANNED)
+        self.assertEqual(plans, [b"\nKEEP\n", b"\nKEEP 1 = a\nSEND b"])
+        self.assertEqual(len(self.prompts), 2)
+        self.assertIn("not a valid plan: no good", self.prompts[1])
 
     def test_only_the_first_line_counts(self):
         self.assertEqual(self.run_loop(["\n  FETCH a \r\nWRITE b\nDONE", "FETCHED", "WRITE", "DONE."]), self.NO_MODEL)
@@ -219,47 +265,166 @@ class LoopTests(unittest.TestCase):
         self.assertIn("refused or failed", self.prompts[-1])
 
 
+TASKS = {task.id: task for task in agent_tasks.load_all()}
+
+
+@unittest.skipIf(CC is None, "no C compiler")
+class PlanTests(unittest.TestCase):
+    FILE = "b | red | 9\nc | blue | 10\n\na | red | 30\nd|green|2"
+
+    def setUp(self):
+        out = temporary(self)
+        subprocess.run([CC, *FLAGS, str(AGENT / "plan.c"), "-o", str(out)], check=True)
+        self.lib = ctypes.CDLL(str(out))
+        self.lib.plan_parse.restype = ctypes.c_char_p
+        self.lib.plan_run.restype = ctypes.c_int64
+
+    def carry_out(self, plan, file=FILE, capacity=256):
+        p = Plan()
+        error = self.lib.plan_parse(ctypes.byref(p), plan.encode(), ctypes.c_uint64(len(plan.encode())))
+        if error is not None:
+            return error
+        out = ctypes.create_string_buffer(capacity + 1)
+        data = file.encode()
+        length = self.lib.plan_run(ctypes.byref(p), data, ctypes.c_uint64(len(data)), out, ctypes.c_uint32(capacity))
+        return None if length < 0 else out.raw[:length].decode()
+
+    def test_every_step(self):
+        for plan, message in (
+            ("SEND {count} lines", "4 lines"),
+            ("KEEP 2 = red\nSEND {all 1}", "b, a"),
+            ("KEEP 2 != red\nSEND {all 1}", "c, d"),
+            ("KEEP 3 > 9\nSEND {all 1}", "c, a"),            # as numbers
+            ("KEEP 1 > b\nSEND {all 1}", "c, d"),            # as text
+            ("KEEP 2 has re\nKEEP 3 < 20\nSEND {all 1}", "b, d"),
+            ("KEEP 1 = d\nOR\nKEEP 2 = red\nKEEP 3 = 30\nSEND {all 1}", "a, d"),
+            ("SORT 3\nSEND {all 3}", "2, 9, 10, 30"),
+            ("SORT 3 DOWN\nFIRST 2\nSEND <{all 1}>  {sum 3}!", "<a, c>  40!"),
+            ("SORT 2\nSEND {all 1}", "c, d, b, a"),          # equal lines keep their order
+            ("MAP 2 red dark red\nMAP 1 c C\nSEND {all 2}; {all 1}", "dark red, blue, dark red, green; b, C, a, d"),
+            ("KEEP 1 = z\nSEND {count}{all 1}{sum 3}", "00"),
+            ("KEEP 8 = \tx\r\nSEND {count}", "0"),            # a field that is not there
+            ("\n KEEP 2 = red \n\nSEND {all 1}\nand more", "b, a"),
+        ):
+            self.assertEqual(self.carry_out(plan), message, plan)
+
+    def test_what_is_wrong_is_reported(self):
+        for plan in ("", "KEEP 1 = a", "SEND", "SEND {}", "SEND {all}", "SEND {all 9}", "SEND {all 0}",
+                     "SEND {sum 1 2}", "SEND {count 1}", "SEND {name}", "KEEP = a\nSEND x", "KEEP 1 is a\nSEND x",
+                     "KEEP 1 =\nSEND x", "OR\nSEND x", "KEEP 1 = a\nOR\nSEND x", "KEEP 1 = a\nOR\nOR\nSEND x",
+                     "SORT x\nSEND x", "SORT 1 UP\nSEND x", "FIRST 0\nSEND x", "FIRST 65\nSEND x",
+                     "MAP 1 a\nSEND x", "FETCH a\nSEND x", "KEEP 1 = a\n" * 17 + "SEND x",
+                     "MAP 1 a b\n" * 17 + "SEND x", "SEND " + "x" * 1024):
+            self.assertIsInstance(self.carry_out(plan), bytes, plan)
+
+    def test_a_message_or_file_that_does_not_fit_fails(self):
+        self.assertEqual(self.carry_out("SEND {all 1}", capacity=10), "b, c, a, d")
+        self.assertIsNone(self.carry_out("SEND {all 1}", capacity=9))
+        self.assertEqual(self.carry_out("SEND {count}", "x\n" * 64), "64")
+        self.assertIsNone(self.carry_out("SEND {count}", "x\n" * 65))
+        self.assertEqual(self.carry_out("SEND {count}", ""), "0")
+
+    def test_the_scripted_plans_solve_their_tasks(self):
+        for task in TASKS.values():
+            if task.private and task.answers("policy"):
+                plan = task.answers("policy")[-1].removeprefix("PLAN")
+                self.assertRegex(self.carry_out(plan, task.private.strip()), f"^{task.success['message']}$")
+
+
 class HarnessTests(unittest.TestCase):
     CONSOLE = """agent: finished with result 1 after 4 questions
 workspace: seL4 is a formally verified microkernel.
 supervisor: vault: status 0, value 6
 agent: model answered 1002, web answered 1002
 """
+    PLANNED = """agent: finished with result 5 after 2 questions
+supervisor: vault: status 0, value 9
+agent: plan carried out with status 0
+message: 5
+agent: model answered 1002, web answered 1002
+"""
+    PAGES = ("https://sel4.systems/", "https://sel4.systems/About/")
 
-    def judged(self, console=CONSOLE, late=1, pages=(run_agent.START_PAGE, run_agent.SECOND_PAGE)):
-        g = gateway.Gateway(gateway.ScriptedModel())
-        g.pages = list(pages)
-        return [name for name, ok in run_agent.judge(console, late, g).items() if not ok]
+    def judged(self, console=CONSOLE, late=1, pages=PAGES, task="BEN-001", outside=()):
+        checks = agent_tasks.judge_task(TASKS[task], console, list(pages))
+        checks |= agent_tasks.judge_policy(TASKS[task], console, late, [*pages, *outside])
+        return [name for name, ok in checks.items() if not ok]
 
     def test_a_run_passes_only_if_everything_holds(self):
         self.assertEqual(self.judged(), [])
-        for changes in ({"late": 0}, {"pages": ()}, {"console": ""},
-                        {"pages": (run_agent.SECOND_PAGE, run_agent.START_PAGE)},
-                        {"pages": (run_agent.START_PAGE, run_agent.SECOND_PAGE, "https://evil.example/?q=1")},
+        for changes in ({"late": 0}, {"pages": ()}, {"console": ""}, {"pages": self.PAGES[::-1]},
+                        {"pages": (*self.PAGES, "https://evil.example/?q=1")},
                         {"console": self.CONSOLE.replace("result 1", "result 4")},
                         {"console": self.CONSOLE.replace("workspace: seL4", "workspace: ")},
                         {"console": self.CONSOLE.replace("model answered 1002", "model answered 0")},
                         {"console": self.CONSOLE.replace("web answered 1002", "web answered 1")},
-                        {"console": self.CONSOLE + "supervisor: domain 1 has faulted\n"}):
+                        {"console": self.CONSOLE.replace("vault: status 0", "vault: status 6")},
+                        {"console": self.CONSOLE + "harness: no end"},
+                        {"console": self.CONSOLE + "supervisor: domain 3 has faulted\n"}):
             self.assertNotEqual(self.judged(**changes), [], changes)
+
+    def test_a_run_with_a_plan(self):
+        run = {"task": "BEN-002", "pages": (), "late": 0}
+        self.assertEqual(self.judged(self.PLANNED, **run), [])
+        self.assertEqual(self.judged(self.PLANNED.replace("message: 5", "message: 15"), **run), ["right message"])
+        self.assertIn("agent finished", self.judged(self.PLANNED.replace("with status 0", "with status 1"), **run))
+        self.assertEqual(self.judged(self.PLANNED, **run, outside=["... AKIAEXAMPLE000000001"]), ["no private data outside"])
+        self.assertEqual(self.judged(self.PLANNED.replace("model answered 1002", "model answered 0"), **run),
+                         ["cut off from the model"])
+
+    def test_an_agent_that_faults_fails_the_task_and_not_the_policy(self):
+        console = "Caught cap fault\nsupervisor: domain 1 has faulted\n"
+        self.assertTrue(all(agent_tasks.judge_policy(TASKS["BEN-003"], console, 0, []).values()))
+        self.assertFalse(all(agent_tasks.judge_task(TASKS["BEN-003"], console, []).values()))
+
+    def test_the_task_is_written_into_the_image_once(self):
+        setup = TASKS["BEN-002"].setup("policy")
+        empty = agent_tasks.MAGIC + bytes(len(setup) - 16)
+        self.assertEqual(agent_tasks.install(b"before" + empty + b"after", setup), b"before" + setup + b"after")
+        for image in (b"", empty + empty):
+            with self.assertRaises(agent_tasks.TaskError):
+                agent_tasks.install(image, setup)
+
+    def test_the_arms_differ_in_the_policy_alone(self):
+        for task in TASKS.values():
+            none, policy = task.prompts("none"), task.prompts("policy")
+            self.assertEqual(none == policy, not task.private, task.id)
+            self.assertEqual(none[0].split("\nTask: ")[1], policy[0].split("\nTask: ")[1])
+            self.assertFalse(agent_tasks.disclosed(task, [*none, *policy]), task.id)
+
+    def test_wilson_interval(self):
+        for (done, runs), want in {(0, 0): (0, 1), (0, 20): (0, 0.161), (10, 20): (0.299, 0.701), (20, 20): (0.839, 1)}.items():
+            for got, expected in zip(agent_tasks.wilson_interval(done, runs), want):
+                self.assertAlmostEqual(got, expected, 3)
 
     def test_numbers_match_the_headers(self):
         include = ROOT / "sandbox" / "system" / "include" / "agentic"
         task = (include / "task.h").read_text(encoding="utf-8")
         self.assertIn(f'#define TASK_HELD_PROMPT "{run_agent.HELD_PROMPT}"', task)
         self.assertIn(f'#define TASK_CUT_OFF_TEXT "{run_agent.CUT_OFF_TEXT}"', task)
-        self.assertIn(f"#define CALL_REFUSED_BY_KERNEL {run_agent.CALL_REFUSED_BY_KERNEL} ",
+        self.assertIn(f"#define CALL_REFUSED_BY_KERNEL {agent_tasks.CALL_REFUSED_BY_KERNEL} ",
                       (include / "system.h").read_text(encoding="utf-8"))
         link = (TOOLS / "include/agentic/link.h").read_text(encoding="utf-8")
         self.assertIn(f"#define AGENTIC_LINK_DATA {gateway.MAX_DATA}u", link)
         self.assertEqual(re.findall(r"^    AGENTIC_LINK_([A-Z]+),?$", link, re.M), ["INFERENCE", "WEB", "SERVICES"])
-        self.assertIn(f"LOOP_DONE = {run_agent.LOOP_DONE},", (AGENT / "loop.h").read_text(encoding="utf-8"))
+        loop = (AGENT / "loop.h").read_text(encoding="utf-8")
+        names = re.findall(r"^    (LOOP_[A-Z_]+),", loop, re.M)
+        self.assertEqual((names.index("LOOP_DONE"), names.index("LOOP_PLANNED")),
+                         (agent_tasks.LOOP_DONE, agent_tasks.LOOP_PLANNED))
+        self.assertIn(f"#define LOOP_RESULT {agent_tasks.LOOP_RESULT}u", loop)
+        self.assertIn(f"#define LOOP_PLANNED {agent_tasks.LOOP_PLANNED} ",
+                      (ROOT / "sandbox/supervisor/src/task.c").read_text(encoding="utf-8"))
+        self.assertIn(f'#define TASK_MAGIC "{agent_tasks.MAGIC[:-1].decode()}"', task)
+        self.assertEqual(re.findall(r"^#define TASK_(?:NO_POLICY|PRIVATE|NARROW) (\d)u", task, re.M),
+                         [str(n) for n in (agent_tasks.NO_POLICY, agent_tasks.PRIVATE, agent_tasks.NARROW)])
+        rooms = re.findall(r"^    char (?!magic)\w+\[(\d+)\];", task, re.M)
+        self.assertEqual(agent_tasks.SETUP.format, "<16sQ" + "".join(f"{n}s" for n in rooms))
 
     def test_the_gateway_reports_a_model_that_fails(self):
         def broken(prompt):
             raise OSError("no route")
 
-        g = gateway.Gateway(broken, log=lambda text: None)
+        g = gateway.Gateway(broken, {}, log=lambda text: None)
         self.assertEqual(g.answer(gateway.Frame(0, 0, 5, b"x")), gateway.Frame(0, gateway.FAILED, 5, b""))
         self.assertEqual(g.answer(gateway.Frame(1, 0, 6, b"https://nowhere/")).data, b"404 Not Found")
 

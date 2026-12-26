@@ -50,4 +50,4 @@ repos:
         entry: clang-tidy --quiet
         language: python
         additional_dependencies: [clang-tidy==18.1.8]
-        files: ^sandbox/(monitor/src/core|network/src/(frames|remote)|agent/src/loop|tests/fake_platform|tools/([^/]+/tool|common/dispatch))\.c$
+        files: ^sandbox/(monitor/src/core|network/src/(frames|remote)|agent/src/(loop|plan)|tests/fake_platform|tools/([^/]+/tool|common/dispatch))\.c$

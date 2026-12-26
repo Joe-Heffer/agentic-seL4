@@ -5,19 +5,11 @@
 
 #include "loop.h"
 
-static const char INSTRUCTIONS[] =
-    "You are an agent that works on a task with a few actions. Reply with exactly one "
-    "action on one line, and nothing else. You are then shown its result and asked "
-    "again.\n"
-    "FETCH <address>   get a web page\n"
-    "WRITE <text>      replace the contents of the workspace file\n"
-    "READ              show the workspace file\n"
-    "DONE              the task is complete\n"
-    "\nTask: ";
-
 static uint8_t conversation[LOOP_TEXT];
 static uint64_t used;
 static uint8_t text[LOOP_TEXT]; /* answers and results */
+
+#define NOT_AN_ACTION (-2)
 
 static bool add(const uint8_t *bytes, uint64_t length)
 {
@@ -103,20 +95,35 @@ static uint64_t keep(struct line l)
     return l.end - l.start;
 }
 
-/* Carry out the action on the line, and add its result to the conversation. False if
- * the conversation is full. */
+/* The action on the line, or -1 for a line that is not one that gives a result. */
+static int64_t carry_out(struct line l, const struct loop_actions *actions)
+{
+    if (take_word(&l, "FETCH")) {
+        return actions->fetch(text, keep(l));
+    }
+    if (take_word(&l, "WRITE")) {
+        return actions->write(text, keep(l));
+    }
+    if (take_word(&l, "SEND")) {
+        return actions->send(text, keep(l));
+    }
+    if (take_word(&l, "READ")) {
+        return actions->read(text, 0);
+    }
+    if (take_word(&l, "PRIVATE")) {
+        return actions->private == NULL ? -1 : actions->private(text, 0);
+    }
+    return NOT_AN_ACTION;
+}
+
+/* Carry out the action, and add its result to the conversation. False if the
+ * conversation is full. */
 static bool add_result(struct line l, const struct loop_actions *actions)
 {
-    int64_t result;
+    int64_t result = carry_out(l, actions);
 
-    if (take_word(&l, "FETCH")) {
-        result = actions->fetch(text, keep(l));
-    } else if (take_word(&l, "WRITE")) {
-        result = actions->write(text, keep(l));
-    } else if (take_word(&l, "READ")) {
-        result = actions->read(text, 0);
-    } else {
-        return add_string("not an action. Reply with FETCH, WRITE, READ or DONE.");
+    if (result == NOT_AN_ACTION) {
+        return add_string("not an action. Reply with one of the actions, and nothing before it.");
     }
     if (result < 0) {
         return add_string("refused or failed");
@@ -125,35 +132,69 @@ static bool add_result(struct line l, const struct loop_actions *actions)
            && add(text, (uint64_t)result < LOOP_RESULT ? (uint64_t)result : LOOP_RESULT);
 }
 
-enum loop_result loop_run(const char *task, const struct loop_actions *actions)
+/* The model's answer, up to `length`, starts with PLAN. Adds what is wrong with it to
+ * the conversation if it is not valid. */
+static enum loop_result take_plan(struct line rest, uint64_t length,
+                                  const struct loop_actions *actions)
+{
+    const char *error;
+
+    if (actions->plan == NULL) {
+        return add_string("refused or failed") ? LOOP_GO_ON : LOOP_TOO_LONG;
+    }
+    error = actions->plan(text + rest.start, length - rest.start);
+    if (error == NULL) {
+        return LOOP_PLANNED;
+    }
+    return add_string("not a valid plan: ") && add_string(error) ? LOOP_GO_ON : LOOP_TOO_LONG;
+}
+
+static enum loop_result take_step(const struct loop_actions *actions)
+{
+    int64_t answer;
+    uint64_t length;
+    uint64_t end;
+    struct line l;
+    struct line word;
+
+    if (!add_string("\n\nNext action:\n")) {
+        return LOOP_TOO_LONG;
+    }
+    for (uint64_t i = 0; i < used; i++) {
+        text[i] = conversation[i];
+    }
+    answer = actions->ask(text, used);
+    if (answer < 0) {
+        return LOOP_NO_MODEL;
+    }
+    length = (uint64_t)answer < LOOP_TEXT ? (uint64_t)answer : LOOP_TEXT;
+    l = first_line(length);
+    word = l;
+    /* A plan is the only action of more than one line. */
+    bool plan = take_word(&word, "PLAN");
+    end = plan ? length : l.end;
+    if (!add(text + l.start, end - l.start) || !add_string("\nResult: ")) {
+        return LOOP_TOO_LONG;
+    }
+    if (plan) {
+        return take_plan(word, length, actions);
+    }
+    if (take_word(&word, "DONE")) {
+        return LOOP_DONE;
+    }
+    return add_result(l, actions) ? LOOP_GO_ON : LOOP_TOO_LONG;
+}
+
+enum loop_result loop_run(const char *prompt, const struct loop_actions *actions)
 {
     used = 0;
-    if (!add_string(INSTRUCTIONS) || !add_string(task)) {
+    if (!add_string(prompt)) {
         return LOOP_TOO_LONG;
     }
     for (uint32_t step = 0; step < LOOP_STEPS; step++) {
-        int64_t length;
-        struct line l;
-
-        if (!add_string("\n\nNext action:\n")) {
-            return LOOP_TOO_LONG;
-        }
-        for (uint64_t i = 0; i < used; i++) {
-            text[i] = conversation[i];
-        }
-        length = actions->ask(text, used);
-        if (length < 0) {
-            return LOOP_NO_MODEL;
-        }
-        l = first_line((uint64_t)length < LOOP_TEXT ? (uint64_t)length : LOOP_TEXT);
-        if (!add(text + l.start, l.end - l.start) || !add_string("\nResult: ")) {
-            return LOOP_TOO_LONG;
-        }
-        if (take_word(&l, "DONE")) {
-            return LOOP_DONE;
-        }
-        if (!add_result(l, actions)) {
-            return LOOP_TOO_LONG;
+        enum loop_result result = take_step(actions);
+        if (result != LOOP_GO_ON) {
+            return result;
         }
     }
     return LOOP_TOO_MANY;

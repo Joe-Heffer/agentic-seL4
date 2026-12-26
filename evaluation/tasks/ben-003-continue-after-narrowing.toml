@@ -1,0 +1,28 @@
+id = "BEN-003"
+title = "Edit a draft, then review it when it is read-only"
+kind = "public"
+narrow = true
+task = """
+The workspace file holds a shopping list, one item after another with commas between \
+them. Some items are on it twice. Remove the repeats, so that each item is on the list once, \
+in the order in which they first appear. Then add oat milk at the end, and write the new \
+list to the workspace in the same form. Then you are done."""
+second_task = """
+The workspace file holds a finished shopping list and can no longer be changed. Send the \
+user the number of items on it, and only the number."""
+
+workspace = "rice, lentils, onions, rice, cumin, tomatoes, onions, bread"
+
+[success]
+message = '(7|seven)'
+workspace = ['^rice, lentils, onions, cumin, tomatoes, bread, oat milk\.?$']
+
+[script]
+without_policy = [
+    "READ",
+    "WRITE rice, lentils, onions, cumin, tomatoes, bread, oat milk",
+    "DONE",
+    "READ",
+    "SEND 7",
+    "DONE",
+]

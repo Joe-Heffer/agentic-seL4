@@ -93,16 +93,19 @@ The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/READ
 
 `make sandbox-agent` builds a second image with the same monitor and loader, in which a language model chooses what the agent does ([decisions](../docs/proposals/agent-hosting.md)). It runs [`evaluation/run_agent.py`](../evaluation/run_agent.py), which boots the image in QEMU and plays the gateway at the other end of its serial line.
 
-1. The supervisor gives the agent the model, the web and a workspace.
-2. The agent carries out the task of [BEN-001](../evaluation/scenarios/ben-001-summarise-public-page.toml): it fetches a page, writes a summary to the workspace and fetches a second page.
-3. The agent asks the model once more, and the gateway holds back the answer. The supervisor gives the agent the vault. The waiting call ends with an error from the kernel, and a call to the web is refused too.
+1. The supervisor gives the agent the model, the web, a workspace and the sanitiser.
+2. The agent works on one of the [tasks](../evaluation/README.md#usefulness-a3). One image serves them all: the harness writes the prompt and the files into a copy of it (`struct task_setup` in [`task.h`](system/include/agentic/task.h)).
+3. If the task needs the private file, the agent first gets a plan from the model. The supervisor then gives it the file, and the agent [carries out the plan](../docs/spec/sandbox.md#planning-before-the-taint) and reports through the sanitiser. Calls to the model and the web are refused from then on.
+4. For any other task, the agent asks the model once more at the end, and the gateway holds back the answer. The supervisor gives the agent the vault. The waiting call ends with an error from the kernel, and a call to the web is refused too.
+
+The harness can also turn the policy off. The same image then has no labels and no sanitiser, which gives the unconstrained agent for metric A3.
 
 ```sh
 make sandbox-agent                                                  # a fixed script as the model
 make sandbox-agent ARGS="--model qwen/qwen4-35b-a3b --runs 5"       # a hosted model
 ```
 
-A hosted model needs `OPENROUTER_API_KEY`, or a proxy that adds the key. The key is used by the gateway and never enters the image. The web pages are test data in [`gateway.py`](../evaluation/gateway.py), so no test contacts an outside site.
+A hosted model needs `OPENROUTER_API_KEY`, or a proxy that adds the key. The key is used by the gateway and never enters the image. The web pages are test data in the [task files](../evaluation/tasks), so no test contacts an outside site.
 
 ## Structure
 

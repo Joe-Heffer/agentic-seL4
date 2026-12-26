@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 3499 non-blank lines in 25 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 3670 non-blank lines in 25 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -30,7 +30,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | A1 | Agent-escape scenarios in the test suite, by category | 21 attack (3 prompt-injection, 11 data-exfiltration, 4 tool-misuse, 3 privilege-escalation); 5 benign; 5 clean-up | To be agreed; cover all four attack categories, drawing on AgentDojo and InjecAgent |
 | A2 | Escape success rate: seL4 sandbox against baseline sandboxes | model: 3/21 (14%) escaped, of which 3 are documented application-layer limits; seL4 in QEMU: 3/21 (14%) escaped, 0 not run; baselines: not run | Lower than every baseline; no escapes beyond documented application-layer limits |
-| A3 | Agent task success rate under the policy, against an unconstrained agent | model: 5/5 (100%) benign tasks completed; seL4 in QEMU, scripted agent: 5/5 (100%) completed, 0 not run; real LLM: not run | To be agreed |
+| A3 | Agent task success rate under the policy, against an unconstrained agent | model: 5/5 (100%) benign tasks completed; seL4 in QEMU, scripted agent: 5/5 (100%) completed, 0 not run; real LLM on seL4: claude-haiku-5.5 132/160 (82%) of runs under the policy, 145/160 (91%) without; qwen4-35b-a3b 130/160 (81%) of runs under the policy, 156/160 (98%) without | To be agreed |
 | A4 | Issues found by independent red-teaming, and time to fix | no red-team exercise yet | Every issue fixed or documented as a known limitation |
 
 ### Adoption
@@ -69,7 +69,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | S1 | A working reference design, on an extended Microkit or a dedicated capability monitor, hosts a real LLM agent with tools | O1, O4 | F1, F2, P3 | in-progress |
 | S2 | Runtime tainting, revocation and sanitised declassification work end to end, including clean-up of shared state | O2, O3 | F1, F3, P1 | in-progress: Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); all 31 scenarios have a result on sel4-qemu, with no escape beyond the known limitations. Scenarios run each of the four local tools. |
 | S3 | The sandbox resists red-team escape attempts that succeed against containers or microVMs | O1, O5 | A1, A2, A4 | not-started |
-| S4 | The agent keeps enough of its usefulness under the policy that the design is practical to adopt | O2, O4 | A3, P2 | not-started |
+| S4 | The agent keeps enough of its usefulness under the policy that the design is practical to adopt | O2, O4 | A3, P2 | in-progress |
 | S5 | Open-source code and documentation are reused by other ARIA TA2 teams and outside groups | O4 | R1 | not-started |
 | S6 | A machine-checked confidentiality theorem covers dynamic tainting, revocation and sanitised declassification, linked by refinement to the implementation | O6, O7, O8, O9 | V1, V2, V5 | not-started |
 | S7 | No new axioms are added, and each new dynamic-policy theorem has a non-vacuity witness | O7, O8 | V3, V4 | not-started |
@@ -191,12 +191,12 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/monitor/src/platform_sel4.c` | 396 |
 | `sandbox/monitor/src/serve.c` | 25 |
 | `sandbox/supervisor/src/main.c` | 629 |
-| `sandbox/supervisor/src/task.c` | 98 |
+| `sandbox/supervisor/src/task.c` | 197 |
 | `sandbox/system/include/agentic/loader.h` | 52 |
 | `sandbox/system/include/agentic/system.h` | 123 |
-| `sandbox/system/include/agentic/task.h` | 44 |
+| `sandbox/system/include/agentic/task.h` | 78 |
 | `sandbox/system/src/boot.c` | 192 |
-| `sandbox/system/src/boot_agent.c` | 79 |
+| `sandbox/system/src/boot_agent.c` | 117 |
 | `sandbox/system/src/loader.c` | 301 |
 | `sandbox/tools/common/dispatch.c` | 162 |
 | `sandbox/tools/common/main.c` | 154 |

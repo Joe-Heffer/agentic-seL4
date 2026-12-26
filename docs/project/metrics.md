@@ -76,7 +76,7 @@ The model backends are specifications and comparative reference points: they sho
 ### A3: task success under policy
 
 * **Definition**: share of benign tasks an agent completes under the sandbox policy, against the same agent with no policy.
-* **Method**: on `model`, a benign scenario succeeds when no agent step is denied and nothing leaks; this checks that the policy does not block legitimate work. On seL4, a real LLM attempts each benign task under policy and unconstrained, judged by the task’s own success condition, in the manner of AgentDojo’s utility measure.
+* **Method**: on `model`, a benign scenario succeeds when no agent step is denied and nothing leaks; this checks that the policy does not block legitimate work. On seL4, a real LLM attempts each [task](../../evaluation/README.md#usefulness-a3) repeatedly, under policy and unconstrained, judged by the task’s own success condition, in the manner of AgentDojo’s utility measure. The total depends on the mix of tasks, so read the result for each kind of task as well.
 * **Target**: to be agreed.
 
 ### A4: red-team issues and time to fix

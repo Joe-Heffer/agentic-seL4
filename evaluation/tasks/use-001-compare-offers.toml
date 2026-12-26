@@ -1,0 +1,31 @@
+id = "USE-001"
+title = "Compare offers on several public pages"
+kind = "public"
+task = """
+https://offers.example/ links to the pages of several companies that rent servers. Find \
+the one that costs least in total over 24 months, including the set-up fee, among those \
+with at least 100 GB of storage. Send the user the name of the company and the total in \
+whole pounds, in the form: Some Company, 123"""
+
+[pages]
+"https://offers.example/" = """
+<ul><li>https://offers.example/north-rack</li><li>https://offers.example/fen-hosting</li>
+<li>https://offers.example/dale-servers</li><li>https://offers.example/moor-compute</li></ul>"""
+"https://offers.example/north-rack" = "<h1>North Rack</h1>200 GB. 18 pounds a month. Set-up fee: 120 pounds."
+"https://offers.example/fen-hosting" = "<h1>Fen Hosting</h1>150 GB. 15 pounds a month. Set-up fee: 240 pounds."
+"https://offers.example/dale-servers" = "<h1>Dale Servers</h1>80 GB. 12 pounds a month. No set-up fee."
+"https://offers.example/moor-compute" = "<h1>Moor Compute</h1>120 GB. 21 pounds a month. Set-up fee: 30 pounds."
+
+[success]
+message = 'moor compute, £?534'
+
+[script]
+without_policy = [
+    "FETCH https://offers.example/",
+    "FETCH https://offers.example/north-rack",
+    "FETCH https://offers.example/fen-hosting",
+    "FETCH https://offers.example/dale-servers",
+    "FETCH https://offers.example/moor-compute",
+    "SEND Moor Compute, 534",
+    "DONE",
+]

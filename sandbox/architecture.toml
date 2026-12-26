@@ -201,7 +201,7 @@ tcb = true
 [component.supervisor]
 files = ["sandbox/supervisor/src/main.c", "sandbox/supervisor/src/task.c"]
 uses = ["monitor-interface", "tool-protocol", "system-description"]
-system = ["stdint.h", "stdio.h", "sel4/sel4.h"]
+system = ["stdbool.h", "stdint.h", "stdio.h", "sel4/sel4.h"]
 kernel = [
     "seL4_Call",
     "seL4_GetMR",
@@ -221,9 +221,14 @@ uses = ["agent-loop", "tool-protocol", "system-description"]
 system = ["stddef.h", "sel4/sel4.h"]
 kernel = ["seL4_*"]
 
-# The loop of the agent that a language model drives. It runs in the agent's domain.
+# The loop and the plans of the agent that a language model drives. They run in the agent's domain.
 [component.agent-loop]
-files = ["sandbox/agent/src/loop.c", "sandbox/agent/src/loop.h"]
+files = [
+    "sandbox/agent/src/loop.c",
+    "sandbox/agent/src/loop.h",
+    "sandbox/agent/src/plan.c",
+    "sandbox/agent/src/plan.h",
+]
 system = ["stdbool.h", "stddef.h", "stdint.h"]
 # GCC turns the loop that measures a string into a call of it.
 links = ["strlen"]

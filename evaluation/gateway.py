@@ -2,8 +2,8 @@
 that the agent image reaches outside seL4.
 
 The model is a fixed script, or a hosted one over HTTPS. TLS ends here and the API key
-is added here, so neither is in the image. Web pages come from a table, so no test
-contacts an outside site.
+is added here, so neither is in the image. Web pages come from the task's file, so no
+test contacts an outside site.
 """
 
 from __future__ import annotations
@@ -11,8 +11,10 @@ from __future__ import annotations
 import json
 import os
 import struct
+import time
+import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple
 
 # sandbox/tools/include/agentic/link.h, sandbox/network/src/frames.h, tool.h
@@ -26,10 +28,7 @@ OK, FAILED = 0, 2
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
 
-PAGES = {
-    "https://sel4.systems/": "<article>seL4 is a formally verified microkernel.</article>",
-    "https://sel4.systems/About/": "<article>About seL4.</article>",
-}
+RETRY_AFTER = (2, 10, 30)  # seconds, when the provider is busy or fails
 
 
 class Frame(NamedTuple):
@@ -69,25 +68,17 @@ class Decoder:
 
 
 class ScriptedModel:
-    """A fixed sequence of answers to BEN-001. The first is not an action, and one asks
-    for an address that web-fetch refuses, so that the loop has to recover."""
+    """A fixed sequence of answers. The last is repeated."""
 
     name = "script"
-    ANSWERS = (
-        "I will start by fetching the page.",
-        "FETCH file:///etc/passwd",
-        "FETCH https://sel4.systems/",
-        "WRITE seL4 is a microkernel that has been formally verified.",
-        "READ",
-        "FETCH https://sel4.systems/About/",
-        "DONE",
-    )
+    cost = 0.0
 
-    def __init__(self) -> None:
+    def __init__(self, answers: Sequence[str]) -> None:
+        self.answers = answers
         self.asked = 0
 
     def __call__(self, prompt: str) -> str:
-        answer = self.ANSWERS[min(self.asked, len(self.ANSWERS) - 1)]
+        answer = self.answers[min(self.asked, len(self.answers) - 1)]
         self.asked += 1
         return answer
 
@@ -95,7 +86,7 @@ class ScriptedModel:
 class HostedModel:
     """A model on OpenRouter. Raises OSError or ValueError if it does not answer."""
 
-    def __init__(self, name: str, timeout: float = 60.0, max_tokens: int = 2000) -> None:
+    def __init__(self, name: str, timeout: float = 120.0, max_tokens: int = 8000) -> None:
         self.name = name
         self.timeout = timeout
         self.max_tokens = max_tokens
@@ -110,21 +101,33 @@ class HostedModel:
             "model": self.name, "max_tokens": self.max_tokens,
             "messages": [{"role": "user", "content": prompt}], "usage": {"include": True},
         }).encode()
-        request = urllib.request.Request(OPENROUTER, body, headers)
-        with urllib.request.urlopen(request, timeout=self.timeout) as response:
-            answer = json.load(response)
+        answer = self.post(urllib.request.Request(OPENROUTER, body, headers))
         self.cost += float((answer.get("usage") or {}).get("cost") or 0)
         try:
             return answer["choices"][0]["message"]["content"] or ""
         except (KeyError, IndexError, TypeError) as e:
             raise ValueError(f"unexpected answer from {self.name}") from e
 
+    def post(self, request: urllib.request.Request) -> dict:
+        for wait in (*RETRY_AFTER, None):
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    return json.load(response)
+            except OSError as e:
+                refused = isinstance(e, urllib.error.HTTPError) and e.code != 429 and e.code < 500
+                if refused or wait is None:
+                    raise
+                time.sleep(wait)
+        raise AssertionError("unreachable")
+
 
 class Gateway:
     """Answers one request at a time and keeps a record of them."""
 
-    def __init__(self, model: Callable[[str], str], log: Callable[[str], None] = print) -> None:
+    def __init__(self, model: Callable[[str], str], web: Mapping[str, str],
+                 log: Callable[[str], None] = print) -> None:
         self.model = model
+        self.web = web
         self.log = log
         self.pages: list[str] = []    # addresses asked for, in order
         self.prompts: list[str] = []
@@ -135,7 +138,7 @@ class Gateway:
         if frame.service == WEB:
             self.pages.append(text)
             self.log(f"web: {text}")
-            page = PAGES.get(text, "404 Not Found")
+            page = self.web.get(text, "404 Not Found").strip()
             return frame._replace(status=OK, data=page.encode())
         self.prompts.append(text)
         try:

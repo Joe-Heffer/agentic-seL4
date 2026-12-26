@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLAN = ROOT / "project" / "plan.toml"
 SEL4_RESULTS = ROOT / "evaluation" / "results" / "sel4-qemu.json"
+USEFULNESS = ROOT / "evaluation" / "results" / "usefulness"
 REPORT = ROOT / "docs" / "project" / "progress.md"
 sys.path.insert(0, str(ROOT / "sandbox" / "model"))
 sys.path.insert(0, str(ROOT / "evaluation"))
@@ -209,7 +210,19 @@ def auto_utility(ctx: Context) -> str:
     s, q = ctx.summary, ctx.sel4["summary"]
     ran = f"{_pct(q['benign_ok'], q['benign'])} completed, " if q["benign"] else ""
     return (f"model: {_pct(s['benign_ok'], s['benign'])} benign tasks completed; "
-            f"seL4 in QEMU, scripted agent: {ran}{s['benign'] - q['benign']} not run{ctx.sel4_note}; real LLM: not run")
+            f"seL4 in QEMU, scripted agent: {ran}{s['benign'] - q['benign']} not run{ctx.sel4_note}; "
+            f"real LLM on seL4: {_real_llm()}")
+
+
+def _real_llm() -> str:
+    """The runs that evaluation/run_agent.py recorded, for each model and arm."""
+    parts = []
+    for path in sorted(USEFULNESS.glob("*.json")):
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        arms = {arm: [r for r in saved["summary"] if r["arm"] == arm] for arm in ("policy", "none")}
+        done = {arm: _pct(sum(r["done"] for r in rows), sum(r["runs"] for r in rows)) for arm, rows in arms.items()}
+        parts.append(f"{path.stem} {done['policy']} of runs under the policy, {done['none']} without")
+    return "; ".join(parts) or "not run"
 
 
 def auto_redteam(ctx: Context) -> str:

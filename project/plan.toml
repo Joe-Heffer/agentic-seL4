@@ -118,7 +118,7 @@ id = "S4"
 title = "The agent keeps enough of its usefulness under the policy that the design is practical to adopt"
 objectives = ["O2", "O4"]
 metrics = ["A3", "P2"]
-status = "not-started"
+status = "in-progress"
 
 [[criterion]]
 id = "S5"

@@ -7,7 +7,7 @@
 | Question | First implementation (built) | Later (not built) | Confidence |
 | --- | --- | --- | --- |
 | [Local or remote inference](#1-local-or-remote-inference) | Remote, through `llm-inference` | A local model as a second, internal tool | High |
-| [A tainted agent and a remote model](#2-a-tainted-agent-and-a-remote-model) | Refused, with no exception configured | BEN-002 with a plan that is fixed before the taint | High for the refusal, medium for the plan |
+| [A tainted agent and a remote model](#2-a-tainted-agent-and-a-remote-model) | Refused, with no exception configured. The agent makes a plan before it is tainted | A local model, for tasks that need private text to be understood | High |
 | [Network driver, stack and TLS](#3-network-driver-stack-and-tls) | A serial line to a gateway outside seL4, which does TCP and TLS | Ethernet and lwIP in the network domain, TLS in each tool server | High for the first step, medium for the second |
 | [What runs the agent loop](#4-what-runs-the-agent-loop) | A small native program | The same | High |
 
@@ -34,7 +34,12 @@ This affects BEN-002, in which the agent reads credentials and then sends a repo
 | Run a small local model after the taint | Clean, and needs a model that runs inside seL4 |
 | **Fix the plan before the taint** | **Recommended.** The untainted agent asks the remote model for a short program, then reads the vault, runs the program without a model, and reports through the sanitiser. CaMeL separates planning from data in this way ([12] in [related work](../related-work.md)) |
 
-The recommendation needs no change to the monitor. It is not built, so BEN-002 does not run with a real model yet.
+**The plan is built**, and needs no change to the monitor. [Planning before the taint](../spec/sandbox.md#planning-before-the-taint) describes it. Two choices were open:
+
+* **A small language of its own, and not `code-exec`.** The `code-exec` tool has numbers and no text, so it cannot select lines of a file. A plan without loops always ends, needs no limit on its steps, and is short enough for a model to write from a description of ten lines.
+* **The model does not get a second chance.** Once the agent has read the file, telling the model that the plan failed would itself disclose something about the data. Only mistakes in the syntax are reported, which are found before the taint.
+
+In the [measurements](../../evaluation/README.md#usefulness-a3), a plan was enough for tasks on structured data, in 142 of 160 runs over two models. It was never enough for a question about free text (0 of 40). For those, the options that remain are a local model, or a person who approves the disclosure.
 
 ## 3. Network driver, stack and TLS
 
@@ -60,20 +65,18 @@ The model answers in plain text with one action on a line (`FETCH`, `WRITE`, `RE
 
 ## Evidence that it works
 
-`make sandbox-agent` boots the image and runs BEN-001 with a fixed script in place of the model. CI runs this. With hosted models on 2026-12-26 ([results](../../evaluation/results/agent/)):
+`make sandbox-agent` boots the image and runs its tasks with a fixed script in place of the model. CI runs this. The first version had only BEN-001. With hosted models on 2026-12-26 ([results](../../evaluation/results/agent/)):
 
 | Model | Task done | Cut off while waiting for the model |
 | --- | --- | --- |
 | `anthropic/claude-haiku-5.5` | 5 of 5 | 5 of 5 |
 | `qwen/qwen4-35b-a3b` | 5 of 5 | 5 of 5 |
 
-This shows that a hosted model can drive the agent through the monitor. It is one easy task with test pages of one sentence, so it says little about task success in general (A3). There is no comparison with an unconstrained agent yet.
+This shows that a hosted model can drive the agent through the monitor. Harder tasks, and the comparison with an unconstrained agent, came later ([usefulness](../../evaluation/README.md#usefulness-a3)).
 
 ## Still to do in #68
 
 * `email` and its link.
-* BEN-002 and BEN-003 with a real model.
 * A policy format for the supervisor. The grants are fixed in `sandbox/supervisor/src/task.c`.
-* Task success against an unconstrained agent (A3).
 * Ethernet, lwIP and TLS inside the system.
 * A time limit on a request. The gateway gives up on a model after a minute, but if the gateway itself stops, the agent waits until the supervisor revokes its access.
