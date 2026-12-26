@@ -16,7 +16,7 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | `file-store`, `sanitiser`, `credential-store` and `code-exec` run in QEMU, and so do `llm-inference`, `web-fetch` and `email` in the agent image and the scenarios |
 | `network/` | Network domain, and the part that the networked tools share (`remote.c`) | A serial line to a gateway outside seL4. No Ethernet, TCP/IP or TLS yet |
 | [`architecture.toml`](architecture.toml) | Components of the C code, and what each may use | [Checked](#code-checks) |
-| `tests/` | Host tests of the C code against the model | Working |
+| `tests/` | Host tests of the C code: against the model, and [under attack](#attacking-the-c-code) | Working |
 
 The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) lists what each part still needs.
 
@@ -125,6 +125,20 @@ flowchart LR
 Missing parts fail rather than pretend to work: a kernel call that is not written returns failure, so the core refuses to issue a capability, and reports a failed clean-up and leaves the agent suspended.
 
 **Do not run an untrusted agent in either image.** They use a debug kernel, whose debug system calls any process can make.
+
+## Attacking the C code
+
+`tests/test_attacks.py` attacks the monitor core and the tool servers, as part of `make test`:
+
+* **Random attacks.** Two hostile clients use the four local tool servers through the access that the core gives them, and pass on everything they learn. Each step checks who reached which buffer, where the credential went, what the sanitiser sent, and that no call outlived its capability.
+* **Malformed input.** `tests/fuzz_tools.c` sends each of the seven servers random requests, texts and network answers, compiled with the address and undefined-behaviour sanitisers.
+* **A known weakness**, which three tests record: [a buffer that moves while its last client keeps the tool](../docs/spec/sandbox.md#local-tool-protection-domains).
+
+Python stands in for the kernel, so these say nothing about `platform_sel4.c`. For a longer search:
+
+```sh
+python3 sandbox/tests/test_attacks.py --runs 1000 --seed 1    # about 30 seconds
+```
 
 ## The reference model
 

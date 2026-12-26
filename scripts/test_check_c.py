@@ -230,7 +230,9 @@ class Compiling(unittest.TestCase):
         pattern = re.search(r"id: clang-tidy\n(?:.*\n)*?\s+files: (.*)", hooks)[1]
         covered = {p for p in self.checker.sources if re.search(pattern, p)}
         self.assertEqual(covered, {*check_c.host_sources(self.checker),
-                                   "sandbox/tests/fake_platform.c"})
+                                   "sandbox/tests/fake_platform.c",
+                                   "sandbox/tests/fuzz_tools.c",
+                                   "sandbox/tests/hook_platform.c"})
 
 
 if __name__ == "__main__":
