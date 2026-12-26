@@ -2,7 +2,7 @@
 
 Performance measurements for metrics P1 (revocation latency) and P2 (IPC and end-to-end overhead against Firecracker and gVisor). Methods are defined in [metrics.md](../docs/project/metrics.md#performance).
 
-There are no measurements yet, and the programs that take them are not written (issue #70). The hardware is [proposed and not yet chosen](../docs/proposals/performance-hardware.md). What is here:
+There are no measurements yet, and the programs that take them are not written (issue #70). They will run on a [Raspberry Pi 4](../docs/proposals/performance-hardware.md), which has not been bought yet. What is here:
 
 | Path | Contents |
 | --- | --- |

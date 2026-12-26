@@ -13,7 +13,7 @@ metric = "P1"
 unit = "cycles"
 summary = "From the revoke request to the monitor's reply, with clean-up complete"
 [benchmark.parameters]
-descendants = [1, 10, 100, 1000]
+other_grants = [0, 10, 100, 1000] # live grants of the same tool, which must survive
 shared_state = [false, true] # a shared buffer and queued messages to clear
 
 [[benchmark]]

@@ -51,9 +51,11 @@ The first implementation starts from a **custom root task**. It supplies the age
 | Use | Kernel | Reason |
 | --- | --- | --- |
 | First implementation | x86-64 debug kernel in QEMU, without MCS | It already builds and boots |
-| Reference design | AArch64 on ZynqMP, without MCS, starting from `AARCH64_zynqmp_verified.cmake` | It has seL4’s integrity and confidentiality proofs |
+| Reference design | AArch64 on a Raspberry Pi 4, without MCS, starting from `AARCH64_bcm2711_verified.cmake` | It has seL4’s integrity and confidentiality proofs, and the board can also run the baselines for P2 |
 
-seL4 has no integrity or confidentiality proof for x86-64, and none was found for MCS kernels. Results from the first implementation therefore cannot rest on those theorems. The evidence for these choices is in the [kernel design proposals](../proposals/kernel-design.md).
+seL4 has no integrity or confidentiality proof for x86-64, and none was found for MCS kernels. Results from the first implementation therefore cannot rest on those theorems. The evidence for these choices is in the [kernel design proposals](../proposals/kernel-design.md) and the [hardware proposal](../proposals/performance-hardware.md). If the sandbox cannot run on the Raspberry Pi 4, the fallback is ZynqMP (`AARCH64_zynqmp_verified.cmake`), which differs only in the board.
+
+Performance figures need the kernel option `KernelArmExportPMUUser`, which gives user programs the cycle counter. The verified configuration leaves it off, because it opens a timing channel. It is for measurement only and must be off in a deployment.
 
 ### Moving to an MCS kernel
 
@@ -324,7 +326,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware (#68, #70) |
 | No request to an outside service has a time limit inside the system | If the gateway stops, the agent waits until its access is revoked |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | BEN-002 needs a plan that is fixed before the taint, or a local model |
-| The verified AArch64 kernel has been built and not booted with this system. In QEMU, the timer did not take the processor from a running thread on that board with hypervisor support | The rule that limits a server’s processor time is untested in the reference configuration. It has to be tested there, or on hardware (#70), before the move |
+| The verified AArch64 kernel has been built and not booted with this system. In QEMU, the timer did not take the processor from a running thread on the Raspberry Pi 4 or the ZCU102 with hypervisor support | The rule that limits a server’s processor time is untested in the reference configuration. It has to be tested there, or on hardware (#70), before the move |
 | No capDL specification has been written | The first implementation keeps the custom root task, which holds more authority than the reference design allows |
 
 ## What the model leaves out

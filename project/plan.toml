@@ -192,7 +192,7 @@ target = "100% on the seL4 backend"
 [[metric]]
 id = "P1"
 group = "Performance"
-name = "Revocation latency, including capabilities with many descendants"
+name = "Revocation latency, including tools with many other grants"
 source = "manual"
 target = "To be agreed once a baseline exists"
 
@@ -679,7 +679,7 @@ provenance = "proofs/provenance/thm-14.toml"
 #
 # [[measurement]]
 # metric = "P1"
-# value = "12.5 us (median, 1 descendant); 180 us (1000 descendants)"
+# value = "12.5 us (median, no other grants); 180 us (1000 other grants)"
 # date = "2027-03-01"
 # backend = "sel4-qemu"
 # source = "benchmarks/results/2027-03-01-revoke.json"

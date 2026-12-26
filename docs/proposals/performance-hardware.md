@@ -1,16 +1,16 @@
 # Hardware for the performance measurements (#70)
 
-**Status: proposed on 2026-12-26. Nothing here is decided.** Joe has to settle the [three decisions](#decisions) below. This covers the first part of [#70](https://github.com/Joe-Heffer/agentic-seL4/issues/70): which machine to use for revocation latency (P1) and overhead against gVisor and Firecracker (P2).
+**Status: decided on 2026-12-26.** Joe asked for the three decisions below to be made on his behalf, and they follow the recommendations here. The board has not been bought. This covers the first part of [#70](https://github.com/Joe-Heffer/agentic-seL4/issues/70): which machine to use for revocation latency (P1) and overhead against gVisor and Firecracker (P2).
 
-**Recommendation: buy a Raspberry Pi 4 Model B with 8 GB of memory.** seL4 has a verified configuration for it, it can run both baselines in principle, and the project’s pinned tools already build an image for it that boots in QEMU. It is much cheaper than the ZCU102 that the reference design names.
+**The project uses a Raspberry Pi 4 Model B with 8 GB of memory.** seL4 has a verified configuration for it, it can run both baselines in principle, and the project’s pinned tools already build an image for it that boots in QEMU. It is much cheaper than the ZCU102 that the reference design named before.
 
 ## Decisions
 
-| # | Decision | Recommendation | Confidence |
+| # | Question | Decision | Confidence |
 | --- | --- | --- | --- |
 | 1 | Which board to obtain | Raspberry Pi 4 Model B, 8 GB | Medium: neither baseline has been run on one |
-| 2 | Whether the reference design moves from ZynqMP to the same board | Yes, once the sandbox has booted on it | Medium |
-| 3 | What P1 varies in place of the number of descendants | The number of other live grants of the same tool | High that a change is needed, medium on the replacement |
+| 2 | Whether the reference design moves from ZynqMP to the same board | Yes. ZynqMP is the fallback if the sandbox cannot run on the Pi 4 | Medium: the sandbox has not been ported to AArch64 |
+| 3 | What P1 varies in place of the number of descendants | The number of other live grants of the same tool: 0, 10, 100 and 1000 | High that a change is needed, medium on the replacement |
 
 ## What the machine must do
 
@@ -25,9 +25,9 @@ The first four boards have an `AARCH64_*_verified.cmake` file in the pinned kern
 
 | Board | Processor | For | Against | Price seen |
 | --- | --- | --- | --- | --- |
-| **Raspberry Pi 4B** | Cortex-A72 | The pinned kernel has settings for 1, 2, 4 and 8 GB. QEMU emulates it, so images can be tested in CI first | No IOMMU. Not on Firecracker’s tested list | Not found for 8 GB |
+| **Raspberry Pi 4B** (chosen) | Cortex-A72 | The pinned kernel has settings for 1, 2, 4 and 8 GB. QEMU emulates it, so images can be tested in CI first | No IOMMU. Not on Firecracker’s tested list | Not found for 8 GB |
 | Raspberry Pi 5 | Cortex-A76 | Faster. Firecracker’s change log names it in a fix for snapshots | No IOMMU. The pinned kernel uses only the first 1 GB unless given an overlay. QEMU 10.0 in the build image does not emulate it | $385, or £275 to £339, for 16 GB |
-| ZCU102 | Cortex-A53 | Named by the reference design. Emulated by QEMU. Has an IOMMU, which the verified configuration does not use | Cost. An older, slower core. Booting needs AMD’s tools to build a boot image | $3,234 |
+| ZCU102 | Cortex-A53 | Named by the reference design until this decision. Emulated by QEMU. Has an IOMMU, which the verified configuration does not use | Cost. An older, slower core. Booting needs AMD’s tools to build a boot image | $3,234 |
 | Ultra96-V2 | Cortex-A53 | The same chip family as the ZCU102 | Reported as discontinued, with little stock | About $300 to $550 |
 | Kria KV260 | Cortex-A53 | The same chip family, and cheap | The pinned kernel has no settings or verified configuration for it. 26 weeks’ lead time | $249 |
 | x86-64 PC | Any | Easiest for both baselines, and what the sandbox runs on today | seL4 has no integrity or confidentiality proof for x86-64, so the figures would describe a different design from the claims | Not checked |
@@ -68,13 +68,13 @@ The Raspberry Pi 5 and the ZCU102 also use GICv2, so choosing one of them would 
 * **One core.** The seL4 design uses one core and the baselines can use four. Report the baselines pinned to one core as well as unrestricted.
 * **No IOMMU protection.** The verified AArch64 configuration has the SMMU off on every board, so this does not separate the options. It matters for the network domain ([#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68)).
 
-## P1 cannot vary descendants as written
+## What P1 varies
 
-[P1](../project/metrics.md#p1-revocation-latency) asks for revocation of a capability with 1, 10, 100 and 1000 descendants. The design has since ruled this out. Agents cannot copy a capability, so a grant on seL4 has [at most two descendants](../spec/sandbox.md#copies), the `call` and `send` slots of its holder. The monitor also limits each tool to 255 badges and each domain to 64 grants. The cases for 10, 100 and 1000 therefore cannot be produced, on any hardware.
+[P1](../project/metrics.md#p1-revocation-latency) used to ask for revocation of a capability with 1, 10, 100 and 1000 descendants. The design has since ruled this out. Agents cannot copy a capability, so a grant on seL4 has [at most two descendants](../spec/sandbox.md#copies), the `call` and `send` slots of its holder. The larger cases could not be produced on any hardware.
 
-What can grow is the number of **other** live grants of the same tool, which a revocation has to leave alone. Suggested values are 0, 10, 100 and 250, still with and without shared state to clear. This tests whether the cost of a revocation depends on how many other clients a tool has.
+What can grow is the number of **other** live grants of the same tool, which a revocation has to leave alone. P1 now uses 0, 10, 100 and 1000 of them, with and without shared state to clear. This tests whether the cost of a revocation depends on how many other clients a tool has.
 
-If this is agreed, `docs/project/metrics.md`, `benchmarks/sandbox/configurations.toml` and the task in #70 change together. They are unchanged for now.
+**The benchmark needs its own build of the monitor with higher limits.** The normal build allows 255 badges for each tool, 64 grants for each domain and 64 live tool grants in all. It never reuses a badge or a grant’s slot number, so 1000 runs would use them up even with no other grants. The limits are constants in `core.h` and `platform_sel4.c`. Some of the monitor’s loops run up to them, so they can affect the timing, and each result has to record them in `configuration`.
 
 ## Loading images without a person
 
@@ -94,7 +94,7 @@ Linux for the baselines goes on a second SD card or a USB disk. Network loading 
 * an Ethernet cable
 * a USB-controlled power switch or a smart plug with a local interface
 
-## After the decision
+## Next steps
 
 1. Test both baselines on the board, as above.
 2. Port the sandbox image to AArch64. `sandbox/system/settings.cmake` and `scripts/sel4.sh` accept only `pc99`, and the scenario image uses x86 I/O ports. QEMU’s `raspi4b` machine allows this to start before the board arrives.

@@ -43,8 +43,8 @@ The model backends are specifications and comparative reference points: they sho
 
 ### P1: revocation latency
 
-* **Definition**: time from the supervisor’s revoke request to the monitor’s reply, with clean-up complete. Reported as median and 99th percentile, for a capability with 1, 10, 100 and 1000 descendants, and with and without a shared buffer and queued messages to clear.
-* **Method**: manual, on `sel4-hw` (QEMU timings are not representative). Use the seL4 cycle counter; at least 1000 runs per configuration. Record results under `benchmarks/results/`, check them with `python3 benchmarks/sandbox/results.py`, and add a `[[measurement]]` entry.
+* **Definition**: time from the supervisor’s revoke request to the monitor’s reply, with clean-up complete. Reported as median and 99th percentile, for a grant of a tool that has 0, 10, 100 and 1000 other live grants, and with and without a shared buffer and queued messages to clear.
+* **Method**: manual, on `sel4-hw`, which is a [Raspberry Pi 4](../proposals/performance-hardware.md) (QEMU timings are not representative). Use the seL4 cycle counter; at least 1000 runs per configuration. This needs a build of the monitor with [higher limits](../proposals/performance-hardware.md#what-p1-varies), recorded with the result. Record results under `benchmarks/results/`, check them with `python3 benchmarks/sandbox/results.py`, and add a `[[measurement]]` entry.
 * **Target**: to be agreed once a first measurement exists.
 
 ### P2: IPC and end-to-end task overhead

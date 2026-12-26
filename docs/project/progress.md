@@ -20,7 +20,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Metric | Current | Target |
 | --- | --- | --- | --- |
-| P1 | Revocation latency, including capabilities with many descendants | not measured | To be agreed once a baseline exists |
+| P1 | Revocation latency, including tools with many other grants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
 | P3 | Trusted computing base outside the verified kernel | 3499 non-blank lines in 25 file(s) | Tracked; kept as small as the design allows |
 

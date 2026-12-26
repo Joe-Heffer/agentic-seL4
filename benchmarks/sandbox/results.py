@@ -7,7 +7,7 @@ Each file is one run of one benchmark in configurations.toml:
 
     {"benchmark": "revoke", "backend": "sel4-hw", "date": "2027-03-01",
      "commit": "<40 hex digits>", "hardware": "...", "configuration": "...",
-     "cases": [{"parameters": {"descendants": 1, "shared_state": false},
+     "cases": [{"parameters": {"other_grants": 0, "shared_state": false},
                 "samples": [1234, ...]}, ...]}
 
 Exits with 1 if any file is not valid.

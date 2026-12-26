@@ -17,7 +17,7 @@ def valid() -> dict:
     return {
         "benchmark": "revoke", "backend": "sel4-hw", "date": "2027-03-01", "commit": "a" * 40,
         "hardware": "test board", "configuration": "release",
-        "cases": [{"parameters": {"descendants": 1, "shared_state": False},
+        "cases": [{"parameters": {"other_grants": 0, "shared_state": False},
                    "samples": list(range(1, 1001))}],
     }
 
@@ -34,9 +34,9 @@ class ResultsTests(unittest.TestCase):
             {"hardware": " "}, {"cases": []},
             {"cases": [case | {"samples": [1] * 999}]},
             {"cases": [case | {"samples": [0] * 1000}]},
-            {"cases": [case | {"parameters": {"descendants": 2, "shared_state": False}}]},
-            {"cases": [case | {"parameters": {"descendants": True, "shared_state": False}}]},
-            {"cases": [case | {"parameters": {"descendants": 1}}]},
+            {"cases": [case | {"parameters": {"other_grants": 2, "shared_state": False}}]},
+            {"cases": [case | {"parameters": {"other_grants": False, "shared_state": False}}]},
+            {"cases": [case | {"parameters": {"other_grants": 0}}]},
         ):
             self.assertTrue(results.problems(valid() | change, CONFIG), change)
 
