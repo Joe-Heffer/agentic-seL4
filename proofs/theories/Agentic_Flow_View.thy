@@ -443,6 +443,19 @@ qed simp
 
 text \<open>The clean-up of the reference semantics does exactly what the flow system says.\<close>
 
+text \<open>A right that no capability in the same place still has was lost.\<close>
+
+lemma lostI:
+  assumes s: "base_inv s" and st: "settled s t" and c: "m_caps s cid = Some c" "r \<in> c_rights c"
+    and no: "\<And>c'. \<lbrakk> m_caps t cid = Some c'; c_obj c' = c_obj c; c_holder c' = c_holder c; c_badge c' = c_badge c \<rbrakk>
+      \<Longrightarrow> r \<notin> c_rights c'"
+  shows "r \<in> lost c t"
+proof -
+  have "r \<notin> c_rights c'" if c': "m_caps t cid = Some c'" for c'
+    using no[OF c'] caps_fewerD[OF settledD(3)[OF st] c'] c(1) by (auto simp: fewer_def)
+  then show ?thesis using c(2) cap_id[OF base_invD(1)[OF s] c(1)] by (auto simp: lost_def split: option.split)
+qed
+
 lemma see_settle:
   assumes s: "base_inv s" "plain s" and t: "plain t"
     and msgs: "messages_ok (cfg s) (see s h)"
@@ -494,30 +507,21 @@ proof -
       obtain cid c where c: "m_caps s cid = Some c" "c_obj c = x" "c_badge c = Some b" "r \<in> c_rights c"
         using m(1) has_badge_right_iff[OF wf_bounded[OF wf]] by blast
       have "r \<in> lost c t"
-      proof -
-        have "r \<notin> c_rights c'" if c': "m_caps t cid = Some c'" for c'
-        proof
-          assume r: "r \<in> c_rights c'"
-          have "fewer c c'" using caps_fewerD[OF settledD(3)[OF st] c'] c(1) by auto
-          then have "c_obj c' = x" "c_badge c' = Some b" using c by (simp_all add: fewer_def)
-          then show False using m(2) r c' has_badge_right_iff[OF wf_bounded[OF wf_t]] by blast
-        qed
-        then show ?thesis using c(4) cap_id[OF wf c(1)] by (auto simp: lost_def split: option.split)
+      proof (rule lostI[OF s(1) st c(1,4)])
+        show "r \<notin> c_rights c'" if "m_caps t cid = Some c'" "c_obj c' = c_obj c" "c_badge c' = c_badge c" for c'
+          using m(2) c(2,3) that has_badge_right_iff[OF wf_bounded[OF wf_t]] by metis
       qed
       moreover have "cleaned c t" using st c(1) unfolding settled_def by blast
       ultimately show ?thesis using ob'(1) c(2,3) m(2) k f o(1) unfolding cleaned_def by auto
     qed
-    have msg: "o_kind ob = Tool \<and> has_badge_right s x b Write" if "(b, p, e) \<in> set (o_queue ob)" for b p e
+    have msg: "(b, p, e) \<in> set (o_queue ob) \<Longrightarrow> o_kind ob = Tool \<and> has_badge_right s x b Write"
+      and msg': "(b, p, e) \<in> set (o_inflight ob) \<Longrightarrow> o_kind ob = Tool \<and> has_badge_right s x b Call" for b p e
     proof -
-      have "g_kind ?g x = Some Tool \<and> (\<exists>q. holds ?s q x b Write)"
-        using msgs that Some unfolding messages_ok_def by (simp add: obj_field_def)
-      then show ?thesis unfolding holds_see[OF wf s(2)] using Some by (simp add: cfg_def)
-    qed
-    have msg': "o_kind ob = Tool \<and> has_badge_right s x b Call" if "(b, p, e) \<in> set (o_inflight ob)" for b p e
-    proof -
-      have "g_kind ?g x = Some Tool \<and> (\<exists>q. holds ?s q x b Call)"
-        using msgs that Some unfolding messages_ok_def by (simp add: obj_field_def)
-      then show ?thesis unfolding holds_see[OF wf s(2)] using Some by (simp add: cfg_def)
+      have "g_kind ?g x = Some (o_kind ob)" "y_queue ?s x = o_queue ob" "y_calls ?s x = o_inflight ob"
+        using Some by (simp_all add: cfg_def obj_field_def)
+      then show "(b, p, e) \<in> set (o_queue ob) \<Longrightarrow> o_kind ob = Tool \<and> has_badge_right s x b Write"
+        "(b, p, e) \<in> set (o_inflight ob) \<Longrightarrow> o_kind ob = Tool \<and> has_badge_right s x b Call"
+        using msgs unfolding messages_ok_def holds_see[OF wf s(2)] by (metis option.inject)+
     qed
     have q: "filter P (o_queue ob) = filter (\<lambda>(b, _, _). has_badge_right t x b Write) (o_queue ob)"
     proof (rule filter_cong[OF refl], clarify)
@@ -555,15 +559,9 @@ proof -
       have no: "\<not> has_rw_cap t p x"
         using none[of p] client_see[OF base_t] ob'(1) o(1) B srv by auto
       have "y \<in> lost c t"
-      proof -
-        have "y \<notin> c_rights c'" if c': "m_caps t cid = Some c'" for c'
-        proof
-          assume r: "y \<in> c_rights c'"
-          have "fewer c c'" using caps_fewerD[OF settledD(3)[OF st] c'] c(1) by auto
-          then have "c_obj c' = x" "c_holder c' = p" using c by (simp_all add: fewer_def)
-          then show False using no r c' c(5) has_rw_cap_iff[OF wf_bounded[OF wf_t]] by blast
-        qed
-        then show ?thesis using c(4) cap_id[OF wf c(1)] by (auto simp: lost_def split: option.split)
+      proof (rule lostI[OF s(1) st c(1,4)])
+        show "y \<notin> c_rights c'" if "m_caps t cid = Some c'" "c_obj c' = c_obj c" "c_holder c' = c_holder c" for c'
+          using no c(2,3,5) that has_rw_cap_iff[OF wf_bounded[OF wf_t]] by metis
       qed
       moreover have "cleaned c t" using st c(1) unfolding settled_def by blast
       moreover have "o_mapped ob' \<subseteq> server_set ob'"
