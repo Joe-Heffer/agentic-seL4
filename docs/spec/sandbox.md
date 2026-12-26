@@ -40,7 +40,7 @@ A server that never answers must not stop the monitor, and a kernel without MCS 
 
 If the number does not appear in time, the clean-up fails and the holder stays suspended. A late answer carries an old number, so it is never taken for the answer to a later message, and the monitor can ask the same server again. An unanswered message is replaced by the next one. The monitor keeps its own copy of the number, because the server can write to the whole page. A dishonest server can say that it has cleaned up when it has not, as it could in a reply.
 
-This limits the processor time a server gets, which is about one second with the default time slice, and not elapsed time. A server that never stops costs that much at every later revocation. A server that waits for a device gives up the processor, so the monitor would stop waiting almost immediately. That fails safely, and it is enough for tools that only compute. **A tool that waits for a device must not be given to an agent until the monitor has a timer**, which is part of the work on network tools ([#68](https://github.com/Joe-Heffer/agentic-seL4/issues/68)). The timer driver then runs in its own domain and signals the monitor, so that only the signal has to be trusted and not the driver’s memory. The limit also relies on the kernel’s timer interrupt to take the processor from a server that never stops.
+This limits the processor time a server gets, which is about one second with the default time slice, and not elapsed time. A server that never stops costs that much at every later revocation. A server that blocks on a device gives up the processor, so the monitor would stop waiting almost immediately. That fails safely, but every clean-up would fail. **A tool server must therefore wait for nothing except its own endpoint and the notification bound to it.** A tool that needs a device holds the client’s call and goes on receiving, and [another domain waits for the device](#networked-tools). The server is then always ready for the monitor, however long the device takes, and the monitor needs no timer. The limit also relies on the kernel’s timer interrupt to take the processor from a server that never stops.
 
 ### Starting the system
 
@@ -101,9 +101,12 @@ The rules are:
 * **A tainted agent may not use a remote model by default.** An external service has an empty clearance, so the taint cuts it off.
 * **A deployment may name the labels that a provider can receive**, as the clearance of that provider’s endpoint. This is a decision to release every prompt with those labels to the provider. It is made when the system is configured, for each label, and no request at run time can change it. An agent with any other label is still refused.
 * **The endpoint’s label includes its clearance**, to meet the [`tight` condition](proofs.md#configuration-condition). An agent that uses it is therefore tainted with those labels. An agent that should stay untainted uses a separate endpoint with an empty clearance.
+* **“Remote” means outside the system that the monitor controls.** A model server on the same computer, outside seL4, is remote.
 * **A local model is an ordinary tool inside the system.** A server that keeps text from one client’s prompt must not let it reach another, so clients with different labels need separate servers, or a server that is trusted to keep them apart.
 
 The monitor enforces the first two with the clearance check that it applies to every tool (`test_remote_inference_admits_only_the_labels_in_its_clearance`). Allowing local inference only was rejected, because it would stop an agent that holds no labelled data from using a remote model. Sending whole prompts through the sanitiser was rejected too, because its filter checks for known patterns and cannot judge free text.
+
+**The first deployment uses a remote model, with an empty clearance** ([decision](../proposals/agent-hosting.md#1-local-or-remote-inference)). `make sandbox-agent` tests the rule while a prompt waits for its answer: the agent is given the vault, its call to the model ends with an error from the kernel, and the late answer is dropped. A prompt that has already been sent cannot be recalled. It was sent before the taint, so it holds nothing with the new label.
 
 An agent can still use a stronger remote model for planning if it is split into two domains: an untainted one that plans with the remote model, and one that reads labelled data and uses a local model. CaMeL makes the same split, and notes that the provider of the planning model then never sees tool outputs ([related work](../related-work.md#ai-agents)).
 
@@ -210,7 +213,7 @@ Agents and the monitor send tool servers the messages in [`tool.h`](../../sandbo
 
 ### Local tool protection domains
 
-Each local tool runs in its own protection domain, selects per-client shared buffers by the top two bits of the 8-bit badge (`badge >> 6`), and shares the tool runtime (`sandbox/tools/common/dispatch.c`: 121 non-blank lines; `sandbox/tools/common/main.c`: 107 non-blank lines).
+Each local tool runs in its own protection domain, selects per-client shared buffers by the top two bits of the 8-bit badge (`badge >> 6`), and shares the tool runtime (`sandbox/tools/common/dispatch.c`: 130 non-blank lines; `sandbox/tools/common/main.c`: 135 non-blank lines).
 
 | Tool | Role | Trusted for | Size (`tool.c`) |
 | --- | --- | --- | --- |
@@ -224,6 +227,27 @@ These tools have known limits:
 * **The monitor does not check that a badge matches a buffer.** The supervisor has to choose a badge whose top two bits select the buffer that it grants to the same client. If it does not, a tool can read or write another client’s buffer. The buffer’s label still applies to whoever reads it.
 * **`credential-store` does not meet the `tight` condition.** Its clearance is `LABEL_CREDENTIALS` and its label is empty, because a client is tainted by its buffer and then has to call the server. Tainted and untainted clients can therefore share it. The server must not let a reply depend on another client: it returns the number of held calls through the labelled buffer, and one client cannot end another’s held call.
 * **The sanitiser’s filter can be avoided on purpose.** It checks each message alone, so a secret that is encoded, or split over two messages, passes. A one-byte code is not checked against the text rules. The quota limits this to 8 messages of at most 256 bytes for each badge, and a new badge has a new quota.
+
+### Networked tools
+
+`llm-inference` and `web-fetch` pass requests to the **network domain**, which is the only domain with a device. The reasons for this design are in [Hosting an LLM agent](../proposals/agent-hosting.md).
+
+```mermaid
+flowchart LR
+    Agent[Agent PD] -->|badged endpoint| Inf[llm-inference]
+    Agent -->|badged endpoint| Web[web-fetch]
+    Inf <-->|link| Net[Network PD]
+    Web <-->|link| Net
+    Net <-->|serial line| Gate[Gateway outside seL4]
+    Gate -->|HTTPS| Model((Model))
+```
+
+* **A link is two pages and two notifications** ([`link.h`](../../sandbox/tools/include/agentic/link.h)). Each side can write one of the pages and signal the other side. Signals do not block, so neither side can stop the other.
+* **The link decides the service.** The network domain knows which server a request comes from by the page it is in, so `web-fetch` cannot send a prompt to the model.
+* **An abort withdraws the request.** If it has not been sent, it is not sent. If it has, the answer is dropped, because its number is no longer the current one.
+* **One request at a time for each server.** A second client is told that the server is busy, which it can observe. Clients that must not learn about each other need separate servers.
+* **The network domain has I/O ports and an interrupt, and no direct memory access.** It can read what the networked tools send, and nothing else. The monitor lets only a domain whose taint is empty use those tools.
+* **The gateway is outside the system.** It ends TLS, holds the API key and sees every request. It is trusted as much as the services behind it. Messages from it are checked, and after one that is not valid the network domain stops reading.
 
 ### Calls that are repeated
 
@@ -297,10 +321,11 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | Open point | Effect on the implementation |
 | --- | --- |
 | `THM-11` does not yet restrict its inputs to what seL4 can carry out ([Copies](#copies)) | The refinement proof (#30) cannot start from the current statement |
-| The monitor has no timer ([Waiting for a tool server](#waiting-for-a-tool-server)) | A tool that waits for a device, such as the network tools and a remote model (#68), must not be given to an agent |
+| TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware (#68, #70) |
+| No request to an outside service has a time limit inside the system | If the gateway stops, the agent waits until its access is revoked |
+| An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | BEN-002 needs a plan that is fixed before the taint, or a local model |
 | The verified AArch64 kernel has been built and not booted with this system. In QEMU, the timer did not take the processor from a running thread on that board with hypervisor support | The rule that limits a server’s processor time is untested in the reference configuration. It has to be tested there, or on hardware (#70), before the move |
 | No capDL specification has been written | The first implementation keeps the custom root task, which holds more authority than the reference design allows |
-| Whether the first deployment runs its model locally or remotely (#68) | The rules under [Inference is a sink](#inference-is-a-sink) cover both. The choice decides whether the inference tool needs the network domain |
 
 ## What the model leaves out
 

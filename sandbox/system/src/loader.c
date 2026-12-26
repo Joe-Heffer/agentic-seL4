@@ -27,7 +27,7 @@
 #define POOL_SIZE (BIT(seL4_PageBits) * 64)
 #define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 512)
 
-#define TOOL_ARGUMENTS 6 /* as tools/common/main.c reads them */
+#define TOOL_ARGUMENTS 8 /* as tools/common/main.c reads them */
 
 static char pool[POOL_SIZE];
 static sel4utils_alloc_data_t vspace_data;
@@ -41,7 +41,11 @@ static vka_object_t cnodes[AGENTIC_MAX_PDS];
 static struct {
     seL4_Word buffers; /* at TOOL_BUFFERS_VADDR, without gaps */
     bool sink;         /* at SINK_VADDR */
+    bool link;         /* at LINK_VADDR */
 } tool_pages[AGENTIC_MAX_PDS];
+
+/* What wakes a tool server or the network domain. */
+static seL4_CPtr notifications[AGENTIC_MAX_PDS];
 
 void agentic_load_init(void)
 {
@@ -165,6 +169,7 @@ seL4_CPtr agentic_load_tool(agentic_object_id_t object, agentic_pd_id_t server)
     ZF_LOGF_IFERR(error, "cannot badge a notification");
     error = seL4_TCB_BindNotification(processes[server].thread.tcb.cptr, notification.cptr);
     ZF_LOGF_IFERR(error, "cannot bind a notification");
+    notifications[server] = notification.cptr;
     agentic_plat_set_endpoint(object, endpoint.cptr, signal, share_mailbox(server));
     return endpoint.cptr;
 }
@@ -260,6 +265,54 @@ void agentic_load_sink(agentic_pd_id_t server, agentic_pd_id_t reader)
     tool_pages[server].sink = true;
 }
 
+void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *image,
+                          seL4_CPtr reports)
+{
+    vka_object_t events;
+    seL4_CPtr uart = agentic_load_slot(), irq = agentic_load_slot(), signal = agentic_load_slot();
+    int error =
+        seL4_X86_IOPortControl_Issue(seL4_CapIOPortControl, UART_FIRST_PORT, UART_FIRST_PORT + 7,
+                                     seL4_CapInitThreadCNode, uart, seL4_WordBits);
+    ZF_LOGF_IFERR(error, "cannot get the serial port");
+    /* An ISA interrupt: edge triggered and active high. Any free vector will do. */
+    error = seL4_IRQControl_GetIOAPIC(seL4_CapIRQControl, seL4_CapInitThreadCNode, irq,
+                                      seL4_WordBits, 0, UART_IRQ_PIN, 0, 0, 0);
+    ZF_LOGF_IFERR(error, "cannot get the serial port's interrupt");
+    error = vka_alloc_notification(&vka, &events);
+    ZF_LOGF_IFERR(error, "cannot create a notification");
+    error = seL4_CNode_Mint(seL4_CapInitThreadCNode, signal, seL4_WordBits, seL4_CapInitThreadCNode,
+                            events.cptr, seL4_WordBits, seL4_CanWrite, NETWORK_EVENT_IRQ);
+    ZF_LOGF_IFERR(error, "cannot badge a notification");
+    error = seL4_IRQHandler_SetNotification(irq, signal);
+    ZF_LOGF_IFERR(error, "cannot direct the interrupt");
+    notifications[pd] = events.cptr;
+
+    agentic_load_domain(pd, name, image, AGENTIC_PRIORITY_TOOL, reports, 0);
+    agentic_load_give(pd, SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1), BADGE_FAULT(pd));
+    agentic_load_give(pd, NETWORK_SLOT_UART, uart, seL4_AllRights, 0);
+    agentic_load_give(pd, NETWORK_SLOT_IRQ, irq, seL4_AllRights, 0);
+    agentic_load_give(pd, NETWORK_SLOT_EVENTS, events.cptr, seL4_CanRead, 0);
+}
+
+/* Each side can write one page and signal the other. Neither can block the other, and
+ * the page a request comes from tells the network domain which service it is for. */
+void agentic_load_link(agentic_pd_id_t server, agentic_pd_id_t network,
+                       enum agentic_link_service service)
+{
+    seL4_CPtr request = new_frame(), answer = new_frame();
+    seL4_Word far = NETWORK_LINK_VADDR(service);
+
+    map_for_good(server, request, LINK_VADDR, seL4_AllRights);
+    map_for_good(network, request, far, seL4_CanRead);
+    map_for_good(server, answer, LINK_VADDR + BIT(seL4_PageBits), seL4_CanRead);
+    map_for_good(network, answer, far + BIT(seL4_PageBits), seL4_AllRights);
+    agentic_load_give(server, TOOL_SLOT_NETWORK, notifications[network], seL4_CanWrite,
+                      NETWORK_EVENT_LINK(service));
+    agentic_load_give(network, NETWORK_SLOT_WAKE(service), notifications[server], seL4_CanWrite,
+                      AGENTIC_TOOL_LINK_BADGE);
+    tool_pages[server].link = true;
+}
+
 seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd)
 {
     return processes[pd].thread.tcb.cptr;
@@ -280,7 +333,9 @@ void agentic_load_start(agentic_pd_id_t pd, bool tool)
 
     sel4utils_create_word_args(arguments, argv, TOOL_ARGUMENTS, TOOL_ADDRESS(TOOL_SLOT_ENDPOINT),
                                TOOL_ADDRESS(TOOL_SLOT_REPLIES), MAILBOX_VADDR, TOOL_BUFFERS_VADDR,
-                               tool_pages[pd].buffers, tool_pages[pd].sink ? SINK_VADDR : 0ul);
+                               tool_pages[pd].buffers, tool_pages[pd].sink ? SINK_VADDR : 0ul,
+                               tool_pages[pd].link ? LINK_VADDR : 0ul,
+                               tool_pages[pd].link ? TOOL_ADDRESS(TOOL_SLOT_NETWORK) : 0ul);
     int error = sel4utils_spawn_process_v(&processes[pd], &vka, &vspace, tool ? TOOL_ARGUMENTS : 0,
                                           tool ? argv : NULL, 1);
     ZF_LOGF_IFERR(error, "cannot start domain %u", pd);

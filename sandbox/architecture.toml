@@ -110,6 +110,7 @@ kernel = [
     "seL4_ReplyRecv",
     "seL4_Send",
     "seL4_SetMR",
+    "seL4_Signal",
 ]
 tcb = true
 
@@ -122,7 +123,7 @@ tcb = true
 
 [component.tools]
 files = [
-    "sandbox/network/src/network.c",
+    "sandbox/network/src/remote.c",
     "sandbox/tools/code-exec/tool.c",
     "sandbox/tools/email/tool.c",
     "sandbox/tools/file-store/tool.c",
@@ -131,14 +132,35 @@ files = [
 ]
 uses = ["tool-protocol"]
 system = ["limits.h"]
-links = ["agentic_tool_*"]
+links = ["agentic_remote_*", "agentic_tool_*"]
 [component.tools.recursive]
 "sandbox/tools/code-exec/tool.c" = "the interpreter counts its depth and stops at MAX_DEPTH"
+
+# --- The network domain ----------------------------------------------------
+
+# The messages on the serial line. The bytes come from outside the system.
+[component.network-frames]
+files = ["sandbox/network/src/frames.c", "sandbox/network/src/frames.h"]
+uses = ["tool-protocol"]
+system = ["stdbool.h", "stdint.h"]
+
+# Drives the serial port for the networked tools.
+[component.network]
+files = ["sandbox/network/src/network.c"]
+uses = ["network-frames", "tool-protocol", "system-description"]
+system = ["stdio.h", "sel4/sel4.h"]
+kernel = [
+    "seL4_IRQHandler_Ack",
+    "seL4_Signal",
+    "seL4_Wait",
+    "seL4_X86_IOPort_In8",
+    "seL4_X86_IOPort_Out8",
+]
 
 # --- The sandbox image -----------------------------------------------------
 
 [component.system-description]
-files = ["sandbox/system/include/agentic/system.h"]
+files = ["sandbox/system/include/agentic/system.h", "sandbox/system/include/agentic/task.h"]
 uses = ["tool-protocol"]
 tcb = true
 
@@ -147,6 +169,7 @@ tcb = true
 files = [
     "sandbox/system/include/agentic/loader.h",
     "sandbox/system/src/boot.c",
+    "sandbox/system/src/boot_agent.c",
     "sandbox/system/src/loader.c",
 ]
 uses = ["monitor-core", "monitor-platform", "tool-protocol", "system-description"]
@@ -166,16 +189,19 @@ kernel = [
     "seL4_CNode_Copy",
     "seL4_CNode_Mint",
     "seL4_CapRights_new",
+    "seL4_IRQControl_GetIOAPIC",
+    "seL4_IRQHandler_SetNotification",
     "seL4_TCB_BindNotification",
+    "seL4_X86_IOPortControl_Issue",
     "seL4_X86_Page_Unmap",
 ]
 tcb = true
 
 # Asks the monitor over its endpoint, and cannot reach into it.
 [component.supervisor]
-files = ["sandbox/supervisor/src/main.c"]
+files = ["sandbox/supervisor/src/main.c", "sandbox/supervisor/src/task.c"]
 uses = ["monitor-interface", "tool-protocol", "system-description"]
-system = ["stdio.h", "sel4/sel4.h"]
+system = ["stdint.h", "stdio.h", "sel4/sel4.h"]
 kernel = [
     "seL4_Call",
     "seL4_GetMR",
@@ -190,10 +216,17 @@ tcb = true
 # Assumed compromised. It tries what an attacker would, such as copying its
 # capabilities.
 [component.agent]
-files = ["sandbox/agent/src/main.c"]
-uses = ["tool-protocol", "system-description"]
+files = ["sandbox/agent/src/main.c", "sandbox/agent/src/task.c"]
+uses = ["agent-loop", "tool-protocol", "system-description"]
 system = ["stddef.h", "sel4/sel4.h"]
 kernel = ["seL4_*"]
+
+# The loop of the agent that a language model drives. It runs in the agent's domain.
+[component.agent-loop]
+files = ["sandbox/agent/src/loop.c", "sandbox/agent/src/loop.h"]
+system = ["stdbool.h", "stddef.h", "stdint.h"]
+# GCC turns the loop that measures a string into a call of it.
+links = ["strlen"]
 
 # --- The scenario image and tests -------------------------------------------
 

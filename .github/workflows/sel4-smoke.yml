@@ -104,6 +104,10 @@ jobs:
       - name: Escape scenarios give the recorded results
         run: scripts/sel4.sh sandbox-scenarios
 
+      # An agent that a language model drives, with a fixed script as the model.
+      - name: Agent completes a task and is cut off from the model
+        run: scripts/sel4.sh sandbox-agent
+
       - name: ccache statistics
         if: always()
         run: ccache --show-stats || true

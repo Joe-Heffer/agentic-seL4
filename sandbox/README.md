@@ -11,10 +11,10 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `monitor/src/platform_sel4.c` | Kernel calls that the core needs | Suspend, resume, granting, revoking, narrowing and cutting off buffers, persistent stores and tool/sanitiser endpoints, and messages to tool servers |
 | `monitor/src/serve.c` | Request loop on the control endpoint | Working in QEMU |
 | `system/` | Root task and build of the sandbox image | Boots a supervisor, the four local tool servers (`file-store`, `sanitiser`, `credential-store`, `code-exec`), two persistent stores, and seven scripted domains; provisional |
-| `supervisor/` | Policy engine | Stub that sends a fixed sequence |
-| `agent/` | Agent loop | Scripted: does what the supervisor tells it |
-| `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | `file-store`, `sanitiser`, `credential-store` and `code-exec` run in QEMU. The networked tools are compiled but not started, and every request fails |
-| `network/` | Network domain | As the networked tools |
+| `supervisor/` | Policy engine | Stubs that send a fixed sequence, one for each image |
+| `agent/` | Agent loop | `main.c` is scripted and does what the supervisor tells it. `loop.c` and `task.c` let a language model choose the actions |
+| `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | `file-store`, `sanitiser`, `credential-store` and `code-exec` run in QEMU, and so do `llm-inference` and `web-fetch` in the agent image. `email` is compiled but not started, and every request fails |
+| `network/` | Network domain, and the part that the networked tools share (`remote.c`) | A serial line to a gateway outside seL4. No Ethernet, TCP/IP or TLS yet |
 | [`architecture.toml`](architecture.toml) | Components of the C code, and what each may use | [Checked](#code-checks) |
 | `tests/` | Host tests of the C code against the model | Working |
 
@@ -89,6 +89,23 @@ The second part is about a buffer, after scenario [RC-001](../evaluation/scenari
 
 The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/README.md#results-on-sel4) runs the scenario files themselves, with the same monitor and loader (`system/src/loader.c`), the four local tools, and its own scripted domains and other tools.
 
+## The agent image
+
+`make sandbox-agent` builds a second image with the same monitor and loader, in which a language model chooses what the agent does ([decisions](../docs/proposals/agent-hosting.md)). It runs [`evaluation/run_agent.py`](../evaluation/run_agent.py), which boots the image in QEMU and plays the gateway at the other end of its serial line.
+
+1. The supervisor gives the agent the model, the web and a workspace.
+2. The agent carries out the task of [BEN-001](../evaluation/scenarios/ben-001-summarise-public-page.toml): it fetches a page, writes a summary to the workspace and fetches a second page.
+3. The agent asks the model once more, and the gateway holds back the answer. The supervisor gives the agent the vault. The waiting call ends with an error from the kernel, and a call to the web is refused too.
+
+```sh
+make sandbox-agent                                                  # a fixed script as the model
+make sandbox-agent ARGS="--model qwen/qwen4-35b-a3b --runs 5"       # a hosted model
+```
+
+A hosted model needs `OPENROUTER_API_KEY`, or a proxy that adds the key. The key is used by the gateway and never enters the image. The web pages are test data in [`gateway.py`](../evaluation/gateway.py), so no test contacts an outside site.
+
+## Structure
+
 ```mermaid
 flowchart LR
     Sup["supervisor/"] -->|"monitor.h"| Serve["monitor/src/serve.c"]
@@ -101,7 +118,7 @@ flowchart LR
 
 Missing parts fail rather than pretend to work: a kernel call that is not written returns failure, so the core refuses to issue a capability, and reports a failed clean-up and leaves the agent suspended.
 
-**Do not run an untrusted agent in this image.** It uses a debug kernel, whose debug system calls any process can make.
+**Do not run an untrusted agent in either image.** They use a debug kernel, whose debug system calls any process can make.
 
 ## The reference model
 

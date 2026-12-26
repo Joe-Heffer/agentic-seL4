@@ -176,3 +176,15 @@ void *agentic_tool_sink(void)
 {
     return tool_sink;
 }
+
+static struct agentic_tool_link tool_link;
+
+void agentic_tool_set_link(struct agentic_tool_link link)
+{
+    tool_link = link;
+}
+
+struct agentic_tool_link agentic_tool_link(void)
+{
+    return tool_link;
+}

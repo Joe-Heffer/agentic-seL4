@@ -112,6 +112,7 @@ nav:
           - docs/spec/index.md
           - Sandbox specification: docs/spec/sandbox.md
           - Kernel design proposals: docs/proposals/kernel-design.md
+          - Hosting an LLM agent: docs/proposals/agent-hosting.md
           - Red-teaming proposal: docs/proposals/red-teaming.md
           - Performance hardware proposal: docs/proposals/performance-hardware.md
           - Held-out benchmark protocol: docs/proposals/holdout-protocol.md

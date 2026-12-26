@@ -47,6 +47,9 @@ Commands:
                             on it in QEMU. Compares the results with
                             evaluation/results/sel4-qemu.json, unless given
                             arguments for run_scenarios.py
+  sandbox-agent [args]      Build the agent image and let a language model carry out
+                            a task on it in QEMU. By default the model is a
+                            fixed script. See evaluation/run_agent.py
   clean [<tut>]             Remove generated tutorial and build directories
 
 Environment:
@@ -84,6 +87,9 @@ run_in_docker() {
             net+=(--network host -e HTTPS_PROXY)
         fi
     fi
+    # For sandbox-agent with a real model. The key stays outside the seL4 image.
+    local key=()
+    if [ -n "${OPENROUTER_API_KEY:-}" ]; then key=(-e OPENROUTER_API_KEY); fi
     # The images are amd64 only. On Apple Silicon this runs under emulation.
     exec docker run --rm ${tty[@]+"${tty[@]}"} \
         --platform linux/amd64 \
@@ -91,7 +97,7 @@ run_in_docker() {
         -v "$REPO_ROOT:/host" -w /host \
         -e SEL4_NATIVE=1 -e SEL4_PLAT \
         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-        ${net[@]+"${net[@]}"} \
+        ${net[@]+"${net[@]}"} ${key[@]+"${key[@]}"} \
         "$SEL4_IMAGE" bash /host/scripts/sel4.sh "$@"
 }
 
@@ -387,6 +393,11 @@ cmd_sandbox_scenarios() {
         --compare evaluation/results/sel4-qemu.json
 }
 
+cmd_sandbox_agent() {
+    build_image sandbox-agent -DAGENTIC_AGENT=ON
+    python3 "$REPO_ROOT/evaluation/run_agent.py" "$@"
+}
+
 cmd_clean() {
     if [ $# -gt 1 ]; then die "unexpected argument: $2"; fi
     if [ -n "${1:-}" ]; then
@@ -411,7 +422,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-agent | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 
