@@ -58,9 +58,14 @@ definition log :: "pd_id set \<Rightarrow> obs \<Rightarrow> seen \<Rightarrow> 
 definition attempt :: "monitor_state \<Rightarrow> action option \<Rightarrow> (ret_val \<times> monitor_state) option" where
   "attempt s a \<equiv> case a of None \<Rightarrow> None | Some a' \<Rightarrow> exec_action a' s"
 
+text \<open>The reply that a tool gives once it has received every call in flight.\<close>
+
+definition reply_of :: "obj_state \<Rightarrow> string" where
+  "reply_of ob \<equiv> o_answer ob (o_response ob) (o_received ob @ map (snd \<circ> snd) (o_inflight ob))"
+
 definition answered :: "monitor_state \<Rightarrow> sup_request \<Rightarrow> seen \<Rightarrow> seen" where
   "answered s r h \<equiv> case r of
-     SReply x \<Rightarrow> log ((fst \<circ> snd) ` set (obj_field s [] o_inflight x)) (Data [obj_field s '''' o_response x]) h
+     SReply x \<Rightarrow> log ((fst \<circ> snd) ` set (obj_field s [] o_inflight x)) (Data [obj_field s '''' reply_of x]) h
    | _ \<Rightarrow> h"
 
 fun rstep :: "(pd_id \<Rightarrow> program) \<Rightarrow> sys_event \<Rightarrow> monitored \<Rightarrow> monitored" where
@@ -111,7 +116,7 @@ lemma cfg_some:
   assumes "m_objects s x = Some ob"
   shows "g_kind (cfg s) x = Some (o_kind ob)" "g_label (cfg s) x = o_label ob"
     "clears (g_clear (cfg s) x) l = admits ob l" "g_server (cfg s) x = o_server ob"
-    "g_san (cfg s) x = sink_of s ob" "g_answer (cfg s) y r d = [r]"
+    "g_san (cfg s) x = sink_of s ob" "g_answer (cfg s) x r d = [o_answer ob r d]"
   using assms by (simp_all add: cfg_def obj_field_def clears_def admits_def)
 
 lemma open_cfg: "wf_state s \<Longrightarrow> open_sanitisers (cfg s)"
@@ -178,6 +183,7 @@ lemma plain_set_obj:
 lemma cfg_set_obj:
   assumes "m_objects s x = Some ob" "o_kind ob' = o_kind ob" "o_label ob' = o_label ob"
     "o_clearance ob' = o_clearance ob" "o_server ob' = o_server ob" "o_sink ob' = o_sink ob" "o_filter ob' = o_filter ob"
+    "o_answer ob' = o_answer ob"
   shows "cfg (set_obj s x ob') = cfg s"
   by (rule cfg_same) (use assms in \<open>simp add: option.rel_refl\<close>)
 
@@ -467,7 +473,7 @@ next
       case False
       let ?ob = "ob\<lparr>o_received := o_received ob @ [d]\<rparr>"
       let ?u = "set_obj s (c_obj c) ?ob"
-      have a: "?a = Some (RetStrOpt (Some (o_response ob)), do_taint p (o_label ob) ?u)"
+      have a: "?a = Some (RetStrOpt (Some (o_answer ob (o_response ob) (o_received ob @ [d]))), do_taint p (o_label ob) ?u)"
         using c tool False adm by (simp add: attempt_raw_def exec_raw_def Let_def)
       have u: "core_inv ?u" "plain ?u" "cfg ?u = cfg s"
         using reshape_core[OF linkedD(1)[OF L] reshapeI[OF c(7)]] plain_set_obj[OF linkedD(2)[OF L] c(7)] cfg_set_obj[OF c(7)]
@@ -968,7 +974,7 @@ next
   assume L: "linked s h"
   let ?ob = "ob\<lparr>o_received := o_received ob @ map (\<lambda>(_, _, d). d) (o_inflight ob), o_inflight := []\<rparr>"
   let ?u = "set_obj s x ?ob"
-  let ?h = "log ((fst \<circ> snd) ` set (o_inflight ob)) (Data [o_response ob]) h"
+  let ?h = "log ((fst \<circ> snd) ` set (o_inflight ob)) (Data [reply_of ob]) h"
   have a: "attempt_raw s (sup_action s (SReply x)) = Some (RetNat (length (o_inflight ob)), reply_taints (o_label ob) (o_inflight ob) ?u)"
     using Some by (simp add: attempt_raw_def exec_raw_def Let_def reply_taints_def)
   have d: "(\<lambda>(_, _, d). d) = snd \<circ> snd" by (simp add: fun_eq_iff)
@@ -976,7 +982,7 @@ next
       y_calls := (y_calls (see s h))(x := [])\<rparr>"
   have u: "see ?u h = ?v"
     unfolding see_set_obj d by (rule sys.equality) (simp_all add: obj_field_def fun_eq_iff Some)
-  have S: "see ?u ?h = tell ((fst \<circ> snd) ` set (o_inflight ob)) (Data [o_response ob]) ?v" unfolding see_log u ..
+  have S: "see ?u ?h = tell ((fst \<circ> snd) ` set (o_inflight ob)) (Data [reply_of ob]) ?v" unfolding see_log u ..
   have c: "core_inv ?u" "plain ?u" "cfg ?u = cfg s"
     using reshape_core[OF linkedD(1)[OF L] reshapeI[OF Some]] plain_set_obj[OF linkedD(2)[OF L] Some] cfg_set_obj[OF Some]
     by (simp_all add: shape_def)
@@ -991,7 +997,7 @@ next
   qed
   note T = see_reply_taints[OF c(1,2) ok this, where l = "o_label ob"]
   have "sup_raw (cfg s) (SReply x) (see s h) = fold (\<lambda>p. raise (cfg s) p (o_label ob)) (map (fst \<circ> snd) (o_inflight ob)) (see ?u ?h)"
-    unfolding S using see_field[OF Some, of h] cfg_some(2,6)[OF Some] by (simp add: Let_def)
+    unfolding S using see_field[OF Some, of h] cfg_some(2,6)[OF Some] by (simp add: Let_def reply_of_def)
   moreover have "answered s (SReply x) h = ?h" by (simp add: answered_def obj_field_def Some)
   ultimately show ?thesis using a T c(3) by simp
 qed

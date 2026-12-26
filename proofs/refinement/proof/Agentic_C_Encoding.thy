@@ -464,7 +464,7 @@ lemma admits_word_iff:
   shows "((\<not> (to_kind kw = Buffer \<or> to_kind kw = Store) \<or> tw AND NOT lw = 0) \<and> tw AND NOT cw = 0)
          \<longleftrightarrow> admits \<lparr>o_name = nm, o_kind = to_kind kw, o_label = bits_to_label ln lw,
                      o_clearance = to_clearance ln (to_kind kw) cw, o_external = ex,
-                     o_contents = ct, o_response = rp, o_server = sv, o_sink = sk,
+                     o_contents = ct, o_response = rp, o_answer = an, o_server = sv, o_sink = sk,
                      o_filter = fl, o_mapped = mp, o_badges = bg, o_queue = q,
                      o_inflight = infl, o_received = rc\<rparr> (bits_to_label ln tw)"
 proof -

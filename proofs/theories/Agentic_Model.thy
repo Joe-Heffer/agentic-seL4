@@ -61,6 +61,7 @@ record obj_state =
   o_external   :: bool
   o_contents   :: string
   o_response   :: string
+  o_answer     :: "string \<Rightarrow> string list \<Rightarrow> string"  (* reply, given o_response and o_received *)
   o_server     :: "pd_id option"
   o_sink       :: "obj_id option"
   o_filter     :: "string \<Rightarrow> bool"  (* abstract sanitiser filter: True admits *)

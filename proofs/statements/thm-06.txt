@@ -69,6 +69,7 @@ record obj_state =
   o_external   :: bool
   o_contents   :: string
   o_response   :: string
+  o_answer     :: "string \<Rightarrow> string list \<Rightarrow> string"
   o_server     :: "pd_id option"
   o_sink       :: "obj_id option"
   o_filter     :: "string \<Rightarrow> bool"
@@ -522,7 +523,7 @@ definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_va
                         let obj' = obj\<lparr> o_received := o_received obj @ [dat] \<rparr>;
                             s1 = s\<lparr> m_objects := (m_objects s)(c_obj cap \<mapsto> obj') \<rparr>;
                             s2 = do_taint holder (o_label obj) s1
-                        in Some (RetStrOpt (Some (o_response obj)), s2)
+                        in Some (RetStrOpt (Some (o_answer obj (o_response obj) (o_received obj'))), s2)
                   | _ \<Rightarrow> None)
                 else None
             | None \<Rightarrow> None)

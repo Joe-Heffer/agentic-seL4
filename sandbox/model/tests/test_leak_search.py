@@ -17,8 +17,8 @@ from leak_search import LEVELS, run_trial, view  # noqa: E402
 
 # Seeds that leak with a planted error. A change to the generator or the model can move
 # them: find new ones with a loop over run_trial.
-MINT = (785, 1082, 3038)  # for MintWithoutTaint
-COPIES = (161, 606, 1213)  # for CutOffTakesCopies
+MINT = (785, 3502, 3789)  # for MintWithoutTaint
+COPIES = (161, 746, 850)  # for CutOffTakesCopies
 
 
 class TransferIgnoresTaint(Monitor):

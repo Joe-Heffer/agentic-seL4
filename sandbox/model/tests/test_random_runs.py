@@ -108,7 +108,7 @@ class Run:
         except Denied:
             return None
         for pd in callers:
-            self.known[pd].add(m.objects[args[0]].response or "HELLO")
+            self.known[pd].add(m.objects[args[0]].reply() or "HELLO")
         return op
 
     def untainted_knowledge(self):

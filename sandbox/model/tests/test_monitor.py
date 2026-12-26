@@ -24,6 +24,21 @@ def system():
     return m
 
 
+class ToolReplies(unittest.TestCase):
+    def test_a_reply_can_depend_on_all_that_the_tool_received(self):
+        m = Monitor()
+        for pd in ("agent", "other"):
+            m.add_pd(pd)
+        m.add_object(Obj("log", "tool", response="start",
+                         answer=lambda response, received: ",".join([response, *received])))
+        mine = m.mint("agent", "log", {"call", "write"}, badge=1)
+        theirs = m.mint("other", "log", {"call"}, badge=2)
+        self.assertEqual(m.call("agent", mine, "a"), "start,a")
+        m.send("agent", mine, "b")
+        m.process("log")
+        self.assertEqual(m.call("other", theirs, "c"), "start,a,b,c")
+
+
 class GrantAndMint(unittest.TestCase):
     def test_grant_gives_exactly_the_rights_asked(self):
         m = system()

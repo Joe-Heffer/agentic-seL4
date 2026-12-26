@@ -14,7 +14,7 @@ section \<open>The reference state, as the flow system sees it\<close>
 definition obj_field :: "monitor_state \<Rightarrow> 'a \<Rightarrow> (obj_state \<Rightarrow> 'a) \<Rightarrow> obj_id \<Rightarrow> 'a" where
   "obj_field s z f x \<equiv> case m_objects s x of None \<Rightarrow> z | Some ob \<Rightarrow> f ob"
 
-text \<open>What add_object fixes at boot. The reference model's tools always give the same answer.\<close>
+text \<open>What add_object fixes at boot.\<close>
 
 definition sink_of :: "monitor_state \<Rightarrow> obj_state \<Rightarrow> (obj_id \<times> (string \<Rightarrow> bool)) option" where
   "sink_of s ob \<equiv> case o_sink ob of
@@ -28,7 +28,7 @@ definition cfg :: "monitor_state \<Rightarrow> config" where
     g_clear = obj_field s (Some {}) eff_clearance,
     g_server = obj_field s None o_server,
     g_san = obj_field s None (sink_of s),
-    g_answer = \<lambda>_ r _. [r]\<rparr>"
+    g_answer = \<lambda>x r d. [obj_field s (\<lambda>r _. r) o_answer x r d]\<rparr>"
 
 definition slot_of :: "cap \<Rightarrow> slot" where
   "slot_of c \<equiv> (c_holder c, c_slot c)"
@@ -847,7 +847,7 @@ section \<open>Losing rights\<close>
 lemma cfg_same:
   assumes "\<And>x. rel_option (\<lambda>ob ob'. o_kind ob' = o_kind ob \<and> o_label ob' = o_label ob \<and>
     o_clearance ob' = o_clearance ob \<and> o_server ob' = o_server ob \<and> o_sink ob' = o_sink ob \<and>
-    o_filter ob' = o_filter ob) (m_objects s x) (m_objects t x)" (is "\<And>x. rel_option ?same _ _")
+    o_filter ob' = o_filter ob \<and> o_answer ob' = o_answer ob) (m_objects s x) (m_objects t x)" (is "\<And>x. rel_option ?same _ _")
   shows "cfg t = cfg s"
 proof -
   have none: "m_objects t x = None \<longleftrightarrow> m_objects s x = None" for x
@@ -858,7 +858,8 @@ proof -
       obj_field t {} o_label x = obj_field s {} o_label x \<and>
       obj_field t (Some {}) eff_clearance x = obj_field s (Some {}) eff_clearance x \<and>
       obj_field t None o_server x = obj_field s None o_server x \<and>
-      obj_field t None (sink_of t) x = obj_field s None (sink_of s) x" for x
+      obj_field t None (sink_of t) x = obj_field s None (sink_of s) x \<and>
+      obj_field t (\<lambda>r _. r) o_answer x = obj_field s (\<lambda>r _. r) o_answer x" for x
   proof (cases "m_objects s x")
     case None then show ?thesis using none[of x] by (simp add: obj_field_def)
   next

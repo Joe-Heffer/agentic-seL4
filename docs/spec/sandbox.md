@@ -364,7 +364,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 
 | Open point | Effect on the implementation |
 | --- | --- |
-| `THM-11` assumes that every tool always gives the same reply, as the model’s tools do | It cannot cover the current tool servers until the model changes (#155) |
+| The model has no event for a server that writes to its own buffer, and a tool answers all its held calls at once with one reply | `THM-11` cannot cover the current tool servers until the model does (#155) |
 | TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware (#68, #70) |
 | No request to an outside service has a time limit inside the system | If the gateway stops, the agent waits until its access is revoked |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |

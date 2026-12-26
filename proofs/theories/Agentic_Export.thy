@@ -33,6 +33,7 @@ where
     o_external = ext,
     o_contents = cnt,
     o_response = resp,
+    o_answer = (\<lambda>r _. r),
     o_server = srv,
     o_sink = snk,
     o_filter = flt,

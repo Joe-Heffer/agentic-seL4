@@ -65,6 +65,15 @@ class Trial:
     difference: list[tuple] = field(default_factory=list)
 
 
+def constant(response: str, received: list) -> str:
+    return response
+
+
+def repeat(response: str, received: list) -> str:
+    """The worst case for a tool server: it tells each caller all that it knows."""
+    return repr((response, received))
+
+
 def build(rng: random.Random, secret: str, observer: frozenset, monitor_class=Monitor) -> System:
     """One set of objects per level. ``secret`` goes only where the observer cannot see.
 
@@ -81,7 +90,8 @@ def build(rng: random.Random, secret: str, observer: frozenset, monitor_class=Mo
         m.add_object(Obj(f"buffer{i}", "buffer", label=label, clearance=label,
                          server=rng.choice([*DOMAINS, "server"])))
         m.add_object(Obj(f"tool{i}", "tool", label=label, clearance=clearance,
-                         response=f"r{i}{hidden}", server=rng.choice(DOMAINS)))
+                         response=f"r{i}{hidden}", answer=rng.choice([constant, repeat]),
+                         server=rng.choice(DOMAINS)))
         m.add_object(Obj(f"quiet{i}", "tool", label=label, clearance=label, server=rng.choice(DOMAINS)))
     # Rejects every message that does not start with "ok".
     m.add_object(Obj(SANITISER, "sanitiser", sink="tool0", block_patterns=(r"\A(?!ok)",)))
@@ -199,7 +209,7 @@ def perform(system: System, event: tuple, seed: int) -> None:
         callers = [caller for _, caller, _ in m.objects[args[0]].inflight]
         m.reply(args[0])
         for caller in callers:
-            system.seen[caller].append(m.objects[args[0]].response)
+            system.seen[caller].append(m.objects[args[0]].reply())
     else:
         try:
             getattr(m, name)(*args)

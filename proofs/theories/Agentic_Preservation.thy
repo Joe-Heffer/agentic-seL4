@@ -1018,7 +1018,7 @@ text \<open>
 
 definition a_store :: obj_state where
   "a_store \<equiv> \<lparr>o_name = ''store'', o_kind = Store, o_label = {}, o_clearance = None,
-    o_external = False, o_contents = '''', o_response = '''', o_server = None, o_sink = None,
+    o_external = False, o_contents = '''', o_response = '''', o_answer = \<lambda>r _. r, o_server = None, o_sink = None,
     o_filter = \<lambda>_. True, o_mapped = {}, o_badges = {}, o_queue = [], o_inflight = [], o_received = []\<rparr>"
 
 lemma steps_exec: "exec_action a s = Some (v, s') \<Longrightarrow> steps s' t \<Longrightarrow> steps s t"

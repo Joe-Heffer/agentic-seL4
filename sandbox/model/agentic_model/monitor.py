@@ -36,6 +36,7 @@ Conventions:
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 RIGHTS = frozenset({"read", "write", "call", "grant"})
@@ -75,7 +76,8 @@ class Obj:
     clearance: frozenset | None = None
     external: bool = False
     contents: str = ""
-    response: str = ""
+    response: str = ""  # what a tool holds from the start
+    answer: Callable[[str, list], str] = lambda response, received: response
     server: str | None = None
     sink: str | None = None
     block_patterns: tuple = ()
@@ -85,6 +87,10 @@ class Obj:
     queue: list = field(default_factory=list)  # (badge, sender, data)
     inflight: list = field(default_factory=list)  # (badge, caller, data)
     received: list = field(default_factory=list)  # data the tool acted on
+
+    def reply(self) -> str:
+        """What the tool answers, given all it has received."""
+        return self.answer(self.response, self.received)
 
     def admits(self, labels: frozenset) -> bool:
         # Writing to memory must not raise its label: a later reader would
@@ -283,8 +289,9 @@ class Monitor:
             o.inflight.append((cap.badge, holder, data))
             return None
         o.received.append(data)
+        answer = o.reply()
         self._taint(holder, o.label)
-        return o.response
+        return answer
 
     def send(self, holder: str, cap_id, data: str) -> None:
         """Asynchronous send: the message waits in the tool's queue."""
