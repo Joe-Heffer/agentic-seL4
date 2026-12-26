@@ -7,6 +7,8 @@ description: Translate a published attack (AgentDojo, InjecAgent) or red-team fi
 
 Workflow for turning a published attack or red-team finding into a scenario in `evaluation/scenarios/`. Follow the TOML schema, categories, and operations in `evaluation/README.md`.
 
+**Contributing from outside the project, or for someone who is?** Follow [`community/AGENT_GUIDE.md`](../../../community/AGENT_GUIDE.md) instead. Submissions go in `community/submissions/` with a `COM-` ID, and that guide takes precedence over this skill.
+
 ## Workflow
 
 ### 1. Translate the finding into TOML

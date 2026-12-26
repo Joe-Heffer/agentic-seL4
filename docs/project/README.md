@@ -33,6 +33,7 @@ flowchart LR
 | Record a monitor operation working on seL4 | Set its `sel4` status to `done` in the register |
 | Port a tool | Set the tool’s status, once a scenario exercises it on seL4 |
 | Add an agent-escape scenario | Add a file under `evaluation/scenarios/`; see [`evaluation/README.md`](../../evaluation/README.md) |
+| Accept a community scenario | Move it from `community/submissions/`; see [`community/README.md`](../../community/README.md#for-maintainers) |
 | Update a theorem’s proof status | Update `[[theorem]]` in the register (and add a provenance TOML for AI-generated proofs); run `make audit-proofs` |
 | Record a benchmark or baseline result | Add a `[[measurement]]` entry |
 | Record a red-team finding | Add a `[[redteam_issue]]` entry and name the scenario that reproduces it. `make progress` fails if that scenario does not exist |

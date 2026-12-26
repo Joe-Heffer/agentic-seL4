@@ -119,6 +119,7 @@ nav:
           - Kernel experiments: experiments/kernel-questions/index.md
       - Agent-escape evaluation: evaluation/index.md
       - Baseline sandboxes: evaluation/baselines/index.md
+      - Community submissions: community/index.md
   - Proofs:
       - proofs/index.md
       - Formal proving specification: docs/spec/proofs.md

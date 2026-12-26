@@ -143,7 +143,7 @@ expect "unreadable SEL4_CA_BUNDLE is rejected" 1 docker_args SEL4_CA_BUNDLE="$FA
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|lint-c|scenarios|container-probes|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-planted|statements|agents|docs|docs-serve|check-citations|references' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|lint-c|scenarios|container-probes|evaluate|community|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-planted|statements|agents|docs|docs-serve|check-citations|references' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -332,6 +332,12 @@ expect "evaluation framework unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/evaluation/tests"
 expect "safeguarding evaluation gates pass across reference backends" 0 \
     python3 "$ROOT/evaluation/evaluate.py" --all-backends --check-gates --strict-expect
+expect "community submission validator unit tests pass" 0 \
+    python3 -m unittest discover -s "$ROOT/community/tests"
+# Submissions sit outside the trusted suite, so one that a model change has made
+# stale is reported here and does not fail the run.
+python3 "$ROOT/community/submit.py" stale ||
+    echo "warn could not check community submissions; run make community"
 expect "progress report is up to date with the register" 0 \
     python3 "$ROOT/scripts/progress.py" --check
 expect "agent log unit tests pass" 0 \

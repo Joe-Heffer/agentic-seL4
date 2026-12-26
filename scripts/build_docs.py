@@ -60,6 +60,7 @@ DOC_SOURCES: dict[str, str] = {
     "sandbox/README.md": "sandbox/index.md",
     "evaluation/README.md": "evaluation/index.md",
     "evaluation/baselines/README.md": "evaluation/baselines/index.md",
+    "community/README.md": "community/index.md",
     "tutorials/README.md": "tutorials/index.md",
     "videos/README.md": "videos/index.md",
     "proofs/README.md": "proofs/index.md",

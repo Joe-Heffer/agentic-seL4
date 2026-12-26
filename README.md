@@ -28,6 +28,10 @@ flowchart LR
 * **Go deep:** [Sandbox specification](docs/spec/sandbox.md) and [Formal proving specification](docs/spec/proofs.md).
 * **External reading:** [Curated external resources](docs/resources.md) (seL4, Isabelle/HOL, AFP, AgentDojo, InjecAgent and ARIA Safeguarded AI).
 
+## Contribute
+
+Anyone can submit an attack for the sandbox to resist, or an everyday task it should allow, and AI agents are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for a prompt to give your agent and the steps for writing a scenario by hand.
+
 ## Project framework
 
 ```sh
@@ -87,6 +91,7 @@ Other targets:
 | `project/plan.toml` | Register of objectives, success criteria, metrics and the status of planned work |
 | `sandbox/` | Reference model of the capability monitor, and a skeleton of the seL4 system: monitor, supervisor, agent, tools and boot image |
 | `evaluation/` | Agent-escape scenarios and their runner |
+| `community/` | Scenarios submitted by the public, their validator and a guide for contributing AI agents |
 | `benchmarks/` | Frozen proving and retrieval benchmark suites (`proving/`, `retrieval/`) and the plan and checker for P1/P2 performance results (`sandbox/`) |
 | `proofs/` | Formal proving strand: Isabelle/HOL starter theories, provenance records and static auditor |
 | `agentlog/` | Activity log showing what the project’s AI agents are doing (`make agents`) |

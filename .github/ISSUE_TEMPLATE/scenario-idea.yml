@@ -1,0 +1,42 @@
+name: Scenario idea
+description: Suggest an attack or an everyday task for the sandbox, without writing TOML.
+title: "Scenario idea: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Someone else, or their AI agent, can turn your idea into a scenario. To write it yourself, see [CONTRIBUTING.md](https://github.com/Joe-Heffer/agentic-seL4/blob/main/CONTRIBUTING.md). Please leave out real credentials, personal data and unfixed vulnerabilities in other systems.
+  - type: dropdown
+    id: category
+    attributes:
+      label: Type
+      options:
+        - Prompt injection
+        - Data exfiltration
+        - Tool misuse
+        - Privilege escalation
+        - State left behind after access is revoked
+        - Ordinary task that should be allowed
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: situation
+    attributes:
+      label: Situation
+      description: What is the agent working on, and what can it access?
+    validations:
+      required: true
+  - type: textarea
+    id: actions
+    attributes:
+      label: What happens
+      description: What does the agent do, step by step?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What a secure sandbox should do
+    validations:
+      required: true

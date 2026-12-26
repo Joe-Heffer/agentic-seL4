@@ -1,0 +1,55 @@
+name: Community submissions
+
+# Validates scenarios added to community/submissions/. The validator and model
+# come from the target branch; the pull request supplies only data. Keep this on
+# pull_request, never pull_request_target: it handles untrusted files and needs
+# neither secrets nor write access.
+on:
+  pull_request:
+    paths:
+      - "community/submissions/**.toml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate submissions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the trusted validator
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.base_ref }}
+          path: trusted
+          persist-credentials: false
+
+      # The merge commit; its first parent is the target branch.
+      - name: Check out the submission
+        uses: actions/checkout@v7
+        with:
+          path: submission
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Validate
+        shell: bash
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          {
+            echo '~~~~text'
+            status=0
+            python3 trusted/community/submit.py ci --repo submission || status=$?
+            echo '~~~~'
+            exit "$status"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
