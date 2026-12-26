@@ -72,7 +72,7 @@ Other targets:
 * `make shell` opens a shell in the build container.
 * `make test` runs the quick checks listed under [Project framework](#project-framework), including that the Makefile and `sel4.sh` offer the same commands.
 
-`scripts/sel4.sh help` lists every command. Set `SEL4_PLAT=zynq7000` for 32-bit Arm instead of x86-64 (`pc99`).
+`scripts/sel4.sh help` lists every command. Set `SEL4_PLAT=zynq7000` for the tutorials on 32-bit Arm instead of x86-64 (`pc99`), or `SEL4_PLAT=bcm2711` for the sandbox on a Raspberry Pi 4 (AArch64).
 
 ## Layout
 

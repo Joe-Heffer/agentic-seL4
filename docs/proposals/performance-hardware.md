@@ -9,7 +9,7 @@
 | # | Question | Decision | Confidence |
 | --- | --- | --- | --- |
 | 1 | Which board to obtain | Raspberry Pi 4 Model B, 8 GB | Medium: neither baseline has been run on one |
-| 2 | Whether the reference design moves from ZynqMP to the same board | Yes. ZynqMP is the fallback if the sandbox cannot run on the Pi 4 | Medium: the sandbox has not been ported to AArch64 |
+| 2 | Whether the reference design moves from ZynqMP to the same board | Yes. ZynqMP is the fallback if the sandbox cannot run on the Pi 4 | Medium: the sandbox runs on AArch64 in QEMU, and not yet on the board |
 | 3 | What P1 varies in place of the number of descendants | The number of other live grants of the same tool: 0, 10, 100 and 1000 | High that a change is needed, medium on the replacement |
 
 ## What the machine must do
@@ -97,8 +97,8 @@ Linux for the baselines goes on a second SD card or a USB disk. Network loading 
 ## Next steps
 
 1. Test both baselines on the board, as above.
-2. Port the sandbox image to AArch64. `sandbox/system/settings.cmake` and `scripts/sel4.sh` accept only `pc99`, and the scenario image uses x86 I/O ports. QEMU’s `raspi4b` machine allows this to start before the board arrives.
-3. Check on the board that the timer takes the processor from a thread that never blocks. This does not happen in QEMU with hypervisor support, on the Pi 4 or the ZCU102, and the monitor’s [limit on waiting](../spec/sandbox.md#waiting-for-a-tool-server) depends on it.
+2. Port the sandbox image to AArch64. **Done in QEMU on 2026-12-26** ([how to run it](../running-sel4.md#on-aarch64)). On the board, check the pins of the two serial ports: the driver for the line out of the system leaves them as the firmware set them, and the kernel’s console may need the same ones.
+3. Check on the board that the timer takes the processor from a thread that never blocks, because the monitor’s [limit on waiting](../spec/sandbox.md#waiting-for-a-tool-server) depends on it. It does in QEMU, once QEMU’s interrupt controller is [set up as the board’s is](../running-sel4.md#on-aarch64).
 4. Add the `sel4-hw` target, then the P1 and P2 programs.
 
 ## Not confirmed

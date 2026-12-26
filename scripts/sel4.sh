@@ -53,7 +53,8 @@ Commands:
   clean [<tut>]             Remove generated tutorial and build directories
 
 Environment:
-  SEL4_PLAT    Target platform: pc99 (default) or zynq7000
+  SEL4_PLAT    Target platform: pc99 (default), zynq7000 (tutorials only) or
+               bcm2711 (Raspberry Pi 4 in QEMU, sandbox only)
   SEL4_IMAGE   Build container image (default: $SEL4_IMAGE)
   SEL4_NATIVE  Set to 1 to run directly instead of inside Docker
   SEL4_CA_BUNDLE
@@ -345,17 +346,28 @@ cmd_test_solution() {
     log "upstream solution test passed for $tut on $SEL4_PLAT"
 }
 
+# Each platform has its own build directory. evaluation/sel4_qemu.py repeats this.
+image_name() {
+    if [ "$SEL4_PLAT" = pc99 ]; then echo "$1"; else echo "$1-$SEL4_PLAT"; fi
+}
+
 # The sandbox image uses the sources that the tutorials manifest pins.
 # Builds <name>, with any further arguments passed to CMake.
 build_image() {
-    local dir name="$1"
+    local dir name="$1" cross=()
     shift
-    [ "$SEL4_PLAT" = pc99 ] || die "the sandbox image supports only SEL4_PLAT=pc99"
+    case "$SEL4_PLAT" in
+        pc99) ;;
+        bcm2711) cross=(-DCROSS_COMPILER_PREFIX=aarch64-linux-gnu-
+            -DCMAKE_TOOLCHAIN_FILE="$SEL4_WORKSPACE/kernel/gcc.cmake") ;;
+        *) die "the sandbox image supports only SEL4_PLAT=pc99 and bcm2711" ;;
+    esac
     require_fetched
-    dir="$(build_dir "$name")"
+    dir="$(build_dir "$(image_name "$name")")"
     mkdir -p "$dir"
     if [ ! -f "$dir/build.ninja" ]; then
-        (cd "$dir" && cmake -G Ninja -DSEL4_WORKSPACE="$SEL4_WORKSPACE" "$@" \
+        (cd "$dir" && cmake -G Ninja -DSEL4_WORKSPACE="$SEL4_WORKSPACE" \
+            -DAGENTIC_PLATFORM="$SEL4_PLAT" ${cross[@]+"${cross[@]}"} "$@" \
             -C "$REPO_ROOT/sandbox/system/settings.cmake" "$REPO_ROOT/sandbox/system")
     fi
     ninja -C "$dir"
@@ -368,13 +380,13 @@ cmd_sandbox_build() {
 
 cmd_sandbox_simulate() {
     cmd_sandbox_build "$@"
-    cd "$(build_dir sandbox)"
+    cd "$(build_dir "$(image_name sandbox)")"
     ./simulate
 }
 
 cmd_sandbox_check() {
     cmd_sandbox_build "$@"
-    run_check sandbox
+    run_check "$(image_name sandbox)"
 }
 
 cmd_sandbox_scenarios() {
@@ -430,6 +442,7 @@ main() {
         run_in_docker "$@"
     fi
     load_image_env
+    export SEL4_PLAT
     trap restore_ownership EXIT
     shift
     "cmd_${cmd//-/_}" "$@"

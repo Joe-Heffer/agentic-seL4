@@ -11,15 +11,20 @@ permissions:
 
 jobs:
   smoke:
-    name: Build and boot (pc99)
+    name: Build and boot (${{ matrix.plat }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # x86-64, and the reference design's Raspberry Pi 4 (AArch64).
+        plat: [pc99, bcm2711]
     # Official seL4 build image: cross toolchains, CMake/Ninja, QEMU, repo,
     # Python dependencies and the capDL tool. QEMU runs without KVM.
     container: trustworthysystems/camkes:latest
     timeout-minutes: 60
     env:
       SEL4_NATIVE: "1"
-      SEL4_PLAT: pc99
+      SEL4_PLAT: ${{ matrix.plat }}
       # seL4's CMake files do not enable ccache themselves; CMake picks these
       # up when the build directory is configured. Most of the build is the
       # kernel and libraries, which do not change between runs.
@@ -45,8 +50,8 @@ jobs:
         uses: actions/cache@v6
         with:
           path: workspace/.ccache
-          key: ccache-pc99-${{ github.run_id }}
-          restore-keys: ccache-pc99-
+          key: ccache-${{ matrix.plat }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.plat }}-
 
       - name: Cache seL4 source objects
         uses: actions/cache@v6
@@ -60,6 +65,7 @@ jobs:
       # Generates one tutorial, builds it, boots it in QEMU and matches the
       # expected output. Confirms the toolchain, sources and scripts work.
       - name: Official capabilities solution builds and boots
+        if: matrix.plat == 'pc99'
         run: scripts/sel4.sh check capabilities --solution
 
       # The project's own image: monitor, stub supervisor and stub agent.

@@ -418,5 +418,5 @@ The specification, notes and model comment below have been corrected to match th
 * **capDL.** I did not build a system with it.
 * **Hardware.** QEMU does not model caches, so the wipe’s behaviour with caches is argued from the source only.
 * **More than one core.** All kernels had one core. The second option in question 7 depends on that.
-* **Remedies in question 7.** The one that was chosen was not tested on AArch64 with hypervisor support, as in the reference configuration.
+* **Remedies in question 7.** The one that was chosen has since been tested on AArch64 with hypervisor support, on the Raspberry Pi 4 in QEMU (2026-12-26). `W1` to `W5` gave the same results as on the other kernels.
 * **Bounded waits in question 13.** Timer notifications were not tested. The code limits the wait by processor time, without a timer (`W3`, `W4`). It signals a notification bound to the server and reads the answer from a shared page, so the monitor makes no call that could block.

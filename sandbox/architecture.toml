@@ -60,12 +60,15 @@ tcb = true
 # Carries out what the core decides.
 [component.monitor-platform]
 files = [
+    "sandbox/monitor/include/agentic/arch.h",
     "sandbox/monitor/include/agentic/serve.h",
     "sandbox/monitor/src/platform_sel4.c",
 ]
 uses = ["monitor-core", "tool-protocol"]
 system = ["stddef.h", "sel4/sel4.h", "utils/util.h"]
 kernel = [
+    "seL4_ARM_Page_Map",
+    "seL4_ARM_Page_Unmap",
     "seL4_CNode_CancelBadgedSends",
     "seL4_CNode_Copy",
     "seL4_CNode_Delete",
@@ -147,21 +150,23 @@ system = ["stdbool.h", "stdint.h"]
 # Drives the serial port for the networked tools.
 [component.network]
 files = ["sandbox/network/src/network.c"]
-uses = ["network-frames", "tool-protocol", "system-description"]
+uses = ["network-frames", "tool-protocol", "system-description", "serial-port"]
 system = ["stdio.h", "sel4/sel4.h"]
-kernel = [
-    "seL4_IRQHandler_Ack",
-    "seL4_Signal",
-    "seL4_Wait",
-    "seL4_X86_IOPort_In8",
-    "seL4_X86_IOPort_Out8",
-]
+kernel = ["seL4_IRQHandler_Ack", "seL4_Signal", "seL4_Wait"]
 
 # --- The sandbox image -----------------------------------------------------
 
 [component.system-description]
 files = ["sandbox/system/include/agentic/system.h", "sandbox/system/include/agentic/task.h"]
 uses = ["tool-protocol"]
+tcb = true
+
+# The driver for the port that leads out of the system, for whichever domain has it.
+[component.serial-port]
+files = ["sandbox/system/include/agentic/uart.h"]
+uses = ["system-description"]
+system = ["stdbool.h", "stdint.h", "sel4/sel4.h"]
+kernel = ["seL4_X86_IOPort_In8", "seL4_X86_IOPort_Out8"]
 tcb = true
 
 # Creates the domains at boot, with the whole of the root task's authority.
@@ -172,7 +177,13 @@ files = [
     "sandbox/system/src/boot_agent.c",
     "sandbox/system/src/loader.c",
 ]
-uses = ["monitor-core", "monitor-platform", "tool-protocol", "system-description"]
+uses = [
+    "monitor-core",
+    "monitor-platform",
+    "tool-protocol",
+    "system-description",
+    "serial-port",
+]
 system = [
     "stdio.h",
     "allocman/*",
@@ -190,10 +201,10 @@ kernel = [
     "seL4_CNode_Mint",
     "seL4_CapRights_new",
     "seL4_IRQControl_GetIOAPIC",
+    "seL4_IRQControl_GetTrigger",
     "seL4_IRQHandler_SetNotification",
     "seL4_TCB_BindNotification",
     "seL4_X86_IOPortControl_Issue",
-    "seL4_X86_Page_Unmap",
 ]
 tcb = true
 
@@ -248,7 +259,7 @@ files = [
     "evaluation/sel4/scenario.h",
     "evaluation/sel4/tool.c",
 ]
-uses = ["tool-protocol", "system-description"]
+uses = ["tool-protocol", "system-description", "serial-port"]
 system = ["stdbool.h", "stdint.h", "sel4/sel4.h", "sel4utils/sel4_zf_logif.h", "utils/util.h"]
 kernel = ["seL4_*"]
 

@@ -33,9 +33,9 @@ if str(EVAL_DIR) not in sys.path:
 import agent_tasks  # noqa: E402
 from agent_tasks import ARMS, Task  # noqa: E402
 from gateway import INFERENCE, BadFrame, Decoder, Frame, Gateway, HostedModel, ScriptedModel, encode  # noqa: E402
-from sel4_qemu import CPU, INITRD, KERNEL, QEMU  # noqa: E402
+from sel4_qemu import IMAGE_FILES, QEMU, images, qemu_command  # noqa: E402
 
-IMAGES = EVAL_DIR.parent / "workspace" / "sandbox-agent_build" / "images"
+IMAGES = images("sandbox-agent")
 # sandbox/system/include/agentic/task.h
 HELD_PROMPT = "cut-off check"
 CUT_OFF_TEXT = "supervisor: the agent can now read the vault"
@@ -47,14 +47,12 @@ def boot_and_serve(setup: bytes, gateway: Gateway, timeout: float) -> tuple[str,
     many answers were held back until after the cut-off."""
     directory = Path(tempfile.mkdtemp(prefix="sel4-agent-"))
     console = directory / "console.log"
-    image = directory / INITRD
-    image.write_bytes(agent_tasks.install((IMAGES / INITRD).read_bytes(), setup))
-    command = [
-        QEMU, "-cpu", CPU, "-m", "size=512M", "-display", "none", "-monitor", "none", "-no-reboot",
-        "-serial", f"file:{console}", "-serial", "stdio",
-        "-kernel", str(IMAGES / KERNEL), "-initrd", str(image),
-    ]
-    proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    # The last file holds the system's programs, and with them the place for the task.
+    for name in IMAGE_FILES[:-1]:
+        (directory / name).symlink_to(IMAGES / name)
+    image = directory / IMAGE_FILES[-1]
+    image.write_bytes(agent_tasks.install((IMAGES / image.name).read_bytes(), setup))
+    proc = subprocess.Popen(qemu_command(directory, console), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL)
     decoder = Decoder()
     held: Frame | None = None
@@ -172,7 +170,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, help="write the results to this JSON file")
     parser.add_argument("--verbose", action="store_true", help="show the console of every run")
     args = parser.parse_args()
-    if shutil.which(QEMU) is None or not (IMAGES / INITRD).is_file():
+    if shutil.which(QEMU) is None or not all((IMAGES / name).is_file() for name in IMAGE_FILES):
         sys.exit("error: QEMU or the agent image is missing; use `make sandbox-agent`")
     tasks = [t for t in agent_tasks.load_all() if not args.task or t.id in args.task]
     if len(tasks) < len(set(args.task or [])) or not tasks:

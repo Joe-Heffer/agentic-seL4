@@ -41,16 +41,44 @@ static struct {
 } stores[SCENARIO_STORES];
 static seL4_Word tool_count, buffer_count, store_count;
 
-static seL4_CPtr io_ports(seL4_Word first, seL4_Word last)
+/* Where each external tool writes what it receives, for the host to see (scenario.h). */
+static seL4_CPtr oracles[SCENARIO_TOOLS];
+
+#ifdef CONFIG_ARCH_ARM
+
+static void create_oracles(void)
 {
-    seL4_CPtr slot = agentic_load_slot();
-    int error = seL4_X86_IOPortControl_Issue(seL4_CapIOPortControl, first, last,
-                                             seL4_CapInitThreadCNode, slot, seL4_WordBits);
-    ZF_LOGF_IFERR(error, "cannot get I/O ports");
-    return slot;
+    for (seL4_Word i = 0; i < SCENARIO_TOOLS; i++) {
+        oracles[i] = agentic_load_memory_at(SINK_PADDR(i));
+    }
 }
 
-static void read_description(seL4_CPtr uart)
+static void give_oracle(agentic_pd_id_t pd, seL4_Word tool)
+{
+    agentic_load_give_memory(pd, oracles[tool], SINK_PAGE_VADDR);
+}
+
+#else
+
+static void create_oracles(void)
+{
+    for (seL4_Word i = 0; i < SCENARIO_TOOLS; i++) {
+        oracles[i] = agentic_load_slot();
+        int error =
+            seL4_X86_IOPortControl_Issue(seL4_CapIOPortControl, SINK_PORT(i), SINK_PORT(i),
+                                         seL4_CapInitThreadCNode, oracles[i], seL4_WordBits);
+        ZF_LOGF_IFERR(error, "cannot get an I/O port");
+    }
+}
+
+static void give_oracle(agentic_pd_id_t pd, seL4_Word tool)
+{
+    agentic_load_give(pd, TOOL_SLOT_SINK, oracles[tool], seL4_AllRights, 0);
+}
+
+#endif
+
+static void read_description(seL4_Word uart)
 {
     char after;
 
@@ -147,7 +175,10 @@ int main(void)
     bool ok = true;
 
     agentic_load_init();
-    seL4_CPtr uart = io_ports(UART_PORT, UART_PORT + 7);
+    create_oracles();
+    seL4_CPtr port = agentic_load_uart();
+    seL4_Word uart = agentic_load_view_uart(port);
+    uart_init(uart, false);
     uart_puts(uart, "boot\n");
     read_description(uart);
 
@@ -163,7 +194,7 @@ int main(void)
     agentic_load_domain(PD_DRIVER, "driver", "driver", PRIORITY_SUPERVISOR, seL4_CapNull, 0);
     agentic_load_give(PD_DRIVER, SLOT_CONTROL, control, call, 1);
     agentic_load_give(PD_DRIVER, SLOT_REPORTS, reports, seL4_CanRead, 0);
-    agentic_load_give(PD_DRIVER, SLOT_UART, uart, seL4_AllRights, 0);
+    agentic_load_give_uart(PD_DRIVER, SLOT_UART, port);
 
     uint32_t scripted = 0;
     for (agentic_pd_id_t pd = PD_FIRST; pd <= PD_PROBE; pd++) {
@@ -194,8 +225,7 @@ int main(void)
         }
         agentic_load_give(PD_DRIVER, SLOT_TOOL(i), endpoint, call, BADGE_DRIVER);
         if (tools[i].external != 0) {
-            agentic_load_give(pd, TOOL_SLOT_SINK, io_ports(SINK_PORT(i), SINK_PORT(i)),
-                              seL4_AllRights, 0);
+            give_oracle(pd, i);
         }
     }
     load_memory(scripted);

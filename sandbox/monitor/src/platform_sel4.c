@@ -6,6 +6,7 @@
 
 #include <utils/util.h>
 
+#include <agentic/arch.h>
 #include <agentic/platform.h>
 #include <agentic/serve.h>
 #include <agentic/tool.h>
@@ -383,8 +384,7 @@ bool agentic_plat_map(agentic_pd_id_t pd, agentic_object_id_t object, uint32_t r
     if (m->frame == seL4_CapNull || (rights & AGENTIC_RIGHT_READ) == 0) {
         return false;
     }
-    return seL4_X86_Page_Map(m->frame, m->vspace, m->vaddr, write ? seL4_ReadWrite : seL4_CanRead,
-                             seL4_X86_Default_VMAttributes)
+    return agentic_arch_map(m->frame, m->vspace, m->vaddr, write ? seL4_ReadWrite : seL4_CanRead)
            == seL4_NoError;
 }
 
@@ -392,7 +392,7 @@ bool agentic_plat_unmap(agentic_pd_id_t pd, agentic_object_id_t object)
 {
     seL4_CPtr frame = mappings[object][pd].frame;
 
-    return frame != seL4_CapNull && seL4_X86_Page_Unmap(frame) == seL4_NoError;
+    return frame != seL4_CapNull && agentic_arch_unmap(frame) == seL4_NoError;
 }
 
 bool agentic_plat_wipe(agentic_object_id_t object)

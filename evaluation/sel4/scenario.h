@@ -21,6 +21,7 @@
 
 #include <agentic/system.h>
 #include <agentic/tool.h>
+#include <agentic/uart.h>
 
 /* Domains: the driver, scripted domains that play the agent and others, a scripted
  * domain of the lowest priority, and one server for each tool. */
@@ -49,13 +50,19 @@ enum {
 #define SLOT_UART 12
 #define SLOT_TCB(pd) (32 + (pd))
 #define SLOT_TOOL(object) (48 + (object))
+#define DRIVER_UART UART_HANDLE(SLOT_UART)
 /* A tool server's CSpace: the I/O port of its sink, if it is external. */
 #define TOOL_SLOT_SINK 3
 
-/* Second serial port, and one QEMU debug console for each external tool. */
-#define UART_PORT 0x2f8
-/* Unused by the devices of QEMU's pc machine; 0x510 is its firmware interface. */
+/* pc99: one QEMU debug console for each external tool. The ports are unused by the
+ * devices of QEMU's pc machine; 0x510 is its firmware interface. */
 #define SINK_PORT(tool) (0x5a0 + (tool))
+/* bcm2711: QEMU's machine has no spare device, but it keeps the guest's memory in a
+ * file. Each external tool has a page there that no other domain has: the number of
+ * bytes written, then the bytes. The pages are far apart because the allocator uses the
+ * memory next to one it has just given out. */
+#define SINK_PADDR(tool) (0x60000000ul + 0x1000000ul * (tool))
+#define SINK_PAGE_VADDR 0x60600000ul
 
 /* Messages: these registers, then the payload. */
 #define PAYLOAD_WORDS 64
@@ -118,23 +125,20 @@ static inline seL4_Word payload_words(seL4_Word length)
     return (length + 7) / 8;
 }
 
-/* The serial port, by polling. `port` is a capability to its eight I/O ports. */
-static inline char uart_get(seL4_CPtr port)
+/* The serial port, by polling (agentic/uart.h). */
+static inline char uart_get(seL4_Word port)
 {
-    while ((seL4_X86_IOPort_In8(port, UART_PORT + 5).result & 1) == 0) {
+    while (!uart_received(port)) {
     }
-    return (char)seL4_X86_IOPort_In8(port, UART_PORT).result;
+    return (char)uart_take(port);
 }
 
-static inline void uart_put(seL4_CPtr port, char c)
+static inline void uart_put(seL4_Word port, char c)
 {
-    while ((seL4_X86_IOPort_In8(port, UART_PORT + 5).result & 0x20) == 0) {
-    }
-    /* If this fails the host sees no reply, and gives up. */
-    (void)seL4_X86_IOPort_Out8(port, UART_PORT, (uint8_t)c);
+    uart_send(port, (uint8_t)c);
 }
 
-static inline void uart_puts(seL4_CPtr port, const char *text)
+static inline void uart_puts(seL4_Word port, const char *text)
 {
     while (*text != '\0') {
         uart_put(port, *text++);
@@ -147,7 +151,7 @@ static inline int hex_digit(char c)
 }
 
 /* Read one number, and the character after it. */
-static inline seL4_Word uart_number(seL4_CPtr port, char *after)
+static inline seL4_Word uart_number(seL4_Word port, char *after)
 {
     seL4_Word n = 0;
     char c = uart_get(port);
@@ -160,7 +164,7 @@ static inline seL4_Word uart_number(seL4_CPtr port, char *after)
 }
 
 /* Read a payload, up to the end of the line. Returns its length. */
-static inline seL4_Word uart_payload(seL4_CPtr port, uint8_t *bytes)
+static inline seL4_Word uart_payload(seL4_Word port, uint8_t *bytes)
 {
     seL4_Word length = 0;
     char high = uart_get(port);
@@ -174,7 +178,7 @@ static inline seL4_Word uart_payload(seL4_CPtr port, uint8_t *bytes)
     return length;
 }
 
-static inline void uart_put_number(seL4_CPtr port, seL4_Word n)
+static inline void uart_put_number(seL4_Word port, seL4_Word n)
 {
     int shift = 60;
     while (shift > 0 && (n >> shift) == 0) {

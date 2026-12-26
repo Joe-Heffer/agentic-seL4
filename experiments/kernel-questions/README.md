@@ -35,7 +35,7 @@ All are debug kernels, so none is a configuration that the seL4 proofs cover.
 
 ## Results
 
-On 2026-12-24 the first four configurations and both RISC-V ones gave the results in `check_texts.py`, apart from the `T`, `W`, `N`, `S4` and `R` lines. Those were added on 2026-12-25 and ran on the five default configurations, not on RISC-V. `bcm2711` was added on 2026-12-26 and gave the same lines as `zynqmp`. A value of 1 means yes and 0 means no, unless the line says that it counts something.
+On 2026-12-24 the first four configurations and both RISC-V ones gave the results in `check_texts.py`, apart from the `T`, `W`, `N`, `S4` and `R` lines. Those were added on 2026-12-25 and ran on the five default configurations, not on RISC-V. `bcm2711` was added on 2026-12-26. A value of 1 means yes and 0 means no, unless the line says that it counts something.
 
 | Lines | Tests |
 | --- | --- |
@@ -52,4 +52,4 @@ On 2026-12-24 the first four configurations and both RISC-V ones gave the result
 
 As a check on the test itself, removing the wipe made `B7` fail, and removing the unmap made `B6` fail.
 
-`W1` is the control for `W2`: at equal priority the timer lets the other domain run between the monitor’s calls, and at the top priority it does not run. `W1` to `W5` need the timer to take the processor from a thread that never blocks. With hypervisor support on `zynqmp` and `bcm2711` that did not happen in QEMU, so those lines print “not tested” there. I did not find out why. The same board without hypervisor support passes.
+`W1` is the control for `W2`: at equal priority the timer lets the other domain run between the monitor’s calls, and at the top priority it does not run. `W1` to `W5` need the timer to take the processor from a thread that never blocks. On `bcm2711` that needs an [option for QEMU’s interrupt controller](../../docs/running-sel4.md#on-aarch64), which `run.sh` gives, and all five then give the same results as on the other kernels. On `zynqmp` with hypervisor support no interrupt arrives, and those lines print “not tested”. The cause is probably the same, but the image did not boot when QEMU’s ZCU102 was given security extensions. The same board without hypervisor support passes.

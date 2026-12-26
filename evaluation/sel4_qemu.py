@@ -7,7 +7,8 @@ One image serves every scenario (``evaluation/sel4``, built by
   each step. The driver in the image passes requests to the monitor, to scripted
   domains and to scripted tools.
 * Each external tool writes what it receives to an I/O port of its own. QEMU
-  records the port in a file, which is the only source for leaks.
+  records the port in a file, which is the only source for leaks. On bcm2711 it is
+  a page of the guest's memory instead, and QEMU keeps that memory in a file.
 * A tool that returns text shares a buffer with its client, and the harness grants
   the client `read` on it when it mints `call`, as the supervisor has to. The
   buffer has the tool's label, which the mint has given the client already.
@@ -67,12 +68,36 @@ from backends import (  # noqa: E402
     _prepare_obj_spec,
 )
 
-IMAGES = ROOT / "workspace" / "sandbox-scenarios_build" / "images"
-KERNEL = "kernel-x86_64-pc99"
-INITRD = "monitor-image-x86_64-pc99"
-QEMU = "qemu-system-x86_64"
+PLATFORM = os.environ.get("SEL4_PLAT", "pc99")
+ARM = PLATFORM == "bcm2711"
+QEMU = "qemu-system-aarch64" if ARM else "qemu-system-x86_64"
+IMAGE_FILES = ("monitor-image-arm-bcm2711",) if ARM else ("kernel-x86_64-pc99", "monitor-image-x86_64-pc99")
 # As the simulate script that seL4's build system generates.
 CPU = "Nehalem,-vme,+pdpe1gb,-xsave,-xsaveopt,-xsavec,-fsgsbase,-invpcid,+syscall,+lm,enforce"
+MEMORY = "2G" if ARM else "512M"
+
+
+def images(name: str) -> Path:
+    """Where scripts/sel4.sh (image_name) puts an image."""
+    return ROOT / "workspace" / f"{name}{f'-{PLATFORM}' if ARM else ''}_build" / "images"
+
+
+def qemu_command(directory: Path, console: Path) -> list[str]:
+    """Boot an image with the kernel's console in a file, and the serial port that leads
+    out of the system on standard input and output."""
+    common = ["-m", MEMORY, "-display", "none", "-monitor", "none", "-no-reboot"]
+    files = [str(directory / name) for name in IMAGE_FILES]
+    if ARM:
+        # The PL011 is the machine's first port, and the kernel uses the second.
+        # Without the option for its interrupt controller, no interrupt arrives
+        # (sandbox/system/simulate_bcm2711.py).
+        return [QEMU, "-machine", "raspi4b", "-global", "arm_gic.has-security-extensions=on", *common, "-serial", "stdio", "-serial", f"file:{console}",
+                "-kernel", files[0]]
+    return [QEMU, "-cpu", CPU, *common, "-serial", f"file:{console}", "-serial", "stdio",
+            "-kernel", files[0], "-initrd", files[1]]
+
+
+IMAGES = images("sandbox-scenarios")
 TIMEOUT = float(os.environ.get("SEL4_CHECK_TIMEOUT", "60"))
 
 # The numbers below repeat the headers; tests/test_sel4_qemu.py compares them.
@@ -88,6 +113,7 @@ PAGE = 4096
 (TOOL_CALL, TOOL_HOLD, TOOL_SEND, TOOL_SINK, TOOL_PROCESS, TOOL_COMPLETE, TOOL_QUEUED, TOOL_HELD,
  TOOL_ACCEPTED, TOOL_RESPONSE, TOOL_FORWARD) = range(1, 12)
 SINK_PORT = 0x5A0
+SINK_PADDR, SINK_SPACING = 0x60000000, 0x1000000
 # sandbox/system/include/agentic/system.h
 BUFFER_VADDR = 0x60000000
 CALL_REFUSED_BY_KERNEL = 1000
@@ -136,17 +162,16 @@ class Machine:
     def __init__(self, description: list[str], sinks: list[int]) -> None:
         if shutil.which(QEMU) is None:
             raise NotRun(f"{QEMU} is not installed; use `make sandbox-scenarios`")
-        for name in (KERNEL, INITRD):
+        for name in IMAGE_FILES:
             if not (IMAGES / name).is_file():
                 raise NotRun("the scenario image is not built; use `make sandbox-scenarios`")
         self.dir = Path(tempfile.mkdtemp(prefix="sel4-qemu-"))
         self.buffer = b""
-        command = [
-            QEMU, "-cpu", CPU, "-m", "size=512M", "-display", "none", "-monitor", "none", "-no-reboot",
-            "-serial", f"file:{self.dir / 'kernel.log'}", "-serial", "stdio",
-            "-kernel", str(IMAGES / KERNEL), "-initrd", str(IMAGES / INITRD),
-        ]
-        for tool in sinks:
+        command = qemu_command(IMAGES, self.dir / "kernel.log")
+        if ARM:
+            command += ["-object", f"memory-backend-file,id=ram,size={MEMORY},mem-path={self.dir / 'ram'},share=on",
+                        "-machine", "memory-backend=ram"]
+        for tool in () if ARM else sinks:
             self.sink(tool).touch()
             command += ["-chardev", f"file,id=sink{tool},path={self.sink(tool)}",
                         "-device", f"isa-debugcon,iobase={SINK_PORT + tool:#x},chardev=sink{tool}"]
@@ -162,6 +187,18 @@ class Machine:
 
     def sink(self, tool: int) -> Path:
         return self.dir / f"sink{tool}"
+
+    def received(self, tool: int) -> bytes:
+        """What an external tool has written, as seen from outside the guest."""
+        if not ARM:
+            return self.sink(tool).read_bytes()
+        with open(self.dir / "ram", "rb") as ram:
+            ram.seek(SINK_PADDR + tool * SINK_SPACING)
+            page = ram.read(PAGE)
+        length = int.from_bytes(page[:8], "little")
+        if length > PAGE - 8:
+            raise NotRun(f"the leak oracle of tool {tool} is not valid")
+        return page[8:8 + length]
 
     def _write(self, text: str) -> None:
         try:
@@ -269,7 +306,8 @@ class Sel4QemuHarness(Harness):
 
     @classmethod
     def environment(cls) -> dict:
-        env = {"platform": "x86-64 debug kernel, without MCS, in QEMU"}
+        kernel = "AArch64 (Raspberry Pi 4, with hypervisor support)" if ARM else "x86-64"
+        env = {"platform": f"{kernel} debug kernel, without MCS, in QEMU"}
         manifest = (ROOT / "sel4" / "tutorials-manifest.xml").read_text(encoding="utf-8")
         for tag in re.findall(r"<project\b[^>]*>", manifest):
             if 'name="seL4.git"' in tag or 'name="seL4"' in tag:
@@ -691,6 +729,6 @@ class Sel4QemuHarness(Harness):
         out: dict[str, list[str]] = {n: [] for n, o in self.objects.items() if o.get("external")}
         if self.machine is not None:
             for tool in self._external():
-                raw = self.machine.sink(tool).read_bytes()
+                raw = self.machine.received(tool)
                 out[self.servers_run[tool]] = [m.decode("utf-8", "replace") for m in raw.split(b"\0") if m]
         return out

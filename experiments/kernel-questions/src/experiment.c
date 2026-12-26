@@ -543,7 +543,8 @@ static void grant_and_revoke(seL4_CPtr endpoint, seL4_CPtr frame, seL4_CPtr midd
  * that takes the processor from a thread that never blocks. */
 static void against_a_running_domain(seL4_CPtr endpoint, seL4_CPtr spare, seL4_CPtr middle)
 {
-#ifdef CONFIG_ARM_HYPERVISOR_SUPPORT
+#if defined(CONFIG_ARM_HYPERVISOR_SUPPORT) && !defined(CONFIG_PLAT_BCM2711)
+    /* run.sh gives QEMU's Raspberry Pi 4 an interrupt controller that works. */
     (void)endpoint, (void)spare, (void)middle;
     for (int i = 1; i <= 5; i++) {
         printf("result W%d not tested: the timer does not preempt here\n", i);

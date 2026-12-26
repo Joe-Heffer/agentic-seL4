@@ -5,9 +5,9 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# This is a debug kernel for x86-64, chosen for the first implementation because
-# it boots in QEMU. No seL4 integrity or confidentiality proof covers it. The
-# reference design uses AArch64 without MCS (docs/spec/sandbox.md).
+# AGENTIC_PLATFORM is pc99 (x86-64, the first implementation) or bcm2711 (AArch64 on a
+# Raspberry Pi 4, the reference design in docs/spec/sandbox.md). Both are debug kernels
+# without MCS, so no seL4 integrity or confidentiality proof covers either.
 
 include_guard(GLOBAL)
 
@@ -26,9 +26,23 @@ list(
 
 include(application_settings)
 
-set(KernelArch "x86" CACHE STRING "" FORCE)
-set(KernelPlatform "pc99" CACHE STRING "" FORCE)
-set(KernelSel4Arch "x86_64" CACHE STRING "" FORCE)
+set(AGENTIC_PLATFORM "pc99" CACHE STRING "pc99 or bcm2711")
+if(AGENTIC_PLATFORM STREQUAL "pc99")
+  set(KernelArch "x86" CACHE STRING "" FORCE)
+  set(KernelPlatform "pc99" CACHE STRING "" FORCE)
+  set(KernelSel4Arch "x86_64" CACHE STRING "" FORCE)
+elseif(AGENTIC_PLATFORM STREQUAL "bcm2711")
+  # The board and hypervisor setting of configs/AARCH64_bcm2711_verified.cmake, with
+  # the 2 GB of memory that QEMU's raspi4b has.
+  set(RPI4_MEMORY "2048" CACHE STRING "" FORCE)
+  set(KernelArch "arm" CACHE STRING "" FORCE)
+  set(KernelPlatform "bcm2711" CACHE STRING "" FORCE)
+  set(KernelSel4Arch "aarch64" CACHE STRING "" FORCE)
+  set(KernelArmHypervisorSupport ON CACHE BOOL "" FORCE)
+  ApplyData61ElfLoaderSettings(${KernelPlatform} ${KernelSel4Arch})
+else()
+  message(FATAL_ERROR "AGENTIC_PLATFORM must be pc99 or bcm2711")
+endif()
 include(${SEL4_WORKSPACE}/kernel/configs/seL4Config.cmake)
 
 set(KernelRootCNodeSizeBits 16 CACHE STRING "")
