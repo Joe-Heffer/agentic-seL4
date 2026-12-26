@@ -158,15 +158,6 @@ lemma tools_only:
 
 section \<open>Revoking and narrowing\<close>
 
-definition without :: "slot \<Rightarrow> kcap option \<Rightarrow> sys \<Rightarrow> sys" where
-  "without k e s \<equiv> drop_below k (set_kcap k e s)"
-
-lemma without_fields [simp]:
-  "y_taint (without k e s) = y_taint s" "y_next (without k e s) = y_next s" "y_seen (without k e s) = y_seen s"
-  "y_mem (without k e s) = y_mem s" "y_recv (without k e s) = y_recv s" "y_resp (without k e s) = y_resp s"
-  "y_badges (without k e s) = y_badges s" "y_queue (without k e s) = y_queue s" "y_calls (without k e s) = y_calls s"
-  by (simp_all add: without_def drop_below_def set_kcap_def)
-
 lemma without_view [simp]: "yobj_view g L (without k e s) = yobj_view g L s"
   by (simp add: yobj_view_def fun_eq_iff)
 
@@ -180,7 +171,7 @@ lemma without_absent:
   shows "without k None s = s"
 proof -
   have "y_caps (without k None s) p i = y_caps s p i" for p i
-    using no_descendants[OF assms] assms(2) unfolding without_def drop_below_at kcap_at_def
+    using no_descendants[OF assms] assms(2) unfolding without_at kcap_at_def
     by (cases k) (auto split: option.split)
   then show ?thesis by (intro sys.equality) (simp_all add: fun_eq_iff)
 qed
@@ -190,50 +181,16 @@ lemma revoke_eq:
   shows "sup_step g (SRevoke k) s = settle g s (without k None s)"
   using without_absent[OF assms] settle_idle[OF assms] by (cases "kcap_at s k") (simp_all add: without_def)
 
-lemma without_shrinks:
-  assumes "e = None \<or> (\<exists>c c'. kcap_at s k = Some c \<and> e = Some c' \<and> kfewer c c')"
-  shows "shrinks s (without k e s)"
-  unfolding shrinks_def
-proof (intro allI impI)
-  fix p i c' assume "y_caps (without k e s) p i = Some c'"
-  then have "(if (p, i) = k then e else y_caps s p i) = Some c'"
-    unfolding without_def drop_below_at by (auto split: option.splits if_split_asm)
-  then show "\<exists>c. y_caps s p i = Some c \<and> kfewer c c'"
-    using assms by (cases "(p, i) = k") (auto simp: kcap_at_def kfewer_def)
-qed
-
-lemma sys_ok_without:
-  assumes "sys_ok g s" "e = None \<or> (\<exists>c c'. kcap_at s k = Some c \<and> e = Some c' \<and> kfewer c c')"
-  shows "sys_ok g (settle g s (without k e s))"
-proof (cases "kcap_at s k")
-  case None
-  then show ?thesis using assms without_absent[OF assms(1) None] settle_idle[OF assms(1)] by simp
-next
-  case (Some c)
-  then show ?thesis unfolding without_def using assms by (intro sys_ok_drop) auto
-qed
-
-lemma shrinks_holds:
-  assumes "shrinks s t" "holds t p x b r"
-  shows "holds s p x b r"
-proof -
-  obtain k c where c: "y_caps t p k = Some c" "k_obj c = x" "k_badge c = Some b" "r \<in> k_rights c"
-    using assms(2) unfolding holds_def by blast
-  obtain c0 where "y_caps s p k = Some c0" "kfewer c0 c" using shrinksE[OF assms(1) c(1)] .
-  then show ?thesis using c(2-4) unfolding holds_def kfewer_def by (metis subsetD)
-qed
-
 lemma without_consistent:
   assumes low: "ylow g L s t" and ok: "sys_ok g s" "sys_ok g t" and sole: "sole_caller s" "sole_caller t"
     and tight: "tight_config g"
-    and e: "e = None \<or> (\<exists>c c'. kcap_at s k = Some c \<and> e = Some c' \<and> kfewer c c')"
-      "e' = None \<or> (\<exists>c c'. kcap_at t k = Some c \<and> e' = Some c' \<and> kfewer c c')"
+    and e: "weakened s k e" "weakened t k e'"
     and same: "y_taint s (fst k) \<subseteq> L \<Longrightarrow> e' = e"
   shows "ylow g L (settle g s (without k e s)) (settle g t (without k e' t))"
 proof (rule settle_consistent[OF low _ tight ok sys_ok_without[OF ok(1) e(1)] sys_ok_without[OF ok(2) e(2)]
       without_shrinks[OF e(1)] without_shrinks[OF e(2)]])
   have caps: "y_caps (without k e s) p i = y_caps (without k e' t) p i" if p: "y_taint s p \<subseteq> L" for p i
-    using ylow_dom(2)[OF low p] same p unfolding without_def drop_below_at by (cases "(p, i) = k") auto
+    using ylow_dom(2)[OF low p] same p unfolding without_at by (cases "(p, i) = k") auto
   then have "ydom_view L (without k e s) p = ydom_view L (without k e' t) p" for p
     using ylow_domD[OF low, of p] by (auto simp: ydom_view_def fun_eq_iff split: if_splits)
   then show low': "ylow g L (without k e s) (without k e' t)"
@@ -256,13 +213,13 @@ qed simp_all
 lemma without_invisible:
   assumes ok: "sys_ok g s" and sole: "sole_caller s" and tight: "tight_config g"
     and high: "\<not> y_taint s (fst k) \<subseteq> L"
-    and e: "e = None \<or> (\<exists>c c'. kcap_at s k = Some c \<and> e = Some c' \<and> kfewer c c')"
+    and e: "weakened s k e"
     and none: "\<And>p i c. \<lbrakk> y_taint s p \<subseteq> L; y_caps s p i = Some c \<rbrakk> \<Longrightarrow> k \<notin> fst ` set (k_line c)"
   shows "ylow g L s (settle g s (without k e s))"
 proof -
   have less: "shrinks s (without k e s)" by (rule without_shrinks[OF e])
   have caps: "y_caps (without k e s) p i = y_caps s p i" if p: "y_taint s p \<subseteq> L" for p i
-    using none[OF p] p high unfolding without_def drop_below_at by (auto split: option.split)
+    using none[OF p] p high unfolding without_at by (auto split: option.split)
   then have "ydom_view L s p = ydom_view L (without k e s) p" for p
     by (auto simp: ydom_view_def fun_eq_iff)
   then have low: "ylow g L s (without k e s)" by (simp add: ylow_def fun_eq_iff)

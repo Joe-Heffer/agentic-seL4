@@ -372,6 +372,16 @@ proof -
   ultimately show ?thesis using c(1,2) d(1) unfolding client_def by blast
 qed
 
+lemma shrinks_holds:
+  assumes "shrinks s t" "holds t p x b r"
+  shows "holds s p x b r"
+proof -
+  obtain k c where c: "y_caps t p k = Some c" "k_obj c = x" "k_badge c = Some b" "r \<in> k_rights c"
+    using assms(2) unfolding holds_def by blast
+  obtain c0 where "y_caps s p k = Some c0" "kfewer c0 c" using shrinksE[OF assms(1) c(1)] .
+  then show ?thesis using c(2-4) unfolding holds_def kfewer_def by (metis subsetD)
+qed
+
 lemma holds_settle [simp]: "holds (settle g s t) = holds t"
   by (simp add: holds_def fun_eq_iff)
 
@@ -474,31 +484,47 @@ qed simp_all
 lemma sys_ok_raise: "sys_ok g s \<Longrightarrow> sys_ok g (raise g p l s)"
   by (simp add: raise_raised sys_ok_raised)
 
-lemma drop_below_at: "y_caps (drop_below k (set_kcap k e s)) p i =
+text \<open>
+  Take a capability away, or replace it by a weaker one, and remove everything derived
+  from it. Revoking and narrowing both do this and then settle.
+\<close>
+
+definition without :: "slot \<Rightarrow> kcap option \<Rightarrow> sys \<Rightarrow> sys" where
+  "without k e s \<equiv> drop_below k (set_kcap k e s)"
+
+lemma without_fields [simp]:
+  "y_taint (without k e s) = y_taint s" "y_next (without k e s) = y_next s" "y_seen (without k e s) = y_seen s"
+  "y_mem (without k e s) = y_mem s" "y_recv (without k e s) = y_recv s" "y_resp (without k e s) = y_resp s"
+  "y_badges (without k e s) = y_badges s" "y_queue (without k e s) = y_queue s" "y_calls (without k e s) = y_calls s"
+  by (simp_all add: without_def drop_below_def set_kcap_def)
+
+abbreviation weakened :: "sys \<Rightarrow> slot \<Rightarrow> kcap option \<Rightarrow> bool" where
+  "weakened s k e \<equiv> e = None \<or> (\<exists>c c'. kcap_at s k = Some c \<and> e = Some c' \<and> kfewer c c')"
+
+lemma without_at: "y_caps (without k e s) p i =
     (case (if (p, i) = k then e else y_caps s p i) of None \<Rightarrow> None
       | Some c \<Rightarrow> if k \<in> fst ` set (k_line c) then None else Some c)"
-  unfolding drop_below_def set_kcap_def by (cases k) auto
+  unfolding without_def drop_below_def set_kcap_def by (cases k) auto
 
-lemma drop_shrinks:
-  assumes c: "kcap_at s k = Some c" and e: "e = None \<or> (\<exists>c'. e = Some c' \<and> kfewer c c')"
-  shows "shrinks s (drop_below k (set_kcap k e s))"
+lemma without_shrinks:
+  assumes e: "weakened s k e"
+  shows "shrinks s (without k e s)"
   unfolding shrinks_def
 proof (intro allI impI)
-  fix p i c' assume "y_caps (drop_below k (set_kcap k e s)) p i = Some c'"
+  fix p i c' assume "y_caps (without k e s) p i = Some c'"
   then have "(if (p, i) = k then e else y_caps s p i) = Some c'"
-    unfolding drop_below_at by (auto split: option.splits if_split_asm)
+    unfolding without_at by (auto split: option.splits if_split_asm)
   then show "\<exists>c. y_caps s p i = Some c \<and> kfewer c c'"
-    using c e by (cases "(p, i) = k") (auto simp: kcap_at_def kfewer_def)
+    using e by (cases "(p, i) = k") (auto simp: kcap_at_def kfewer_def)
 qed
 
-lemma sys_ok_drop:
-  assumes ok: "sys_ok g s" and c: "kcap_at s k = Some c"
-    and e: "e = None \<or> (\<exists>c'. e = Some c' \<and> kfewer c c')"
-  shows "sys_ok g (settle g s (drop_below k (set_kcap k e s)))"
+lemma sys_ok_without:
+  assumes ok: "sys_ok g s" and e: "weakened s k e"
+  shows "sys_ok g (settle g s (without k e s))"
 proof -
-  let ?t = "drop_below k (set_kcap k e s)"
-  note at = drop_below_at[of k e s]
-  have less: "shrinks s ?t" by (rule drop_shrinks[OF c e])
+  let ?t = "without k e s"
+  note at = without_at[of k e s]
+  have less: "shrinks s ?t" by (rule without_shrinks[OF e])
   moreover have "lines_ok ?t"
     unfolding lines_ok_def
   proof (intro allI impI, elim conjE)
@@ -517,10 +543,10 @@ proof -
   proof -
     obtain c0 where "y_caps s q i = Some c0" "kfewer c0 c'" using shrinksE[OF less c'(1)] .
     then show ?thesis using sys_ok_cap(4)[OF ok, of q i c0] outbound_mono[OF c'(2), of "k_rights c0"]
-      by (simp add: kfewer_def drop_below_def set_kcap_def)
+      by (simp add: kfewer_def)
   qed
   ultimately show ?thesis
-    by (intro sys_ok_settle[OF ok]) (simp_all add: drop_below_def set_kcap_def)
+    by (intro sys_ok_settle[OF ok]) simp_all
 qed
 
 lemma add_kcap_fields [simp]:
@@ -762,10 +788,10 @@ next
 next
   case (SNarrow k R)
   then show ?thesis using ok
-    by (auto split: option.split intro!: sys_ok_drop simp: kfewer_def)
+    by (auto split: option.split intro!: sys_ok_without[unfolded without_def] simp: kfewer_def)
 next
   case (SRevoke k)
-  then show ?thesis using ok by (auto split: option.split intro!: sys_ok_drop)
+  then show ?thesis using ok by (auto split: option.split intro!: sys_ok_without[unfolded without_def])
 next
   case (STaint p l)
   then show ?thesis using sys_ok_raise[OF ok] by simp
@@ -1038,12 +1064,10 @@ lemma private_same:
   shows "private_badges g t"
   by (rule private_less[OF assms(1) shrinks_refl[OF assms(2)] _ assms(4)]) (simp add: assms(3))
 
-lemma private_drop:
-  assumes "private_badges g s" "kcap_at s k = Some c" "e = None \<or> (\<exists>c'. e = Some c' \<and> kfewer c c')"
-  shows "private_badges g (settle g s (drop_below k (set_kcap k e s)))"
-proof (rule private_settle, rule private_less[OF assms(1)])
-  show "shrinks s (drop_below k (set_kcap k e s))" by (rule drop_shrinks[OF assms(2,3)])
-qed (simp_all add: drop_below_def set_kcap_def)
+lemma private_without:
+  assumes "private_badges g s" "weakened s k e"
+  shows "private_badges g (settle g s (without k e s))"
+  by (rule private_settle, rule private_less[OF assms(1) without_shrinks[OF assms(2)]]) simp_all
 
 lemma private_raises: "private_badges g s \<Longrightarrow> private_badges g (fold (\<lambda>p. raise g p l) ps s)"
   by (induction ps arbitrary: s) (simp_all add: private_raise)
@@ -1076,10 +1100,10 @@ next
   then show ?thesis using s private_mint[OF s, of b x "{Call}" p] by simp
 next
   case (SNarrow k R)
-  then show ?thesis using s by (auto split: option.split intro!: private_drop simp: kfewer_def)
+  then show ?thesis using s by (auto split: option.split intro!: private_without[unfolded without_def] simp: kfewer_def)
 next
   case (SRevoke k)
-  then show ?thesis using s by (auto split: option.split intro!: private_drop)
+  then show ?thesis using s by (auto split: option.split intro!: private_without[unfolded without_def])
 next
   case (STaint p l)
   then show ?thesis using private_raise[OF s] by simp
