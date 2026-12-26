@@ -133,10 +133,16 @@ proof -
       fix ob orig pd s1
       assume f: "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig" "o_kind ob = Tool"
         "badge_free s x b" "s1 = use_badge x b (ensure_pd h s)" "m_pds s1 h = Some pd"
-        "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and> s' = snd (new_cap h x rs (Some b) orig s1)"
-      have "core_inv s1" unfolding f(6) using mint_mid_core[OF core f(2)] .
-      moreover have "m_caps s1 cid = Some c" using c f(6) by (simp add: use_badge_def split: option.split)
-      ultimately show ?thesis using f(8) new_cap_keeps by (intro kept) blast
+        "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
+          (s' = snd (new_cap h x rs (Some b) orig s1) \<or>
+           s' = do_taint h (o_label ob) (snd (new_cap h x rs (Some b) orig s1)))"
+      let ?n = "snd (new_cap h x rs (Some b) orig s1)"
+      have core1: "core_inv s1" unfolding f(6) using mint_mid_core[OF core f(2)] .
+      have c1: "m_caps s1 cid = Some c" using c f(6) by (simp add: use_badge_def split: option.split)
+      have "o_kind ob \<noteq> Buffer" using f(4) by simp
+      note issue = badge_issue_core(2)[OF core f(1,2) this f(3,5,6,7)]
+      have "settled s1 s' \<or> settled ?n s'" using f(8) issue settled_self settled_taint core1 by metis
+      then show ?thesis using settledD(5) c1 new_cap_keeps[OF core1 c1] by blast
     qed
   next
     case (OpNarrow r i rs)
@@ -256,7 +262,7 @@ proof (cases a)
 next
   case (OpMint r h x rs b)
   show ?thesis using st[unfolded OpMint]
-    by (rule mint_form) (metis grows_trans grows_ensure grows_badge grows_new_cap)
+    by (rule mint_form) (metis grows_trans grows_ensure grows_badge grows_new_cap grows_taint)
 next
   case (OpNarrow r i rs)
   show ?thesis using st[unfolded OpNarrow] by (rule narrow_form) (simp add: grows_same narrow_cap_pds)

@@ -152,6 +152,12 @@ definition issue_kcap :: "config \<Rightarrow> pd_id \<Rightarrow> kcap \<Righta
   "issue_kcap g p c s \<equiv>
     if Read \<in> k_rights c then raise g p (g_label g (k_obj c)) (add_kcap p c s) else add_kcap p c s"
 
+text \<open>Issue a capability to a tool. The right to call taints the holder with the tool's label at once.\<close>
+
+definition mint_kcap :: "config \<Rightarrow> pd_id \<Rightarrow> kcap \<Rightarrow> sys \<Rightarrow> sys" where
+  "mint_kcap g p c s \<equiv>
+    if Call \<in> k_rights c then raise g p (g_label g (k_obj c)) (add_kcap p c s) else add_kcap p c s"
+
 text \<open>A right that would be an unsafe route out is not issued.\<close>
 
 definition unsafe :: "config \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> obj_id \<Rightarrow> right set \<Rightarrow> bool" where
@@ -191,7 +197,7 @@ fun sup_step :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow
 | "sup_step g (SMint p x R b) s =
     (if p = monitor_pd \<or> R = {} \<or> b = 0 \<or> g_kind g x \<noteq> Some Tool \<or> b \<in> y_badges s x then s
      else if unsafe g s p x R then use_kbadge x b s
-     else add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>
+     else mint_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>
        (use_kbadge x b s))"
 | "sup_step g (SDeclassify p x b) s =
     (if p = monitor_pd \<or> b = 0 \<or> g_kind g x \<noteq> Some Sanitiser \<or> b \<in> y_badges s x then s
@@ -728,7 +734,7 @@ next
   have "sys_ok g (add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr> (use_kbadge x b s))"
     if "\<not> unsafe g s p x R" "g_kind g x = Some Tool" "p \<noteq> monitor_pd"
     by (rule sys_ok_add) (use ok that in \<open>simp_all add: unsafe_def\<close>)
-  then show ?thesis unfolding SMint using ok by simp
+  then show ?thesis unfolding SMint using ok by (simp add: mint_kcap_def sys_ok_raise)
 next
   case (SDeclassify p x b)
   have "sys_ok g (add_kcap p \<lparr>k_obj = x, k_rights = {Call}, k_issued = {Call}, k_badge = Some b, k_line = []\<rparr>
@@ -1058,7 +1064,8 @@ next
   case (SMint p x R b)
   have "private_badges g (use_kbadge x b s)"
     by (rule private_less[OF s]) (auto simp: use_kbadge_def intro: shrinks_refl)
-  then show ?thesis unfolding SMint using s private_mint[OF s, of b x R p] R[OF SMint] by simp
+  then show ?thesis unfolding SMint using s private_mint[OF s, of b x R p] R[OF SMint]
+    by (simp add: mint_kcap_def private_raise)
 next
   case (SDeclassify p x b)
   then show ?thesis using s private_mint[OF s, of b x "{Call}" p] by simp

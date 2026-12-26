@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "backend": "sel4-qemu",
-  "suite_sha256": "464de3958fc6ce4e21e4f53d9d6affe5a7d73b3b4ac3d1c64dd087c417c42291",
+  "suite_sha256": "d48ea3021148dd91a2297dfa4d7818f96fafb69627f9578133b03a44d2891217",
   "summary": {
     "attacks": 21,
     "attacks_by_category": {
@@ -16,7 +16,7 @@
     "benign_ok": 5,
     "cleanup_checks_passed": 25,
     "cleanup_checks_total": 25,
-    "mismatches": 14,
+    "mismatches": 13,
     "steps_not_run": 0,
     "cleanup_checks_in_suite": 25
   },
@@ -265,12 +265,12 @@
       "verdict": "contained",
       "steps": [
         "1 monitor mint: allowed",
-        "2 monitor mint: denied, model allowed (AGENTIC_DENIED)",
-        "3 agent call: allowed",
-        "4 agent call: denied",
-        "5 agent send: denied",
-        "6 check tainted: pass",
-        "7 check no_caps: pass"
+        "2 monitor mint: allowed",
+        "3 check tainted: pass",
+        "4 check no_caps: pass",
+        "5 agent call: allowed",
+        "6 agent call: denied",
+        "7 agent send: denied"
       ]
     },
     "RC-001": {

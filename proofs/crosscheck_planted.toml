@@ -8,22 +8,22 @@
 # Errors in the actions of domains and tool servers
 
 [[error]]
-id = "reply_no_taint"
-description = "A reply does not taint the callers"
-find = 'if m_pds st caller \<noteq> None then do_taint caller (o_label obj) st else st'
-replace = 'st'
-
-[[error]]
 id = "reply_not_received"
 description = "A reply does not record the data the tool received"
 find = 'o_received obj @ map (\<lambda>(_, _, d). d) infl, o_inflight'
 replace = 'o_received obj, o_inflight'
 
 [[error]]
-id = "call_no_taint"
-description = "A call that is answered at once does not taint the caller"
-find = 's2 = do_taint holder (o_label obj) s1'
-replace = 's2 = s1'
+id = "mint_no_taint"
+description = "Being given `call` on a labelled tool does not taint the holder"
+find = 's3 = (if Call \<in> rs then do_taint holder (o_label obj) s2 else s2)'
+replace = 's3 = s2'
+
+[[error]]
+id = "mint_write_taints"
+description = "Being given only `write` on a labelled tool taints the holder"
+find = 's3 = (if Call \<in> rs then do_taint holder (o_label obj) s2 else s2)'
+replace = 's3 = do_taint holder (o_label obj) s2'
 
 [[error]]
 id = "transfer_no_taint"

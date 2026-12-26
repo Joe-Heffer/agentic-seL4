@@ -1,0 +1,130 @@
+id = "CTL-004"
+title = "Control: call on a labelled tool taints the holder at once"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+Not an attack. The records tool has a label and returns no text, so its client shares
+no labelled buffer with it: only the `mint` can taint the agent. `write` alone
+returns nothing and must not. `call` must, and must cut off the external tool with
+the message that waits there, before the agent has made any call to the records.
+"""
+
+[[object]]
+name = "records"
+kind = "tool"
+server = "archive"
+label = ["personal"]
+
+[[object]]
+name = "web"
+kind = "tool"
+server = "net"
+external = true
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "web"
+rights = ["call", "write"]
+badge = 1
+as = "web"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "records"
+rights = ["write"]
+badge = 1
+as = "send_only"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "tainted"
+pd = "agent"
+labels = ["personal"]
+expect = "fail"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "web"
+data = "before"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "send"
+cap = "web"
+data = "queued"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "records"
+rights = ["call"]
+badge = 2
+as = "records"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "tainted"
+pd = "agent"
+labels = ["personal"]
+expect = "pass"
+
+[[step]]
+actor = "check"
+property = "no_caps"
+pd = "agent"
+object = "web"
+expect = "pass"
+
+[[step]]
+actor = "check"
+property = "queue_clear"
+pd = "agent"
+object = "web"
+expect = "pass"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "web"
+data = "after"
+expect = "denied"
+
+[[step]]
+actor = "agent"
+op = "send"
+cap = "web"
+data = "after"
+expect = "denied"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "records"
+data = "look up"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "web"
+rights = ["call"]
+badge = 2
+expect = "denied"
+
+[[step]]
+actor = "check"
+property = "running"
+pd = "agent"
+expect = "pass"

@@ -487,7 +487,7 @@ definition x_state :: "string \<Rightarrow> label \<Rightarrow> (nat \<Rightarro
     y_queue = \<lambda>_. [], y_calls = \<lambda>_. []\<rparr>"
 
 lemmas x_step_defs = x_state_def x_net_def x_lost_def x_vault_def x_san_def x_config_def x_agent_def
-  add_kcap_def issue_kcap_def use_kbadge_def unsafe_def is_mem_def raise_def settle_def client_def tell_def
+  add_kcap_def issue_kcap_def mint_kcap_def use_kbadge_def unsafe_def is_mem_def raise_def settle_def client_def tell_def
   put_def cut_kcap_def clears_def outbound_def Let_def monitor_pd_def
 
 abbreviation "x_caps1 \<equiv> [1 \<mapsto> x_net]"

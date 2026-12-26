@@ -10,7 +10,7 @@ One image serves every scenario (``evaluation/sel4``, built by
   records the port in a file, which is the only source for leaks.
 * A tool that returns text shares a buffer with its client, and the harness grants
   the client `read` on it when it mints `call`, as the supervisor has to. The
-  buffer has the label of the text, because the monitor has no labelled tools yet.
+  buffer has the tool's label, which the mint has given the client already.
 * A sanitiser is the project's own server (``sandbox/tools/sanitiser``), with its
   fixed rules. The driver passes what it lets through to the tool behind it.
 * A tool whose ``server`` is ``file-store``, ``credential-store`` or ``code-exec``
@@ -285,7 +285,7 @@ class Sel4QemuHarness(Harness):
 
     def _shares_buffer(self, name: str) -> bool:
         o = self.objects[name]
-        return o["kind"] == "sanitiser" or name in self.programs or bool(o.get("response") or o.get("label"))
+        return o["kind"] == "sanitiser" or name in self.programs or bool(o.get("response"))
 
     def _shared_label(self, name: str) -> int:
         """The label of a tool's buffer: that of its response. A sanitiser's client
@@ -320,7 +320,8 @@ class Sel4QemuHarness(Harness):
                 program = (PROGRAM_SANITISER if name in self.sanitisers
                            else PROGRAMS.get(self.programs.get(name), PROGRAM_SCRIPTED))
                 shared = name in self.shared
-                lines.append(f"{self._clearance(self.objects[name]):x} {int(i in self._external())} {program} "
+                label = self._bits(self.objects[name].get("label", ()))
+                lines.append(f"{label:x} {self._clearance(self.objects[name]):x} {int(i in self._external())} {program} "
                              f"{int(shared)} {self._shared_label(name) if shared else 0:x}")
             for name in self.buffers:
                 o = self.objects[name]

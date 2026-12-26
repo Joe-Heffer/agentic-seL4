@@ -429,8 +429,9 @@ definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret
                 Some pd \<Rightarrow>
                   if (Write \<in> rs \<or> Call \<in> rs) \<and> \<not> admits obj (p_taint pd) then Some (RetDenied, s1)
                   else
-                    let (cid, s2) = new_cap holder oid rs (Some b) orig s1
-                    in Some (RetCap cid, s2)
+                    let (cid, s2) = new_cap holder oid rs (Some b) orig s1;
+                        s3 = (if Call \<in> rs then do_taint holder (o_label obj) s2 else s2)
+                    in Some (RetCap cid, s3)
               | None \<Rightarrow> None)
         | _ \<Rightarrow> None)
 

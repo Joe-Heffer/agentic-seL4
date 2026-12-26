@@ -54,8 +54,8 @@ int main(void)
     }
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, LABEL_CREDENTIALS,
                                   AGENTIC_LABEL_ALL, PD_FS);
-    /* Tools have an empty label until `mint` taints the callers of labelled tools
-     * (docs/spec/sandbox.md, question 10). */
+    /* A label on a tool taints whoever is minted `call` on it. These return nothing
+     * labelled in a reply, so they have none. */
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, 0, PD_FILE_STORE);
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, 0, PD_FS);
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_SANITISER, 0, AGENTIC_LABEL_ALL,

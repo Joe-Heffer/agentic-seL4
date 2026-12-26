@@ -166,6 +166,11 @@ definition issue_kcap :: "config \<Rightarrow> pd_id \<Rightarrow> kcap \<Righta
     if Read \<in> k_rights c then raise g p (g_label g (k_obj c)) (add_kcap p c s) else add_kcap p c s"
 
 [Agentic_Flow_System]
+definition mint_kcap :: "config \<Rightarrow> pd_id \<Rightarrow> kcap \<Rightarrow> sys \<Rightarrow> sys" where
+  "mint_kcap g p c s \<equiv>
+    if Call \<in> k_rights c then raise g p (g_label g (k_obj c)) (add_kcap p c s) else add_kcap p c s"
+
+[Agentic_Flow_System]
 definition unsafe :: "config \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> obj_id \<Rightarrow> right set \<Rightarrow> bool" where
   "unsafe g s p x R \<equiv> outbound R \<and> \<not> clears (g_clear g x) (y_taint s p)"
 
@@ -205,7 +210,7 @@ fun sup_step :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow
 | "sup_step g (SMint p x R b) s =
     (if p = monitor_pd \<or> R = {} \<or> b = 0 \<or> g_kind g x \<noteq> Some Tool \<or> b \<in> y_badges s x then s
      else if unsafe g s p x R then use_kbadge x b s
-     else add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>
+     else mint_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>
        (use_kbadge x b s))"
 | "sup_step g (SDeclassify p x b) s =
     (if p = monitor_pd \<or> b = 0 \<or> g_kind g x \<noteq> Some Sanitiser \<or> b \<in> y_badges s x then s

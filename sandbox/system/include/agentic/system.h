@@ -25,9 +25,9 @@ enum {
     PD_COUNT
 };
 
-/* Objects. Buffers and stores carry fixed labels. Tools carry no label yet
- * (question 10 `mint` tainting is follow-up work); credential-store delivers
- * secrets solely through its LABEL_CREDENTIALS per-client buffers. */
+/* Objects. Each carries a fixed label. It is empty for every tool here, since none
+ * returns labelled data in a reply: credential-store delivers secrets solely
+ * through its LABEL_CREDENTIALS per-client buffers. */
 enum {
     OBJECT_SHM,
     OBJECT_FILES,
