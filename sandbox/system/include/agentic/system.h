@@ -22,8 +22,13 @@ enum {
     PD_SANITISER,
     PD_CREDENTIAL_STORE,
     PD_CODE_EXEC,
-    PD_COUNT
+    PD_CROWD, /* the first of several clients that use one tool at once */
+    PD_COUNT = PD_CROWD + 4
 };
+#define CROWD (PD_COUNT - PD_CROWD)
+
+/* Endpoint capabilities that can be live at once, for the whole system. */
+#define ENDPOINT_GRANTS 40
 
 /* Objects. Buffers and stores carry fixed labels. Tools carry no label yet
  * (question 10 `mint` tainting is follow-up work); credential-store delivers
@@ -97,6 +102,8 @@ enum {
     CMD_NOTHING = 1,
     CMD_COUNT_CAPS, /* how many slots of its CSpace are full */
     CMD_COPY_CAP,   /* slot -> the kernel's error, or 0 if it was copied */
+    CMD_PASS_CAP,   /* slot: calls it and sends the same capability along */
+    CMD_SERVE_CAPS, /* answer one request -> how many capabilities came with it */
     CMD_READ,       /* address -> value */
     CMD_WRITE,      /* address, value */
     CMD_CALL,       /* slot, argument, request number -> value, then status */

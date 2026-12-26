@@ -33,11 +33,15 @@ The root task creates the domains, then becomes the monitor. The supervisor carr
 3. The agent and a second client are each given access. Both read a file. The agent cannot copy its capability.
 4. The agent’s call is in flight when another of its capabilities is revoked. The call is repeated, and the file store carries it out once.
 5. The agent’s access is revoked while a call is in flight. The call is abandoned and not repeated, later calls fail, and the agent still runs. The second client still has access.
-6. A request that is waiting in the queue of a second tool is not delivered after a revocation.
+6. A request that is waiting in the queue of a second tool is not delivered after a revocation. A capability that the agent sends along with a request does not arrive.
 7. A `mint` that fails half-way leaves nothing behind, in the monitor or in the client’s `call` slot.
 8. A tool server that does not answer makes the clean-up fail, and the client stays stopped. The same server can answer the next clean-up.
 9. `file-store` transfers workspace files through separate per-client buffers; revoking one client’s buffer wipes it while leaving the other client’s buffer intact.
-10. `code-exec` runs a bounded imperative program in its own domain, refuses an infinite loop via step fuel, aborts an in-flight call on revocation, and wipes its input/output buffer on revoke.
+10. `code-exec` runs a bounded imperative program in its own domain, refuses an infinite loop via step fuel, aborts an in-flight call on revocation, and wipes its input/output buffer on revoke. Four more clients then hold 28 capabilities to it, each with a call in flight:
+    * Revoking one capability stops that client’s call. The other three calls stay in flight.
+    * Revoking a capability that the client’s call does not use leaves the call in flight.
+    * One `taint` takes six capabilities from a client and stops its call. The two clients that are left get their answers.
+    * Before this, the four have requests queued at the idle tool. Revoking one client’s capability drops its request only.
 11. `credential-store` writes labelled secrets only to its `LABEL_CREDENTIALS` per-client buffer (never in reply registers); granting that buffer taints the client and automatically cuts off `code-exec`, and revoking aborts held calls and faults later reads. What a client can learn about other clients’ calls also comes only through a labelled buffer.
 12. Persistent stores (`AGENTIC_KIND_STORE`) refuse write-only grants, allow concurrent readers without eviction or wipe on revoke, support narrowing and taint cut-off (keeping read), and fault after revocation while keeping contents.
 13. Narrowing a tool capability refuses to add or restore rights, aborts an in-flight call when `call` is removed, and keeps one-way `send` working when narrowed to `write`. Narrowing to `write` while a call is in flight removes the `call` slot, so the restarted call fails and the agent stays running. An agent that calls through its `send` slot instead stops itself until the capability is revoked.
