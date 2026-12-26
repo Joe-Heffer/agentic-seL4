@@ -111,6 +111,48 @@ class Revoke(unittest.TestCase):
             with self.assertRaises(Denied):
                 m.read(holder, c)
 
+    def test_revoke_with_many_descendants_and_calls_in_flight(self):
+        # Copies of copies in two domains. Only the model allows them: on seL4 no
+        # domain can copy a capability (docs/spec/sandbox.md, "Copies").
+        for op in ("revoke", "narrow"):
+            m = system()
+            m.add_object(Obj("pipe", "tool", server="accomplice"))
+            root = m.mint("agent", "fs", {"write", "call"}, badge=3)
+            via = m.mint("agent", "pipe", {"grant"}, badge=1)
+            other = m.mint("other", "fs", {"write", "call"}, badge=4)
+            m.send("other", other, "other queued")
+            m.call("other", other, "other call", hold=True)
+            tree = [("agent", root)]
+            for i in range(200):
+                # A chain for the first half, then copies of any member.
+                holder, source = tree[-1 if i < 100 else (i * 37) % len(tree)]
+                if holder == "agent" and i % 5 == 4:
+                    m.transfer(holder, source, via, "accomplice")
+                    tree.append(("accomplice", m.pds["accomplice"].inbox[-1]))
+                    source = tree[-2][1] if tree[-2][0] == "agent" else root
+                    tree.append(("agent", m.copy("agent", source)))
+                else:
+                    tree.append((holder, m.copy(holder, source)))
+            self.assertGreater(sum(h == "accomplice" for h, _ in tree), 10)
+            for holder, cap in tree:
+                m.send(holder, cap, "queued")
+                m.call(holder, cap, "call", hold=True)
+            m.assert_invariants()
+
+            if op == "revoke":
+                m.revoke(root)
+            else:
+                m.narrow(root, set())
+            for holder, cap in tree:
+                with self.assertRaises(Denied):
+                    m.call(holder, cap, "again")
+            for pd in ("agent", "accomplice"):
+                self.assertTrue(m.check("running", pd=pd))
+                self.assertTrue(m.check("no_caps", pd=pd, obj="fs"))
+            self.assertEqual([b for b, _, _ in m.objects["fs"].queue], [4])
+            self.assertEqual([b for b, _, _ in m.objects["fs"].inflight], [4])
+            m.assert_invariants()
+
     def test_revoke_unmaps_and_zeroes_shared_buffer(self):
         m = system()
         cap = m.grant("agent", "shm", {"read", "write"})

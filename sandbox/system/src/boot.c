@@ -23,7 +23,6 @@
 /* Below the others, so that when it runs, they have all blocked. The check relies
  * on this to know that a call has been made. */
 #define PRIORITY_NEXT_CLIENT (PRIORITY_AGENT - 1)
-#define ENDPOINT_GRANTS 4 /* live at once, for the whole system */
 
 static struct agentic_monitor monitor;
 
@@ -39,6 +38,7 @@ int main(void)
         "supervisor",   "agent",        "next client",      "narrow client",
         "spare client", "store client", "cred client",      "fs",
         "file-store",   "sanitiser",    "credential-store", "code-exec",
+        "crowd 0",      "crowd 1",      "crowd 2",          "crowd 3",
     };
     const seL4_CapRights_t receive = seL4_CanRead;
     const seL4_CapRights_t send = seL4_CanWrite;

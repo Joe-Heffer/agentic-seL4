@@ -4,6 +4,8 @@
 # The sequence is in sandbox/supervisor/src/main.c. It covers:
 #   * file-store grant, call, revoke, queued request, silent server;
 #   * file-store per-client buffers and wipe on revoke;
+#   * an attempt to pass a capability on;
+#   * many grants of one tool, with requests queued and calls in flight from four clients;
 #   * code-exec bounded interpreter, fuel limit, abort and buffer wipe;
 #   * credential-store buffer-only delivery, automatic taint cut-off and abort;
 #   * monitor stores: concurrent readers, no wipe, narrow, taint cut-off, persistence;
@@ -43,11 +45,14 @@ next client: runs: 0x0
 fs: queued requests delivered: 0x1
 agent: its queued call: tool status 0, value 0x0
 next client: runs: 0x0
+fs: capabilities that came with a request: 0x0
+agent: tried to pass a capability on: 0x0
+next client: runs: 0x0
 supervisor: revoke with a request queued: status 0, value 0
 fs: queued requests delivered after revoke: 0x0
 agent: its queued call after revoke: no such capability, kernel error 2
 agent: still runs: 0x0
-supervisor: mints that failed part-way: 5
+supervisor: mints that failed part-way: 41
 fs: calls after them: no such capability, kernel error 2
 supervisor: mint after them: status 0, value 1
 supervisor: revoke, server silent: status 6, value 0
@@ -82,6 +87,39 @@ supervisor: revoke code-exec in flight: status 0, value 0
 agent: code-exec aborted: no such capability, kernel error 2
 next client: code-exec waiting after revoke: tool status 0, value 0x0
 agent: runs after code-exec abort: 0x0
+supervisor: crowd mints: 32, last slot 8
+next client: runs once the crowd has queued: 0x0
+supervisor: revoke one of the queued: status 0, value 0
+fs: requests of the others delivered: 0x3
+crowd 0: its queued call: no such capability, kernel error 2
+crowd 1: its queued call: tool status 0, value 0x0
+crowd 2: its queued call: tool status 0, value 0x0
+crowd 3: its queued call: tool status 0, value 0x0
+supervisor: revoke the idle tool: status 0, value 0
+fs: requests delivered: 0x0
+supervisor: revoke the idle tool: status 0, value 0
+fs: requests delivered: 0x0
+supervisor: revoke the idle tool: status 0, value 0
+fs: requests delivered: 0x0
+next client: crowd calls waiting: tool status 0, value 0x4
+supervisor: revoke one of them: status 0, value 0
+crowd 0: its call in flight: no such capability, kernel error 2
+next client: crowd calls after revoke: tool status 0, value 0x3
+crowd 0: capabilities held: 0xf
+supervisor: revoke another capability of crowd 1: status 0, value 0
+next client: crowd calls after another: tool status 0, value 0x3
+supervisor: taint crowd 1: status 0, value 1
+crowd 1: its call in flight: no such capability, kernel error 2
+next client: crowd calls after taint: tool status 0, value 0x2
+crowd 1: capabilities held: 0x3
+crowd 2: its call is answered: tool status 0, value 0x2a
+crowd 3: its call is answered: tool status 0, value 0x2a
+next client: crowd calls answered: tool status 0, value 0x2
+supervisor: crowd revocations: 26
+crowd: capabilities held at the end: 0x3
+crowd: capabilities held at the end: 0x3
+crowd: capabilities held at the end: 0x3
+crowd: capabilities held at the end: 0x3
 supervisor: revoke code-exec buf0: status 0, value 0
 supervisor: regrant code-exec buf0: status 0, value 10
 agent: code-exec buf0 wiped: 0x0
