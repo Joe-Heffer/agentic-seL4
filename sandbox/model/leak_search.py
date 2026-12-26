@@ -8,14 +8,12 @@ secret reached it, and the run is reported as a leak.
 
 This is a test, not a proof: finding nothing shows only that these runs did not leak.
 
-A leak is known when a call is in flight and another domain also holds the
-capability behind it. Clean-up goes by badge, so the other domain decides whether
-the call survives. Runs are abandoned when they reach such a state, unless
---shared-calls is given.
+Most runs start with a call in flight whose capability another domain holds too.
+Clean-up goes by badge, so the other domain decides whether the call survives (see
+"Shared call capabilities" in docs/spec/proofs.md).
 
     python3 sandbox/model/leak_search.py                  # exit 0: none found, 1: leak
-    python3 sandbox/model/leak_search.py --shared-calls   # finds the known leak
-    python3 sandbox/model/leak_search.py --shared-calls --replay 1202
+    python3 sandbox/model/leak_search.py --replay 7       # show one pair
 """
 
 from __future__ import annotations
@@ -28,7 +26,6 @@ import sys
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from functools import partial
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -55,7 +52,7 @@ class System:
 
 @dataclass
 class Trial:
-    """The result of one pair of runs: ok, released, shared or leak.
+    """The result of one pair of runs: ok, released or leak.
 
     A pair ends as ``released`` when the sanitiser lets out different messages,
     because the observer is then allowed to tell the runs apart."""
@@ -213,41 +210,36 @@ def perform(system: System, event: tuple, seed: int) -> None:
 def share_a_call(rng: random.Random, system: System, observer: frozenset) -> None:
     """Start with one domain calling through a capability that another passed to it.
 
-    The other domain then reads a secret, and can raise its own taint further by a
-    call. Only such a domain can lose access depending on a secret, and purely
-    random runs almost never reach this state."""
+    The other domain is then given a secret, and a tool with every label. If a call to
+    that tool could raise its taint, it could choose to lose its copy depending on
+    the secret. Purely random runs almost never reach this state."""
     m = system.monitor
     giver, caller = rng.sample(DOMAINS, 2)
-    routes = [o.name for o in m.objects.values() if o.kind == "tool" and o.server == caller]
+    level = rng.choice([i for i in (1, 2) if not LEVELS[i] <= observer])
+    shared_level = rng.choice((level, level, level, 3))
+    # Nothing arrives unless the route admits the giver's taint and the caller has it.
+    routes = [o.name for o in m.objects.values()
+              if o.kind == "tool" and o.server == caller and LEVELS[shared_level] <= o.clearance]
     if not routes:
         return
-    level = rng.choice([i for i in (1, 2) if not LEVELS[i] <= observer])
     badge = 100  # above those that request() uses
     try:
-        tool = _tool(rng, (level, level, 1, 2, 3))
-        shared = m.mint(giver, tool, rng.choice([["call"], ["call", "write"]]), badge)
+        shared = m.mint(giver, _tool(rng, (shared_level,)), rng.choice([["call"], ["call", "write"]]), badge)
         via = m.mint(giver, rng.choice(routes), ["grant"], badge + 1)
-        m.mint(giver, _tool(rng, (3,)), ["call"], badge + 2)
-        m.mint(caller, _tool(rng), ["call", "write"], badge + 3)
+        # Something for the caller to lose, then the taint that lets it receive the copy.
+        m.mint(caller, _tool(rng, (0, shared_level)), ["call", "write"], badge + 2)
+        m.mint(caller, f"quiet{shared_level}", ["call"], badge + 4)
         m.transfer(giver, shared, via, caller)
-        if m.pds[caller].inbox and rng.random() < 0.5:
+        if m.pds[caller].inbox and rng.random() < 0.8:
             m.call(caller, m.pds[caller].inbox[0], "hello", hold=True)
+        if rng.random() < 0.8:
+            m.mint(giver, _tool(rng, (3,)), ["call"], badge + 3)
         m.grant(giver, f"store{level}", ["read"])
     except Denied:
         pass
 
 
-def has_shared_call(m: Monitor) -> bool:
-    """Some call in flight is backed by a capability that another domain also holds."""
-    return any(
-        c.holder not in (MONITOR, caller) and c.obj == o.name and c.badge == badge and "call" in c.rights
-        for o in m.objects.values()
-        for badge, caller, _ in o.inflight
-        for c in m.caps.values()
-    )
-
-
-def run_trial(seed: int, *, shared_calls: bool = False, monitor_class=Monitor) -> Trial:
+def run_trial(seed: int, *, monitor_class=Monitor) -> Trial:
     """Compare one pair of runs. The result depends only on the arguments."""
     rng = random.Random(f"events {seed}")
     observer = rng.choice(OBSERVERS)
@@ -259,9 +251,6 @@ def run_trial(seed: int, *, shared_calls: bool = False, monitor_class=Monitor) -
         for system in systems:
             share_a_call(random.Random(f"start {seed}"), system, observer)
         trial.start = _describe_start(systems[0].monitor)
-    if not shared_calls and any(has_shared_call(system.monitor) for system in systems):
-        trial.outcome = "shared"
-        return trial
     for _ in range(rng.randrange(15, 70)):
         event = ("act", rng.choice(DOMAINS)) if rng.random() < 0.55 else request(rng)
         trial.events.append(event)
@@ -278,9 +267,6 @@ def run_trial(seed: int, *, shared_calls: bool = False, monitor_class=Monitor) -
                 for what in sorted(first.keys() | second.keys())
                 if first.get(what) != second.get(what)
             ]
-            return trial
-        if not shared_calls and any(has_shared_call(system.monitor) for system in systems):
-            trial.outcome = "shared"
             return trial
     return trial
 
@@ -322,13 +308,12 @@ def _text(value) -> str:
     return str(value)
 
 
-def search(seeds: range, *, shared_calls: bool = False, jobs: int = 1) -> Iterator[Trial]:
-    trial = partial(run_trial, shared_calls=shared_calls)
+def search(seeds: range, *, jobs: int = 1) -> Iterator[Trial]:
     if jobs == 1:
-        yield from map(trial, seeds)
+        yield from map(run_trial, seeds)
         return
     with Pool(jobs) as pool:
-        yield from pool.imap(trial, seeds, chunksize=100)
+        yield from pool.imap(run_trial, seeds, chunksize=100)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -339,28 +324,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--trials", type=int, default=20000, help="pairs of runs (default: 20000)")
     ap.add_argument("--first-seed", type=int, default=0, help="seed of the first pair (default: 0)")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="processes (default: all cores)")
-    ap.add_argument("--shared-calls", action="store_true", help="include the states with a known leak")
     ap.add_argument("--replay", type=int, metavar="SEED", help="show one pair of runs instead of searching")
     args = ap.parse_args(argv)
     if args.trials < 1 or args.jobs < 1:
         ap.error("--trials and --jobs must be at least 1")
 
     if args.replay is not None:
-        trial = run_trial(args.replay, shared_calls=args.shared_calls)
+        trial = run_trial(args.replay)
         print(describe(trial))
         return 1 if trial.outcome == "leak" else 0
 
     seeds = range(args.first_seed, args.first_seed + args.trials)
     outcomes: Counter[str] = Counter()
     leaks = []
-    for trial in search(seeds, shared_calls=args.shared_calls, jobs=args.jobs):
+    for trial in search(seeds, jobs=args.jobs):
         outcomes[trial.outcome] += 1
         if trial.outcome == "leak":
             leaks.append(trial)
     compared = f"{args.trials} pairs of runs: {outcomes['leak']} leaked, {outcomes['ok']} did not"
     compared += f", {outcomes['released']} ended at a release by the sanitiser"
-    if not args.shared_calls:
-        compared += f", {outcomes['shared']} ended at a shared call"
     print(compared)
     if leaks:
         shortest = min(leaks, key=lambda t: len(t.events))

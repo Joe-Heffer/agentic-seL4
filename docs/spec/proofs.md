@@ -66,7 +66,7 @@ After set-up and after every step, it compares:
 
 It also compares the final leaks. Any difference fails the check, and so does a scenario that is missing, repeated, damaged or cannot be translated (non-ASCII text or an unknown sanitiser `block_patterns` entry).
 
-A comparison that never fails shows nothing. [`crosscheck_planted.toml`](../../proofs/crosscheck_planted.toml) therefore lists deliberate errors in the semantics, such as a reply that does not taint its callers. The check runs a copy of the semantics with each error, and fails if a copy still agrees with the reference model.
+A comparison that never fails shows nothing. [`crosscheck_planted.toml`](../../proofs/crosscheck_planted.toml) therefore lists deliberate errors in the semantics, such as a `mint` that does not taint the holder. The check runs a copy of the semantics with each error, and fails if a copy still agrees with the reference model.
 
 The comparison does not cover:
 
@@ -79,9 +79,9 @@ The comparison does not cover:
 
 [`leak_search.py`](../../sandbox/model/leak_search.py) tests confidentiality on the reference model before anyone tries to prove it. It compares pairs of random runs. The two systems differ only in the contents that an observer may not see, the supervisor’s requests are the same, and each domain chooses its actions from what it can see. If the observer’s views ever differ, that is a leak. Every clearance is within its object’s label (the [`tight` condition](#configuration-condition)). A pair ends when the sanitiser releases different messages, because the observer may then tell the runs apart.
 
-One leak is known. When a call is in flight and another domain also holds the capability behind it, clean-up by badge lets that domain decide whether the call survives, and its decision can depend on a secret. The search leaves such states out unless it is given `--shared-calls`.
+No leak is known. The search includes calls whose capability [another domain also holds](#shared-call-capabilities), which the confidentiality theorems leave out.
 
-Finding nothing proves nothing: a leak that needs a rare sequence can be missed. Two choices make the search more sensitive. Most pairs start with a shared call and with a domain that knows a secret and can still raise its own taint, because purely random runs rarely get there. The unit tests plant two leaks in the model and check that both are found.
+Finding nothing proves nothing: a leak that needs a rare sequence can be missed. Two choices make the search more sensitive. Most pairs start with a shared call and with a domain that knows a secret, because purely random runs rarely get there. The unit tests plant three leaks in the model and check that all are found. One of them is a `mint` that does not taint.
 
 ## Proof skeleton
 
@@ -110,9 +110,16 @@ The bridge starts from a booted state in which no badge has been used (`unused_b
 
 ### Shared call capabilities
 
-Clean-up by badge leaks when two domains hold a capability with the same badge. Suppose a domain q passes a `call` capability on tool x to p, and p has a call in flight on x. Later, q reads a secret and can choose to raise its own taint so that its own copy is cut off. The supervisor revokes p’s capability. If q still holds its own, p’s call survives, and the reply later taints p. If q has lost its own, the call is aborted and p stays untainted. An observer then learns one bit from whether p can still reach the network. This happens in the reference model with every object `tight` (`test_shared_call_capability_leaks` in [`test_monitor.py`](../../sandbox/model/tests/test_monitor.py)).
+Clean-up by badge can leak when two domains hold a capability with the same badge and one of them can raise its own taint. Suppose a domain q passes a `call` capability on tool x to p, and p has a call in flight on x. Later, q reads a secret and can choose to raise its own taint so that its own copy is cut off. The supervisor revokes p’s capability. If q still holds its own, p’s call survives, and the reply later taints p. If q has lost its own, the call is aborted and p stays untainted. An observer then learns one bit from whether p can still reach the network.
 
-These theorems therefore assume `sole_caller`: every call in flight is backed by a capability that its caller alone holds. `needed_sole_caller` in `Agentic_Checks.thy` proves that `THM-08` is false without it. `THM-09` assumes it in every state of both runs (`calls_unshared`), and `needed_unshared_s` and `needed_unshared_t` prove that neither run can go without. It follows if no request issues `grant` on a tool (`no_passing_unshared`), because a badge then has one holder. The seL4 system [never gives that right out](sandbox.md#copies), so it meets the condition.
+The reference model had this leak, with every object `tight`, while a call was what tainted the caller. It closed when `mint` began to [taint the holder](sandbox.md#hiding-a-taint-from-less-tainted-domains), for two reasons:
+
+* Only the supervisor’s requests raise a taint, so q cannot choose to lose its copy.
+* Whoever holds `call` on x has x’s label in its taint, so a reply on x no longer changes p’s taint.
+
+`SharedCalls` in [`test_monitor.py`](../../sandbox/model/tests/test_monitor.py) runs the example under both rules, and the search finds no other. This is tested and not proved. The invariant `sys_ok` does not say that whoever holds `call` on a tool has its label, so the states that the theorems quantify over still include the leaking ones.
+
+The theorems therefore assume `sole_caller`: every call in flight is backed by a capability that its caller alone holds. `needed_sole_caller` in `Agentic_Checks.thy` proves that `THM-08` is false without it. `THM-09` assumes it in every state of both runs (`calls_unshared`), and `needed_unshared_s` and `needed_unshared_t` prove that neither run can go without. It follows if no request issues `grant` on a tool (`no_passing_unshared`), because a badge then has one holder. The seL4 system [never gives that right out](sandbox.md#copies), so it meets the condition.
 
 Cleaning up by the capability that made the call would remove the leak without a condition. The reference model keeps clean-up by badge, because the badge is all that the kernel and a tool server see of a client.
 
@@ -377,6 +384,6 @@ The `eval` command retrieves from the project’s own theories only, because `Ag
 ## Open questions
 
 * Should the reference model refuse to `narrow` the monitor’s original capabilities, as it refuses to `revoke` them? At present narrowing one breaks I4. `Agentic_Semantics.thy` refuses.
-* Should the monitor enforce the [`sole_caller` condition](#shared-call-capabilities), or should the reference model stop passing capabilities on, as the seL4 system does?
+* Can the [`sole_caller` condition](#shared-call-capabilities) be dropped, by adding to `sys_ok` that whoever holds `call` on a tool has its label? If not, should the monitor enforce the condition, or should the reference model stop passing capabilities on, as the seL4 system does?
 * Should tool endpoints meet the `tight` condition, or should the reference model taint a tool server with what its clients send it?
 * How should bounded-deducibility security be specialised to the concrete sanitiser interface in `monitor.h`?

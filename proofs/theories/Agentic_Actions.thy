@@ -955,7 +955,8 @@ lemma mint_form:
   obtains ob orig pd s1 where "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig"
     "o_kind ob = Tool" "badge_free s x b" "s1 = use_badge x b (ensure_pd h s)" "m_pds s1 h = Some pd"
     "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
-      s' = snd (new_cap h x rs (Some b) orig s1)"
+      (s' = snd (new_cap h x rs (Some b) orig s1) \<or>
+       s' = do_taint h (o_label ob) (snd (new_cap h x rs (Some b) orig s1)))"
   using assms by (auto simp: step_simps split_def split: if_split_asm option.split_asm)
 
 lemma declassify_form:
@@ -1235,11 +1236,12 @@ proof (rule mint_form)
   assume f: "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig" "o_kind ob = Tool"
     "badge_free s x b" and s1: "s1 = use_badge x b (ensure_pd h s)" and pd: "m_pds s1 h = Some pd"
     and s': "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
-      s' = snd (new_cap h x rs (Some b) orig s1)"
+      (s' = snd (new_cap h x rs (Some b) orig s1) \<or>
+       s' = do_taint h (o_label ob) (snd (new_cap h x rs (Some b) orig s1)))"
   have "o_kind ob \<noteq> Buffer" using f(4) by simp
   note issue = badge_issue_core(2)[OF core f(1,2) this f(3,5) s1 pd]
   have "core_inv s1" unfolding s1 using mint_mid_core[OF core f(2)] .
-  then show ?thesis using s' issue by blast
+  then show ?thesis using s' issue do_taint_core by blast
 qed
 
 lemma declassify_core:

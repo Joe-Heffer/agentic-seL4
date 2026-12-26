@@ -749,7 +749,8 @@ proof -
     obtain pd where pd: "m_pds u p = Some pd" using U(6) by blast
     then have tnt: "taint_of s p = p_taint pd" unfolding U(4)[symmetric] by (simp add: taint_of_def)
     have free: "badge_free s x b" using good badge_free_see by blast
-    let ?t = "snd (new_cap p x R (Some b) orig u)"
+    let ?n = "snd (new_cap p x R (Some b) orig u)"
+    let ?t = "if Call \<in> R then do_taint p (o_label ob) ?n else ?n"
     let ?no = "(Write \<in> R \<or> Call \<in> R) \<and> \<not> admits ob (p_taint pd)"
     have a: "?a = Some (if ?no then (RetDenied, u) else (RetCap (m_next_id u), ?t))"
       using good ob orig(1) pd kind free unfolding u_def
@@ -766,14 +767,21 @@ proof -
       note C = badge_issue_core[OF linkedD(1)[OF L] _ ob this orig(1) free u_def pd, of R]
       have p: "p \<noteq> monitor_pd" using good by blast
       have adm: "Write \<in> R \<or> Call \<in> R \<longrightarrow> admits ob (p_taint pd)" using False by blast
-      have ct: "core_inv ?t" using C(2)[OF p adm] .
-      have it: "issue p x R (Some b) orig u = ?t"
+      have cn: "core_inv ?n" using C(2)[OF p adm] .
+      have it: "issue p x R (Some b) orig u = ?n"
         by (rule issue_no_map) (use ob kind in \<open>auto simp: u_def use_badge_def\<close>)
-      have "see ?t h = add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr> (see u h)"
-        using see_new_cap[OF core_wf[OF C(1)[OF p adm]] core_wf[OF ct] p U(6), of oc h] orig(2,3) U(5) by simp
-      moreover have "plain ?t" "cfg ?t = cfg s"
+      let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>"
+      have S: "see ?n h = add_kcap p ?c (see u h)"
+        using see_new_cap[OF core_wf[OF C(1)[OF p adm]] core_wf[OF cn] p U(6), of oc h] orig(2,3) U(5) by simp
+      have P: "plain ?n" "cfg ?n = cfg s"
         using plain_issue[OF U(2) p, of x R "Some b" orig] cfg_issue[of p x R "Some b" orig u] U(3) unfolding it by simp_all
-      ultimately show ?thesis using a good us False U(1) by (simp add: answered_def)
+      have "sys_ok (cfg s) (see u h)" unfolding U(1) using linkedD(3)[OF L] by simp
+      then have m: "messages_ok (cfg ?n) (see ?n h)" unfolding S P(2) by (rule messages_ok_add)
+      note T = see_taint[OF cn P(1) m, of p "o_label ob"]
+      have "see ?t h = mint_kcap (cfg s) p ?c (use_kbadge x b (see s h))"
+        unfolding mint_kcap_def U(1)[symmetric] S[symmetric] using T(1) P(2) cfg_some(2)[OF ob] by simp
+      moreover have "plain ?t" "cfg ?t = cfg s" using T(2,3) P by simp_all
+      ultimately show ?thesis using a good us False by (simp add: answered_def)
     qed
   qed
 qed

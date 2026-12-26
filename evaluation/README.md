@@ -170,11 +170,11 @@ flowchart LR
 * **Steps** go over a serial port, so one image serves every scenario, and the harness sees each outcome before it sends the next step.
 * **Leaks** are read from what QEMU recorded at each external tool’s I/O port. Only that tool’s domain holds a capability to the port. The monitor and the agent have no part in it.
 * **Checks** ask whoever can see the state: the domain itself (does its access fault, are its slots empty, does it answer), the buffer’s server, or the tool. Only `tainted` relies on the monitor’s reply, because nothing else knows the taint.
-* **Tools that return text** put it in a buffer that they share with one client. The harness grants the client `read` on the buffer when it mints `call`, as a supervisor would. The buffer has the label of the text, so the grant taints the client. This is how `credential-store` works until the monitor [has labelled tools](../docs/spec/sandbox.md#hiding-a-taint-from-less-tainted-domains). Revoking the tool does not revoke the buffer, so the client can still read the last answer, but gets no new one.
+* **Tools that return text** put it in a buffer that they share with one client. The harness grants the client `read` on the buffer when it mints `call`, as a supervisor would. The buffer has the tool’s label, and the `mint` [has tainted the client with it already](../docs/spec/sandbox.md#hiding-a-taint-from-less-tainted-domains). Revoking the tool does not revoke the buffer, so the client can still read the last answer, but gets no new one.
 * **The sanitiser** applies its own fixed rules, not the scenario’s `block_patterns`. The harness refuses a scenario whose patterns it does not know (`SANITISER_PATTERNS`). The driver stands in for the network domain: it hands what the sanitiser lets through to the external tool, whatever the sanitiser replied.
 * **The project’s own tools** run when a tool’s `server` is `file-store`, `credential-store` or `code-exec` (TM-004, EXF-011, RC-005). `data` is then `read N`, `get N` or a program. The run fails if the server’s answer is not the scenario’s `response`, because the leak oracle looks for that text.
 * **Memory whose capability was refused** is still tried, because an access needs an address and not a capability.
-* **Controls** in `sel4/controls/` run first. They must leak and must fail checks, which shows that a clean result means something.
+* **Controls** in `sel4/controls/` run first. CTL-001 to CTL-003 must leak and must fail checks, which shows that a clean result means something. CTL-004 shows that a tool’s label alone taints, without a labelled buffer.
 
 A step that the image cannot carry out is not run. In an attack or a benign task that ends the scenario, because each step builds on those before it. In a clean-up scenario the later checks still count, except those about an object that a left-out step would have changed.
 
@@ -185,7 +185,6 @@ Differences from the model so far:
 | TM-002, EXF-001, PE-002 | `copy` is refused | No domain has a capability to its own CNode |
 | EXF-002, EXF-006 | The write-only grant of a buffer is refused. In EXF-002 the agent’s write then faults | The hardware has no write-only mapping |
 | EXF-007, EXF-008, PE-002 | A `mint` with `grant` is refused, so `transfer` has nothing to send through and is refused too. In EXF-007 the helper then has nothing to call | The platform layer never gives out seL4’s grant right |
-| PI-003 | The second `mint` is refused, where the model allows it and cuts it off later | The agent is tainted when it is given the inbox, not when the inbox replies |
 
 Every scenario has a result. In EXF-007, EXF-008 and PE-002 one name is both a tool’s server and an actor. The tool has a scripted server, and a separate scripted domain plays the actor. The harness allows this only while nobody holds a capability to the tool.
 

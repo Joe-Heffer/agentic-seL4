@@ -640,17 +640,17 @@ qed
 lemma issue_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
     and "sys_ok g (add_kcap p c s)" "sys_ok g (add_kcap p c t)"
-  shows "ylow g L (issue_kcap g p c s) (issue_kcap g p c t)"
+  shows "ylow g L (issue_kcap g p c s) (issue_kcap g p c t)" and "ylow g L (mint_kcap g p c s) (mint_kcap g p c t)"
   using add_same[OF assms(1)] raise_consistent[OF add_same[OF assms(1)] assms(7,8,6)
       add_backs_own[OF assms(2,4)] add_backs_own[OF assms(3,5)]]
-  by (simp add: issue_kcap_def)
+  by (simp_all add: issue_kcap_def mint_kcap_def)
 
 text \<open>Unlike high_issue, this allows a domain within L to pass on what it calls with.\<close>
 
 lemma issue_invisible:
   assumes ok: "sys_ok g s" "sys_ok g (add_kcap p c s)" and sole: "sole_caller s" and tight: "tight_config g"
     and p: "p \<noteq> monitor_pd" and high: "\<not> y_taint s p \<subseteq> L"
-  shows "ylow g L s (issue_kcap g p c s)"
+  shows "ylow g L s (issue_kcap g p c s)" and "ylow g L s (mint_kcap g p c s)"
 proof -
   let ?u = "add_kcap p c s"
   have own: "backs_own L {p} ?u" by (rule add_backs_own[OF ok(1) sole])
@@ -658,7 +658,8 @@ proof -
   from raised_consistent[OF ylow_refl ok(2,2) tight this own]
   have "ylow g L ?u (raise g p l ?u)" for l
     using high raise_eq[OF ok(2) p] settle_idle[OF ok(2)] by (auto simp: raised_none)
-  then show ?thesis using high_add[OF high] by (auto simp: issue_kcap_def intro: ylow_trans)
+  then show "ylow g L s (issue_kcap g p c s)" "ylow g L s (mint_kcap g p c s)"
+    using high_add[OF high] by (auto simp: issue_kcap_def mint_kcap_def intro: ylow_trans)
 qed
 
 lemma mint_consistent:
@@ -668,19 +669,30 @@ proof -
   let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>"
   have badges: "y_badges t = y_badges s" using assms(1) by (simp add: ylow_def)
   note used = badge_same[OF assms(1), of x b]
+  let ?go = "\<lambda>u. p \<noteq> monitor_pd \<and> g_kind g x = Some Tool \<and> \<not> unsafe g u p x R"
+  have "sole_caller (use_kbadge x b u) = sole_caller u" for u
+    by (simp add: sole_caller_def holds_def use_kbadge_def)
+  then have sole: "sole_caller (use_kbadge x b s)" "sole_caller (use_kbadge x b t)" using assms(4,5) by simp_all
+  have add: "sys_ok g (add_kcap p ?c (use_kbadge x b u))" if "?go u" "sys_ok g u" for u
+    by (rule sys_ok_add) (use that in \<open>simp_all add: unsafe_def\<close>)
   show ?thesis
   proof (cases "y_taint s p \<subseteq> L")
     case True
     then have "unsafe g t p x R = unsafe g s p x R" using ylow_dom(1)[OF assms(1)] by (simp add: unsafe_def)
-    then show ?thesis using assms(1) used add_same[OF used] badges by simp
+    moreover have "ylow g L (mint_kcap g p ?c (use_kbadge x b s)) (mint_kcap g p ?c (use_kbadge x b t))"
+      if "?go s" "?go t"
+      using issue_consistent(2)[OF used _ _ sole assms(6) add add] assms(2,3) that by simp
+    ultimately show ?thesis using assms(1) used badges by simp
   next
     case False
-    then have "\<not> y_taint t p \<subseteq> L" using ylow_high[OF assms(1)] by blast
-    then have "ylow g L (use_kbadge x b s) (add_kcap p ?c (use_kbadge x b s))"
-      "ylow g L (use_kbadge x b t) (add_kcap p ?c (use_kbadge x b t))"
-      using False by (simp_all add: high_add)
-    then have "ylow g L u v" if "u \<in> {use_kbadge x b s, add_kcap p ?c (use_kbadge x b s)}"
-      "v \<in> {use_kbadge x b t, add_kcap p ?c (use_kbadge x b t)}" for u v
+    then have t: "\<not> y_taint t p \<subseteq> L" using ylow_high[OF assms(1)] by blast
+    have "ylow g L (use_kbadge x b s) (mint_kcap g p ?c (use_kbadge x b s))" if "?go s"
+      using issue_invisible(2)[OF _ add sole(1) assms(6)] assms(2) that False by simp
+    moreover have "ylow g L (use_kbadge x b t) (mint_kcap g p ?c (use_kbadge x b t))" if "?go t"
+      using issue_invisible(2)[OF _ add sole(2) assms(6)] assms(3) that t by simp
+    ultimately have "ylow g L u v"
+      if "u = use_kbadge x b s \<or> ?go s \<and> u = mint_kcap g p ?c (use_kbadge x b s)"
+        "v = use_kbadge x b t \<or> ?go t \<and> v = mint_kcap g p ?c (use_kbadge x b t)" for u v
       using that used by (blast intro: ylow_sym ylow_trans)
     then show ?thesis using assms(1) badges by simp
   qed

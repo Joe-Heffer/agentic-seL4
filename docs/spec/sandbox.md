@@ -122,7 +122,7 @@ An agent can still use a stronger remote model for planning if it is split into 
 | Operation | Effect | seL4 mechanism (to be confirmed in implementation) |
 | --- | --- | --- |
 | `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For both buffers and stores, the monitor maps its frame capability for that domain into the holder’s VSpace with the union of live rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. Stores allow concurrent clients and are unmapped without wiping on revocation |
-| `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. On seL4 a badge is at most 255. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. | `seL4_CNode_Mint` with the badge and all rights into the monitor’s own CSpace (the intermediate copy), then `seL4_CNode_Copy` into the holder’s `call` slot (write and grant-reply) if `call` is granted and `send` slot (write only) if `write` is granted. If copying fails, the intermediate copy is revoked and deleted |
+| `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. On seL4 a badge is at most 255. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. `call` taints the holder with the tool’s label at once, because a reply may contain anything that the label covers, and this can cut off its other tools. The new capability is cut off too if the tool’s label is above its own clearance. `write` alone returns nothing and does not taint. | `seL4_CNode_Mint` with the badge and all rights into the monitor’s own CSpace (the intermediate copy), then `seL4_CNode_Copy` into the holder’s `call` slot (write and grant-reply) if `call` is granted and `send` slot (write only) if `write` is granted. If copying fails, the intermediate copy is revoked and deleted |
 | `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, call `seL4_CNode_CancelBadgedSends` if neither `write` nor `call` remains, then copy any remaining `call` or `write` rights from the intermediate back into the holder’s `call` and `send` slots (left empty if removed). For buffers and stores, remap with the union of live rights or unmap if empty |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
 | `taint(holder, labels)` | Joins labels into the holder’s taint. Every capability with `write` or `call` on an object that does not admit the new taint loses those two rights and keeps the others. Copies held by other domains stay. There is no operation that lowers a taint. | Monitor state. For an endpoint cut-off, delete the holder’s `call` and `send` slots only (`seL4_CNode_Delete`, not `seL4_CNode_Revoke`) and copy any remaining `call` or `write` rights from the intermediate. For a buffer or store, remap with the union of live rights or unmap if empty |
@@ -160,6 +160,10 @@ Narrowing a buffer to `write` alone fails for the same reason as a write-only gr
 
 The kernel does not report copies, so the monitor could not suspend whoever held one or clean up after it. Without copies there is nothing to learn: every capability is held by the domain it was issued to. A tool server therefore never has to accept a capability from an agent, tainted or not. If a tool needs that later, it becomes a request to the monitor, which then does the copying and knows the holder.
 
+The monitor therefore keeps no record of copies. `make sandbox-check` tests both rules instead: an agent that tries to copy its capability gets an error, and one that it sends along with a request does not reach the server.
+
+The descendants of a grant on seL4 are at most the two capabilities in the holder’s `call` and `send` slots. The grants of one tool are all derived from the monitor’s one original, so revoking a grant must leave the others alone. `make sandbox-check` tests this with 28 grants of one tool to four clients, each with a call in flight.
+
 A tool server that answers a call later has to save the caller’s reply capability in a CNode, on a kernel without MCS. It gets a small CNode for that alone, separate from the root of its CSpace. CAmkES gives a component its own CNode for the same purpose, which would allow copying. The kernel does not copy reply capabilities, and no other capability can get in, since nobody can send one and the server cannot name its own capabilities as a source to copy from.
 
 This makes the system stricter than the reference model, which has `copy` and `transfer`:
@@ -190,14 +194,15 @@ These rules make two assumptions:
 * The supervisor’s requests do not depend on secret data. It sees which requests are refused, so it must not pass that on.
 * Every tool’s clearance is within its label (the [`tight` condition](proofs.md#configuration-condition)). A tool endpoint without a clearance admits every label, so a tainted agent can simply send it a message.
 
-Tools can also return labelled data (a credential store, an inbox). In the model, the caller is tainted when the tool replies. On seL4, **a domain is to be tainted when it is given `call` on a labelled tool**, as it already is when it is given `read` on labelled memory:
+Tools can also return labelled data (a credential store, an inbox). **A domain is tainted when it is given `call` on a labelled tool**, as it is when it is given `read` on labelled memory:
 
 * The monitor knows the label, so no server has to report one, and the monitor accepts no messages from tool servers.
 * A label reported with a reply could be lost, because cutting off the caller’s other tools suspends it and cancels the reply.
 * A tool with data under several labels has one endpoint for each label. The server is trusted to return only data that the endpoint’s label covers.
+* Only the supervisor’s requests raise a taint. A domain cannot raise its own by calling a tool, so it cannot choose to lose access and signal with that.
 * The cost is that a domain is tainted before it has read anything.
 
-This is not implemented. It changes `mint` in the model, the C core and the Isabelle semantics, and it relies on the cut-off for endpoints. Until then the seL4 system creates no tool with a label; `credential-store` delivers secrets solely through its `LABEL_CREDENTIALS` per-client buffers, so reading always taints via `grant`.
+A domain that receives `call` by `transfer` needs no rule of its own, because its taint already includes the sender’s. A route to a sanitiser does not taint. PI-003 tests the rule with an inbox, and the control [CTL-004](../../evaluation/sel4/controls/ctl-004-labelled-tool.toml) tests it in QEMU with a tool that returns no text. `credential-store` has no label, because it delivers secrets solely through its `LABEL_CREDENTIALS` per-client buffers, so reading them always taints via `grant`.
 
 ## Tool server protocol
 
@@ -291,7 +296,6 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 
 | Open point | Effect on the implementation |
 | --- | --- |
-| Tainting a domain when it is minted `call` on a labelled tool is [decided and not implemented](#hiding-a-taint-from-less-tainted-domains) | No tool on seL4 may have a label until `mint` changes in the model, the C core and the Isabelle semantics. This includes an inference endpoint with a clearance |
 | `THM-11` does not yet restrict its inputs to what seL4 can carry out ([Copies](#copies)) | The refinement proof (#30) cannot start from the current statement |
 | The monitor has no timer ([Waiting for a tool server](#waiting-for-a-tool-server)) | A tool that waits for a device, such as the network tools and a remote model (#68), must not be given to an agent |
 | The verified AArch64 kernel has been built and not booted with this system. In QEMU, the timer did not take the processor from a running thread on that board with hypervisor support | The rule that limits a server’s processor time is untested in the reference configuration. It has to be tested there, or on hardware (#70), before the move |

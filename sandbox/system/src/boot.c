@@ -23,7 +23,6 @@
 /* Below the others, so that when it runs, they have all blocked. The check relies
  * on this to know that a call has been made. */
 #define PRIORITY_NEXT_CLIENT (PRIORITY_AGENT - 1)
-#define ENDPOINT_GRANTS 4 /* live at once, for the whole system */
 
 static struct agentic_monitor monitor;
 
@@ -39,6 +38,7 @@ int main(void)
         "supervisor",   "agent",        "next client",      "narrow client",
         "spare client", "store client", "cred client",      "fs",
         "file-store",   "sanitiser",    "credential-store", "code-exec",
+        "crowd 0",      "crowd 1",      "crowd 2",          "crowd 3",
     };
     const seL4_CapRights_t receive = seL4_CanRead;
     const seL4_CapRights_t send = seL4_CanWrite;
@@ -54,8 +54,8 @@ int main(void)
     }
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, LABEL_CREDENTIALS,
                                   AGENTIC_LABEL_ALL, PD_FS);
-    /* Tools have an empty label until `mint` taints the callers of labelled tools
-     * (docs/spec/sandbox.md, question 10). */
+    /* A label on a tool taints whoever is minted `call` on it. These return nothing
+     * labelled in a reply, so they have none. */
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, 0, PD_FILE_STORE);
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_TOOL, 0, 0, PD_FS);
     ok = ok && agentic_add_object(&monitor, AGENTIC_KIND_SANITISER, 0, AGENTIC_LABEL_ALL,

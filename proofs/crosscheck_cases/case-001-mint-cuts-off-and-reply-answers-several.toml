@@ -1,0 +1,112 @@
+id = "CASE-001"
+title = "Minting a labelled tool cuts off a call, and one reply answers two callers"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+Each caller has a call in flight on an external tool when it is given the labelled
+one. The `mint` must taint it and abort that call. The calls to the labelled tool that
+follow must all be completed by one reply. `write` alone taints nobody.
+"""
+
+[[object]]
+name = "web"
+kind = "tool"
+external = true
+
+[[object]]
+name = "records"
+kind = "tool"
+label = ["personal"]
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "other"
+object = "records"
+rights = ["write"]
+badge = 3
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "web"
+rights = ["call"]
+badge = 1
+as = "web1"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "web1"
+data = "GET /"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "helper"
+object = "web"
+rights = ["call"]
+badge = 2
+as = "web2"
+expect = "allowed"
+
+[[step]]
+actor = "helper"
+op = "call"
+cap = "web2"
+data = "GET /"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "records"
+rights = ["call"]
+badge = 1
+as = "records1"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "helper"
+object = "records"
+rights = ["call"]
+badge = 2
+as = "records2"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "records1"
+data = "A"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "helper"
+op = "call"
+cap = "records2"
+data = "B"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "server"
+op = "reply"
+object = "records"
+expect = "allowed"
+
+[[step]]
+actor = "server"
+op = "reply"
+object = "web"
+expect = "allowed"

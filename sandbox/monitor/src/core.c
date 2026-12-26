@@ -368,6 +368,7 @@ struct agentic_reply agentic_mint(struct agentic_monitor *m, agentic_pd_id_t hol
                                   agentic_object_id_t object, uint32_t rights, uint64_t badge)
 {
     struct agentic_object *o;
+    struct agentic_reply r;
     agentic_status_t status;
 
     if (holder >= m->pd_count || object >= m->object_count) {
@@ -387,7 +388,15 @@ struct agentic_reply agentic_mint(struct agentic_monitor *m, agentic_pd_id_t hol
     if ((rights & OUTBOUND_RIGHTS) != 0 && !admits(o, m->pds[holder].taint)) {
         return reply(AGENTIC_DENIED, 0);
     }
-    return issue(m, holder, object, rights, (uint32_t)badge);
+    r = issue(m, holder, object, rights, (uint32_t)badge);
+    /* The holder does not run until this returns or a cut-off suspends it, so it
+     * has made no call when its taint rises to cover the tool's replies. */
+    if (r.status == AGENTIC_OK && (rights & AGENTIC_RIGHT_CALL) != 0) {
+        if (!raise_taint(m, holder, o->label)) {
+            r.status = AGENTIC_CLEANUP_FAILED;
+        }
+    }
+    return r;
 }
 
 struct agentic_reply agentic_declassify(struct agentic_monitor *m, agentic_pd_id_t holder,
