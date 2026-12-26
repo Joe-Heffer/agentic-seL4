@@ -25,6 +25,7 @@ Plans live in the [GitHub project](https://github.com/users/Joe-Heffer/projects/
 
 ## Working here
 
+* Before starting on an issue, check that no open pull request or branch already covers it. Then comment on the issue to say that you have started, and name your branch.
 * Outside Claude Code cloud sessions and the devcontainer, run `scripts/setup-env.sh` once per checkout.
 * Do not skip the Git hooks with `git commit --no-verify`.
 * Keep the specifications in `docs/spec/` up to date with the code.
@@ -41,6 +42,14 @@ When commits or pull requests are assisted by Gemini Neon in Google Antigravity:
 
 ## Before finishing a task
 
+* Merge `main` into your branch before the final checks, not after them, so that they run once.
 * Run `make test`.
+* Leave the full `make check-planted` to CI. While working, build only the shard that holds the entries you changed (`scripts/isabelle.sh planted I/N`).
 * If `project/plan.toml`, `sandbox/model/`, `evaluation/scenarios/` or `proofs/` changed, run `make progress` and commit `docs/project/progress.md`. Never edit that file by hand.
 * Tick the tasks you finished in the GitHub issue.
+
+## Merging
+
+`ci-ok` is the check that covers all of CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Never merge before it passes.
+
+If you are asked to merge a pull request, turn on GitHub’s auto-merge (squash). Do not wait in a loop, or schedule yourself a reminder to merge, since a reminder is lost when the session is archived. If GitHub refuses auto-merge, say so.

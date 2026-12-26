@@ -25,6 +25,28 @@ expect() {
     fi
 }
 
+# later <description> <expected exit status> <command...>
+# As expect, but in the background. finish_later prints the results in order. Use it for
+# slow commands that write nothing to the checkout.
+later_pids=()
+later() {
+    local out="$FAKE/later/${#later_pids[@]}"
+    mkdir -p "$FAKE/later"
+    (
+        failures=0
+        expect "$@"
+        exit "$failures"
+    ) >"$out" &
+    later_pids+=("$!")
+}
+finish_later() {
+    local i
+    for i in "${!later_pids[@]}"; do
+        wait "${later_pids[$i]}" || failures=$((failures + 1))
+        cat "$FAKE/later/$i"
+    done
+}
+
 export SEL4_NATIVE=1
 
 expect "help exits 0" 0 "$SEL4" help
@@ -78,14 +100,14 @@ fake_build thread_exit "The CNode is 4096 bytes in size\nSuspending current thre
 fake_build silent "Booting\n"
 
 run_fake() { python3 "$CHECK" "$FAKE/$1_build" --timeout 3 --settle 1 "${@:2}"; }
-expect "check passes expected output with kernel debug messages" 0 run_fake pass
-expect "check fails on a fatal log after the expected output" 1 run_fake late_log
-expect "check fails on an assertion after the expected output" 1 run_fake late_assert
-expect "check fails on ZF_LOGF_IF" 1 run_fake cond
-expect "check fails on an unhandled fault" 1 run_fake fault
-expect "check allows a thread returning to address 0" 0 run_fake thread_exit
-expect "check fails when the expected output never appears" 1 run_fake silent
-expect "check --start accepts the failing starting state" 0 run_fake cond --start
+later "check passes expected output with kernel debug messages" 0 run_fake pass
+later "check fails on a fatal log after the expected output" 1 run_fake late_log
+later "check fails on an assertion after the expected output" 1 run_fake late_assert
+later "check fails on ZF_LOGF_IF" 1 run_fake cond
+later "check fails on an unhandled fault" 1 run_fake fault
+later "check allows a thread returning to address 0" 0 run_fake thread_exit
+later "check fails when the expected output never appears" 1 run_fake silent
+later "check --start accepts the failing starting state" 0 run_fake cond --start
 
 # Errors must come from die(), not from bash itself (e.g. "unbound variable").
 for args in "simulate" "build" "check" "init" "test-solution" "clean ../evil"; do
@@ -290,15 +312,15 @@ fi
 # Needs Python 3.11 or later (tomllib).
 # ---------------------------------------------------------------------------
 
-expect "reference model unit tests pass" 0 \
+later "reference model unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/sandbox/model/tests"
 if command -v cc >/dev/null; then
-    expect "monitor core matches the reference model, and tool stubs fail closed" 0 \
+    later "monitor core matches the reference model, and tool stubs fail closed" 0 \
         python3 -m unittest discover -s "$ROOT/sandbox/tests"
 else
     echo "skip sandbox C tests (no C compiler)"
 fi
-expect "seL4 code keeps to sandbox/architecture.toml" 0 \
+later "seL4 code keeps to sandbox/architecture.toml" 0 \
     python3 "$ROOT/scripts/check_c.py" --compile
 expect "performance results checker unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/benchmarks/tests"
@@ -314,19 +336,19 @@ expect "progress report is up to date with the register" 0 \
     python3 "$ROOT/scripts/progress.py" --check
 expect "agent log unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/agentlog/tests"
-expect "proof auditor unit tests pass" 0 \
+later "proof auditor unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/proofs/tests"
 expect "proof audit passes" 0 \
     python3 "$ROOT/proofs/audit.py"
 expect "proof style check passes" 0 \
     python3 "$ROOT/proofs/lint.py"
-expect "every planted model error is caught" 0 \
+later "every planted model error is caught" 0 \
     python3 "$ROOT/proofs/planted.py" model
-expect "every planted error that Isabelle accepts is caught by the audit" 0 \
+later "every planted error that Isabelle accepts is caught by the audit" 0 \
     python3 "$ROOT/proofs/planted.py" audit
 expect "reference list is well formed" 0 \
     python3 "$ROOT/scripts/citations.py"
-expect "unit tests of scripts/ pass" 0 \
+later "unit tests of scripts/ pass" 0 \
     python3 -m unittest discover -s "$ROOT/scripts" -p "test_*.py"
 expect "docs site staging and link check pass" 0 \
     python3 "$ROOT/scripts/build_docs.py" check
@@ -355,6 +377,8 @@ else
     diff <(echo "$header_ops") <(echo "$model_ops") | sed 's/^/     /'
     failures=$((failures + 1))
 fi
+
+finish_later
 
 if [ "$failures" -ne 0 ]; then
     printf '%d check(s) failed\n' "$failures"

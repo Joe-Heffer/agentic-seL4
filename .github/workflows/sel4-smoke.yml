@@ -1,46 +1,13 @@
 name: seL4 smoke test
 
-# Pushes run only on main: a branch with a pull request is already covered by
-# the pull_request event, so running on both would build everything twice.
+# Called by ci.yml when scripts/ci_plan.py says so.
 # The Python model and host tests are not part of the image; lint.yml runs them.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/sel4.sh"
-      - "scripts/check_run.py"
-      - "sel4/**"
-      - "sandbox/**"
-      - "evaluation/*.py"
-      - "evaluation/scenarios/**"
-      - "evaluation/sel4/**"
-      - "evaluation/results/**"
-      - ".github/workflows/sel4-smoke.yml"
-      - "!sandbox/model/**"
-      - "!sandbox/tests/**"
-      - "!**/*.md"
-  pull_request:
-    paths:
-      - "scripts/sel4.sh"
-      - "scripts/check_run.py"
-      - "sel4/**"
-      - "sandbox/**"
-      - "evaluation/*.py"
-      - "evaluation/scenarios/**"
-      - "evaluation/sel4/**"
-      - "evaluation/results/**"
-      - ".github/workflows/sel4-smoke.yml"
-      - "!sandbox/model/**"
-      - "!sandbox/tests/**"
-      - "!**/*.md"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   smoke:

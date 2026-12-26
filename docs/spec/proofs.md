@@ -325,7 +325,7 @@ A hypothesis can still be hidden in a definition, or in a conclusion such as `P 
 
 `proofs/planted_errors.toml` lists deliberate errors, such as a taint that does not cut off outbound rights, an object that admits every label, or an extra assumption in `THM-12`. `make check-planted` applies each to a copy and requires a named lemma, statement check, scenario or unit test to fail. It also requires the unchanged sources to pass. A copy is built only up to the theory whose lemma must fail, since later theories cannot change the result. CI splits these errors between three runners, each of which also builds its own unchanged copy. If an error is not caught, nothing in the proofs or tests depends on that part of the definition.
 
-* Errors in the Python reference model are run by `make test`. Errors in the theories need Isabelle and run in `.github/workflows/isabelle.yml`.
+* Errors in the Python reference model are run by `make test`. Errors in the theories need Isabelle and run in `.github/workflows/isabelle.yml`, on pull requests that change a file they depend on (`planted` in `scripts/ci_plan.py`) and every night.
 * A third kind, `[[audit]]`, holds errors that Isabelle accepts, such as ML that turns off proof checking. `make test` requires the audit to reject each. The Isabelle run requires Isabelle to accept each, which shows that the audit is what catches it.
 * A caught error shows that a proof depends on the definition. It does not show that the theorem became false, since a proof can fail for a statement that is still true.
 * The list is chosen by hand and covers only the errors on it. Add one for each new transition, and for each definition that a new theorem’s meaning rests on.

@@ -1,14 +1,9 @@
 name: Citations
 
-# Needs Crossref, arXiv and the AFP, so it runs only when the list or the
+# Needs Crossref, arXiv and the AFP, so ci.yml calls it only when the list or the
 # checker changes.
 on:
-  pull_request:
-    paths:
-      - docs/related-work.md
-      - docs/references.bib
-      - scripts/citations.py
-      - .github/workflows/citations.yml
+  workflow_call:
   workflow_dispatch:
 
 permissions:

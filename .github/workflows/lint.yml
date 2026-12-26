@@ -1,67 +1,12 @@
 name: Lint
 
-# Pushes run only on main: branches with a pull request are covered by the
-# pull_request event.
+# Called by ci.yml.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/**"
-      - "sel4/tutorials-manifest.*"
-      - "Makefile"
-      - "project/**"
-      - "sandbox/**"
-      - "proofs/**"
-      - "hpc/**"
-      - "agentlog/**"
-      - "evaluation/**"
-      - "benchmarks/**"
-      - "experiments/**"
-      - "**/*.md"
-      - "docs/references.bib"
-      - "docs-site/**"
-      - "mkdocs.yml"
-      - ".markdownlint-cli2.yaml"
-      - ".devcontainer/**"
-      - ".claude/**"
-      - ".pre-commit-config.yaml"
-      - ".clang-format"
-      - ".clang-tidy"
-      - "compile_flags.txt"
-      - ".github/workflows/**"
-  pull_request:
-    paths:
-      - "scripts/**"
-      - "sel4/tutorials-manifest.*"
-      - "Makefile"
-      - "project/**"
-      - "sandbox/**"
-      - "proofs/**"
-      - "hpc/**"
-      - "agentlog/**"
-      - "evaluation/**"
-      - "benchmarks/**"
-      - "experiments/**"
-      - "**/*.md"
-      - "docs/references.bib"
-      - "docs-site/**"
-      - "mkdocs.yml"
-      - ".markdownlint-cli2.yaml"
-      - ".devcontainer/**"
-      - ".claude/**"
-      - ".pre-commit-config.yaml"
-      - ".clang-format"
-      - ".clang-tidy"
-      - "compile_flags.txt"
-      - ".github/workflows/**"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   shellcheck:

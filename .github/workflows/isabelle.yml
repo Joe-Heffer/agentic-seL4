@@ -1,56 +1,23 @@
 name: Isabelle proofs
 
-# Pushes run only on main: branches with a pull request are covered by the
-# pull_request event. The style check (proofs/lint.py) needs no Isabelle and runs
-# in lint.yml. Documentation inside these directories does not affect a proof.
+# Called by ci.yml when scripts/ci_plan.py says so. The style check (proofs/lint.py)
+# needs no Isabelle and runs in lint.yml.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "proofs/theories/**"
-      - "proofs/audit.py"
-      - "proofs/ml_guard.py"
-      - "proofs/planted.py"
-      - "proofs/planted_errors.toml"
-      - "proofs/prover/**"
-      - "proofs/statements.py"
-      - "proofs/statements/**"
-      - "proofs/crosscheck_*"
-      - "proofs/crosscheck_cases/**"
-      - "evaluation/**"
-      - "sandbox/model/**"
-      - "proofs/docker/**"
-      - "project/plan.toml"
-      - "scripts/isabelle.sh"
-      - ".github/workflows/isabelle.yml"
-      - "!**/*.md"
-  pull_request:
-    paths:
-      - "proofs/theories/**"
-      - "proofs/audit.py"
-      - "proofs/ml_guard.py"
-      - "proofs/planted.py"
-      - "proofs/planted_errors.toml"
-      - "proofs/prover/**"
-      - "proofs/statements.py"
-      - "proofs/statements/**"
-      - "proofs/crosscheck_*"
-      - "proofs/crosscheck_cases/**"
-      - "evaluation/**"
-      - "sandbox/model/**"
-      - "proofs/docker/**"
-      - "project/plan.toml"
-      - "scripts/isabelle.sh"
-      - ".github/workflows/isabelle.yml"
-      - "!**/*.md"
+  workflow_call:
+    inputs:
+      planted:
+        description: Also plant errors in the theories
+        type: boolean
+        default: true
   workflow_dispatch:
+    inputs:
+      planted:
+        description: Also plant errors in the theories
+        type: boolean
+        default: true
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   check:
@@ -120,6 +87,7 @@ jobs:
 
   # The errors are split between runners, because this is the slowest job.
   planted:
+    if: inputs.planted
     name: Catch planted errors ${{ matrix.shard }}/3 (Isabelle2025-2)
     strategy:
       fail-fast: false

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import fnmatch
 import io
 import os
 import re
@@ -15,6 +14,10 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import planted  # noqa: E402
+
+sys.path.insert(0, str(planted.ROOT / "scripts"))
+
+import ci_plan  # noqa: E402
 
 THEORY = '''theory T imports Main begin
 definition d :: nat where "d \\<equiv> 1"
@@ -172,9 +175,7 @@ class PlantedTests(unittest.TestCase):
         self.assertIn("equiv> 2", changed)
         self.assertIn("d = 2", changed)
 
-    def test_workflow_runs_when_the_code_it_uses_changes(self):
-        workflow = (planted.ROOT / ".github" / "workflows" / "isabelle.yml").read_text(encoding="utf-8")
-        push, pull_request = workflow.split("\njobs:")[0].split("  pull_request:")
+    def test_ci_runs_when_the_code_it_uses_changes(self):
         used = {
             Path(m.__file__).resolve().relative_to(planted.ROOT).as_posix()
             for m in list(sys.modules.values())
@@ -183,11 +184,17 @@ class PlantedTests(unittest.TestCase):
             and "tests" not in Path(m.__file__).parts
         } - {"proofs/lint.py"}  # loaded by its own tests; lint.yml runs it, not the Isabelle jobs
         self.assertIn("proofs/prover/extraction.py", used)
-        for name, section in (("push", push), ("pull_request", pull_request)):
-            patterns = re.findall(r'- "([^"]+)"', section)
-            for path in sorted({*used, "proofs/statements.py", "proofs/statements/thm-12.txt"}):
-                with self.subTest(event=name, path=path):
-                    self.assertTrue(any(fnmatch.fnmatch(path, p) for p in patterns))
+        theories = {p.relative_to(planted.ROOT).as_posix() for p in planted.THEORIES.glob("*.thy")}
+        needs = {
+            "isabelle": {*used, "proofs/statements.py", "proofs/statements/thm-12.txt"},
+            "planted": {"proofs/planted.py", "proofs/audit.py", "proofs/prover/extraction.py"}
+            | {"proofs/planted_errors.toml", "proofs/theories/ROOT", "scripts/isabelle.sh"}
+            | theories,
+        }
+        for part, paths in needs.items():
+            for path in sorted(paths):
+                with self.subTest(part=part, path=path):
+                    self.assertTrue(ci_plan.plan([path])[part])
 
 
 if __name__ == "__main__":

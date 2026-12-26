@@ -1,0 +1,103 @@
+name: CI
+
+# The one entry point for checks. scripts/ci_plan.py decides which parts a change
+# needs, and `ci-ok` passes only if all of those pass. The ruleset for main should
+# require `ci-ok` alone: a job that is skipped or renamed would block merging.
+#
+# Pushes run only on main: branches with a pull request are covered by the
+# pull_request event.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Everything, whatever changed. Also refreshes the caches that pull requests restore.
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its run. Runs on main never replace each
+# other, because each tests only what its own push changed.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    outputs:
+      lint: ${{ steps.plan.outputs.lint }}
+      isabelle: ${{ steps.plan.outputs.isabelle }}
+      planted: ${{ steps.plan.outputs.planted }}
+      sel4: ${{ steps.plan.outputs.sel4 }}
+      docs: ${{ steps.plan.outputs.docs }}
+      citations: ${{ steps.plan.outputs.citations }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Decide what to run
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          python3 scripts/ci_plan.py | tee -a "$GITHUB_OUTPUT"
+
+  lint:
+    name: Lint
+    needs: plan
+    if: needs.plan.outputs.lint == 'true'
+    uses: ./.github/workflows/lint.yml
+
+  isabelle:
+    name: Isabelle
+    needs: plan
+    if: needs.plan.outputs.isabelle == 'true'
+    uses: ./.github/workflows/isabelle.yml
+    with:
+      planted: ${{ needs.plan.outputs.planted == 'true' }}
+
+  sel4:
+    name: seL4
+    needs: plan
+    if: needs.plan.outputs.sel4 == 'true'
+    uses: ./.github/workflows/sel4-smoke.yml
+
+  # On main, pages.yml builds the site and deploys it.
+  docs:
+    name: Docs
+    needs: plan
+    if: needs.plan.outputs.docs == 'true' && github.event_name != 'push'
+    uses: ./.github/workflows/docs.yml
+
+  citations:
+    name: Citations
+    needs: plan
+    if: needs.plan.outputs.citations == 'true' && github.event_name != 'push'
+    uses: ./.github/workflows/citations.yml
+
+  ci-ok:
+    name: ci-ok
+    needs: [plan, lint, isabelle, sel4, docs, citations]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A skipped job is one the plan left out, provided the plan itself succeeded.
+      - name: Every planned job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e '.plan.result == "success" and all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"
