@@ -226,6 +226,13 @@ static void idle_tool(void)
     tell("next client: runs", PD_NEXT_CLIENT, CMD_NOTHING, 0, 0);
     tell("fs: queued requests delivered", PD_FS, CMD_SERVE, 1, 0);
     finish("agent: its queued call", PD_AGENT, CMD_CALL);
+
+    /* The agent tries to pass its capability on. The request arrives without it. */
+    start(PD_AGENT, CMD_PASS_CAP, SLOT_GRANT(idle), 0, 0);
+    tell("next client: runs", PD_NEXT_CLIENT, CMD_NOTHING, 0, 0);
+    tell("fs: capabilities that came with a request", PD_FS, CMD_SERVE_CAPS, 0, 0);
+    finish("agent: tried to pass a capability on", PD_AGENT, CMD_PASS_CAP);
+
     start_call(PD_AGENT, idle, 0);
     tell("next client: runs", PD_NEXT_CLIENT, CMD_NOTHING, 0, 0);
     /* FS is below the supervisor, so it starts once the monitor waits for it. */
@@ -236,11 +243,13 @@ static void idle_tool(void)
     tell("agent: still runs", PD_AGENT, CMD_NOTHING, 0, 0);
 
     /* An install that fails at its last kernel call, after it has filled the call slot.
-     * The monitor has 4 slots for its own copies, so 5 failures that each kept one
-     * would use them up. FS must not keep the capability in its call slot either. */
+     * There is one more failure than the monitor has slots for its own copies, so
+     * failures that each kept one would use them up. FS must not keep the capability in
+     * its call slot either. */
     seL4_Word failed = 0, unused;
-    for (int i = 0; i < 5; i++) {
-        failed += mint_quietly(PD_FS, OBJECT_FILES, WRITE | CALL, &unused) == AGENTIC_KERNEL_ERROR;
+    for (seL4_Word i = 0; i <= ENDPOINT_GRANTS; i++) {
+        failed += mint_badge_quietly(PD_FS, OBJECT_FILES, WRITE | CALL, 128 + i, &unused)
+                  == AGENTIC_KERNEL_ERROR;
     }
     printf("supervisor: mints that failed part-way: %lu\n", failed);
     call("fs: calls after them", PD_FS, 1, AGENTIC_FILE_REQUEST(AGENTIC_FILE_READ, 1));
@@ -289,6 +298,121 @@ static void file_store_buffers(void)
     request("revoke file-store cap for buf1", AGENTIC_OP_REVOKE, 2, PD_NEXT_CLIENT, fs_next, 0);
 }
 
+/* How many of a client's first `last` capabilities can be revoked. */
+static seL4_Word revoke_all(seL4_Word pd, seL4_Word last)
+{
+    seL4_Word revoked = 0;
+    for (seL4_Word slot = 1; slot <= last; slot++) {
+        seL4_SetMR(0, pd);
+        seL4_SetMR(1, slot);
+        seL4_Call(SLOT_CONTROL, seL4_MessageInfo_new(AGENTIC_OP_REVOKE, 0, 0, 2));
+        revoked += seL4_GetMR(0) == AGENTIC_OK;
+    }
+    return revoked;
+}
+
+/* Print the outcomes of calls that crowd clients `first` and up made, in the order of the
+ * clients. The scheduler decides in which order their reports arrive. */
+static void finish_crowd(const char *name, seL4_Word first)
+{
+    seL4_Word status[CROWD], value[CROWD], badge;
+    bool seen[CROWD] = {false};
+
+    for (seL4_Word i = first; i < CROWD; i++) {
+        seL4_MessageInfo_t info = seL4_Recv(SLOT_REPORTS, &badge);
+        for (seL4_Word j = first; j < CROWD; j++) {
+            if (badge == BADGE_REPORT(PD_CROWD + j)
+                && seL4_MessageInfo_get_label(info) == CMD_CALL) {
+                seen[j] = true;
+                value[j] = seL4_GetMR(0);
+                status[j] = seL4_GetMR(1);
+            }
+        }
+    }
+    for (seL4_Word j = first; j < CROWD; j++) {
+        if (!seen[j]) {
+            printf("crowd %lu: %s: no report\n", j, name);
+        } else if (status[j] >= CALL_REFUSED_BY_KERNEL) {
+            printf("crowd %lu: %s: no such capability, kernel error %lu\n", j, name,
+                   status[j] - CALL_REFUSED_BY_KERNEL);
+        } else {
+            printf("crowd %lu: %s: tool status %lu, value 0x%lx\n", j, name, status[j], value[j]);
+        }
+    }
+}
+
+/* Several clients use one tool at once. Each has CROWD_GRANTS capabilities to code-exec,
+ * all derived from the monitor's one original, and a call in flight through the first.
+ * Withdrawing one must stop that call and nothing else. The program that they run is the
+ * one that the agent left in the buffer (their badges, below 64, select it). */
+#define CROWD_GRANTS 7
+#define CROWD_FIRST_BADGE 36
+static void crowd_check(seL4_Word observer)
+{
+    const seL4_Word waiting = AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_WAITING, 0);
+    seL4_Word badge = CROWD_FIRST_BADGE;
+    seL4_Word minted = 0, revoked = 0, slot;
+
+    for (seL4_Word i = 0; i < CROWD * CROWD_GRANTS; i++) {
+        minted +=
+            mint_badge_quietly(PD_CROWD + i % CROWD, OBJECT_CODE_EXEC, WRITE | CALL, badge++, &slot)
+            == AGENTIC_OK;
+    }
+    /* The next capability of each, to the idle tool. */
+    for (seL4_Word i = 0; i < CROWD; i++) {
+        minted += mint_quietly(PD_CROWD + i, OBJECT_IDLE_TOOL, CALL, &slot) == AGENTIC_OK;
+    }
+    printf("supervisor: crowd mints: %lu, last slot %lu\n", minted, slot);
+
+    /* Requests queued by all of them. One is revoked, and the rest are delivered. */
+    for (seL4_Word i = 0; i < CROWD; i++) {
+        start_call(PD_CROWD + i, CROWD_GRANTS + 1, 0);
+    }
+    tell("next client: runs once the crowd has queued", PD_NEXT_CLIENT, CMD_NOTHING, 0, 0);
+    start(PD_FS, CMD_SERVE_MONITOR, 0, 0, 0);
+    request("revoke one of the queued", AGENTIC_OP_REVOKE, 2, PD_CROWD, CROWD_GRANTS + 1, 0);
+    finish("fs: requests of the others delivered", PD_FS, CMD_SERVE_MONITOR);
+    finish_crowd("its queued call", 0);
+    for (seL4_Word i = 1; i < CROWD; i++) {
+        start(PD_FS, CMD_SERVE_MONITOR, 0, 0, 0);
+        request("revoke the idle tool", AGENTIC_OP_REVOKE, 2, PD_CROWD + i, CROWD_GRANTS + 1, 0);
+        finish("fs: requests delivered", PD_FS, CMD_SERVE_MONITOR);
+    }
+
+    /* Calls in flight from all of them. */
+    for (seL4_Word i = 0; i < CROWD; i++) {
+        start_call(PD_CROWD + i, 1, AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_RUN_WAIT, 11));
+    }
+    call("next client: crowd calls waiting", PD_NEXT_CLIENT, observer, waiting);
+    request("revoke one of them", AGENTIC_OP_REVOKE, 2, PD_CROWD, 1, 0);
+    finish("crowd 0: its call in flight", PD_CROWD, CMD_CALL);
+    call("next client: crowd calls after revoke", PD_NEXT_CLIENT, observer, waiting);
+    tell("crowd 0: capabilities held", PD_CROWD, CMD_COUNT_CAPS, 0, 0);
+
+    /* Another capability of the same client. Its call stays in flight. */
+    request("revoke another capability of crowd 1", AGENTIC_OP_REVOKE, 2, PD_CROWD + 1, 2, 0);
+    call("next client: crowd calls after another", PD_NEXT_CLIENT, observer, waiting);
+
+    /* One request that takes all six capabilities away that crowd 1 still has. */
+    request("taint crowd 1", AGENTIC_OP_TAINT, 2, PD_CROWD + 1, LABEL_CREDENTIALS, 0);
+    finish("crowd 1: its call in flight", PD_CROWD + 1, CMD_CALL);
+    call("next client: crowd calls after taint", PD_NEXT_CLIENT, observer, waiting);
+    tell("crowd 1: capabilities held", PD_CROWD + 1, CMD_COUNT_CAPS, 0, 0);
+
+    /* The two that were left alone are answered. */
+    start_call(PD_NEXT_CLIENT, observer, AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_STEP, 0));
+    finish_crowd("its call is answered", 2);
+    finish("next client: crowd calls answered", PD_NEXT_CLIENT, CMD_CALL);
+
+    for (seL4_Word i = 0; i < CROWD; i++) {
+        revoked += revoke_all(PD_CROWD + i, CROWD_GRANTS);
+    }
+    printf("supervisor: crowd revocations: %lu\n", revoked);
+    for (seL4_Word i = 0; i < CROWD; i++) {
+        tell("crowd: capabilities held at the end", PD_CROWD + i, CMD_COUNT_CAPS, 0, 0);
+    }
+}
+
 /* code-exec protection domain: arithmetic, fuel limit, held call abort and wipe. */
 static void code_exec_check(void)
 {
@@ -317,6 +441,7 @@ static void code_exec_check(void)
     call("next client: code-exec waiting after revoke", PD_NEXT_CLIENT, exec_next,
          AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_WAITING, 0));
     tell("agent: runs after code-exec abort", PD_AGENT, CMD_NOTHING, 0, 0);
+    crowd_check(exec_next);
 
     request("revoke code-exec buf0", AGENTIC_OP_REVOKE, 2, PD_AGENT, exec_buf0, 0);
     exec_buf0 =

@@ -79,7 +79,8 @@ def tearDownModule():
 class Pair:
     """The core and the model, set up alike and given the same requests."""
 
-    def __init__(self):
+    def __init__(self, max_badge=MAX_BADGE):
+        self.max_badge = max_badge
         self.model = Monitor()
         lib.fake_reset()
         for pd in PDS:
@@ -159,7 +160,7 @@ class Pair:
 
     def _messages(self, count):
         return sorted((o, b) for n, o in enumerate(self.names)
-                      for b in range(1, MAX_BADGE + 1) for _ in range(count(n, b)))
+                      for b in range(1, self.max_badge + 1) for _ in range(count(n, b)))
 
     def model_state(self):
         m = self.model
@@ -239,6 +240,74 @@ class CoreMatchesModel(unittest.TestCase):
         # Guards against a generator whose requests are all refused.
         for op, count in allowed.items():
             self.assertGreater(count, 50, op)
+
+
+class ManyGrants(unittest.TestCase):
+    """Every slot of every domain is a grant of one tool, and each grant has a message
+    queued and a call in flight. A client on seL4 has one call at a time, so this is
+    more than the kernel would allow."""
+
+    SLOTS = int(re.search(r"AGENTIC_MAX_SLOTS (\d+)u", (MONITOR / "include" / "agentic" / "core.h")
+                          .read_text(encoding="utf-8"))[1])
+
+    def fill(self):
+        pair = Pair(max_badge=self.SLOTS * len(PDS))
+        net = pair.names.index("net")
+        rights = frozenset({"write", "call"})
+        for badge in range(1, pair.max_badge + 1):
+            holder = PDS[badge % len(PDS)]
+            core, model = pair.request("mint", holder, "net", rights, badge)
+            self.assertEqual(core, model)
+            self.assertTrue(core[0])
+            pair.model.objects["net"].queue.append((badge, holder, "message"))
+            pair.model.objects["net"].inflight.append((badge, holder, "call"))
+            lib.fake_queue(net, badge)
+            lib.fake_hold(net, badge)
+        self.assertEqual(pair.core_state(), pair.model_state())
+        return pair
+
+    def test_each_change_touches_its_own_messages_only(self):
+        pair = self.fill()
+        rng = random.Random(66)
+        grants = sorted(pair.core_state()["caps"])
+        rng.shuffle(grants)
+        for holder, slot in grants[:len(grants) // 2]:
+            request = rng.choice((("revoke", holder, slot),
+                                  ("narrow", holder, slot, frozenset({"write"})),
+                                  ("narrow", holder, slot, frozenset())))
+            self.assertEqual(*pair.request(*request), request)
+            self.assertEqual(pair.core_state(), pair.model_state(), request)
+        # One request that cuts off everything that the agent has left.
+        others = [m for m in pair.core_state()["inflight"] if PDS[m[1] % len(PDS)] != "agent"]
+        self.assertEqual(*pair.request("taint", "agent", frozenset({"credentials"})))
+        state = pair.core_state()
+        self.assertEqual(state, pair.model_state())
+        self.assertGreater(len(others), 0)
+        self.assertEqual(state["inflight"], others)
+        for holder, slot in grants:
+            pair.request("revoke", holder, slot)
+        state = pair.core_state()
+        self.assertEqual((state["caps"], state["queued"], state["inflight"]), ({}, [], []))
+        self.assertTrue(all(state["running"].values()))
+        self.assertEqual(lib.fake_unsafe_waits(), 0)
+
+    def test_one_failure_does_not_spare_the_other_grants(self):
+        # Suspend, cut off, ask the server and resume, for each of the agent's grants.
+        for call in (*range(1, 9), 2 * self.SLOTS):
+            pair = self.fill()
+            net = pair.names.index("net")
+            lib.fake_fail_after(call)
+            self.assertEqual(pair.core(OPS["taint"], 0, 1)[0], CLEANUP_FAILED, call)
+            # Calls 1 and 5 suspend the agent. If that fails, nothing can stop it.
+            self.assertEqual(lib.fake_running(0), call in (1, 5), call)
+            self.assertTrue(lib.fake_failed(0), call)
+            kept = [s for s in range(1, self.SLOTS + 1) if lib.fake_rights(0, s)]
+            self.assertLessEqual(len(kept), 1, call)
+            left = [b for b in range(1, pair.max_badge + 1)
+                    if PDS[b % len(PDS)] == "agent" and lib.fake_inflight(net, b)]
+            self.assertLessEqual(len(left), 1, call)
+            for pd in (1, 2):
+                self.assertTrue(lib.fake_running(pd), call)
 
 
 class Suspension(unittest.TestCase):

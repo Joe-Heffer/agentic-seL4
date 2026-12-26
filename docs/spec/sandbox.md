@@ -160,6 +160,10 @@ Narrowing a buffer to `write` alone fails for the same reason as a write-only gr
 
 The kernel does not report copies, so the monitor could not suspend whoever held one or clean up after it. Without copies there is nothing to learn: every capability is held by the domain it was issued to. A tool server therefore never has to accept a capability from an agent, tainted or not. If a tool needs that later, it becomes a request to the monitor, which then does the copying and knows the holder.
 
+The monitor therefore keeps no record of copies. `make sandbox-check` tests both rules instead: an agent that tries to copy its capability gets an error, and one that it sends along with a request does not reach the server.
+
+The descendants of a grant on seL4 are at most the two capabilities in the holder’s `call` and `send` slots. The grants of one tool are all derived from the monitor’s one original, so revoking a grant must leave the others alone. `make sandbox-check` tests this with 28 grants of one tool to four clients, each with a call in flight.
+
 A tool server that answers a call later has to save the caller’s reply capability in a CNode, on a kernel without MCS. It gets a small CNode for that alone, separate from the root of its CSpace. CAmkES gives a component its own CNode for the same purpose, which would allow copying. The kernel does not copy reply capabilities, and no other capability can get in, since nobody can send one and the server cannot name its own capabilities as a source to copy from.
 
 This makes the system stricter than the reference model, which has `copy` and `transfer`:

@@ -23,7 +23,6 @@
 /* Below the others, so that when it runs, they have all blocked. The check relies
  * on this to know that a call has been made. */
 #define PRIORITY_NEXT_CLIENT (PRIORITY_AGENT - 1)
-#define ENDPOINT_GRANTS 4 /* live at once, for the whole system */
 
 static struct agentic_monitor monitor;
 
@@ -40,6 +39,10 @@ static const char *const names[PD_COUNT] = {
     [PD_SANITISER] = "sanitiser",
     [PD_CREDENTIAL_STORE] = "credential-store",
     [PD_CODE_EXEC] = "code-exec",
+    [PD_CROWD] = "crowd 0",
+    [PD_CROWD + 1] = "crowd 1",
+    [PD_CROWD + 2] = "crowd 2",
+    [PD_CROWD + 3] = "crowd 3",
 };
 
 /* Tools have an empty label until `mint` taints the callers of labelled tools
