@@ -1,9 +1,9 @@
 {
  "backend": "sel4-qemu",
  "provenance": {
-  "git_sha": "7d008fd91952879e8419330f5a580c0c8e9dd77f",
-  "git_dirty": true,
-  "timestamp_utc": "2026-12-26T09:30:36+00:00"
+  "git_sha": "1f0dfda2ec6cf85483962105c6c23705a5e34209",
+  "git_dirty": false,
+  "timestamp_utc": "2026-12-26T09:31:40+00:00"
  },
  "environment": {
   "platform": "x86-64 debug kernel, without MCS, in QEMU",
