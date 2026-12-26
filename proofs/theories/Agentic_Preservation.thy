@@ -223,12 +223,8 @@ lemma grows_badge: "inv_taint_monotonic s (use_badge x b s)"
 
 lemma grows_taint: "inv_taint_monotonic s (do_taint p l s)"
 proof -
-  have cut: "m_pds (taint_cut_one q k i t) = m_pds t" for q k i t
-    by (simp add: taint_cut_one_def cut_cap_def Let_def split: option.split)
-  have loop: "m_pds (fold (taint_cut_one q k) is t) = m_pds t" for q k "is" t
-    by (induction "is" arbitrary: t) (simp_all add: cut)
   have "inv_taint_monotonic (ensure_pd p s) (do_taint p l s)" if "p \<noteq> monitor_pd"
-    using that by (auto simp: inv_taint_monotonic_def do_taint_def Let_def loop split: option.split)
+    using that by (auto simp: inv_taint_monotonic_def do_taint_def Let_def taint_cuts_pds split: option.split)
   then show ?thesis
     using grows_trans[OF grows_ensure] by (cases "p = monitor_pd") (auto simp: do_taint_def intro: grows_same)
 qed

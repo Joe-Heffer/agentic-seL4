@@ -643,7 +643,7 @@ qed
 lemma see_ensure [simp]: "see (ensure_pd p s) h = see s h"
 proof (rule see_cong)
   show "taint_of (ensure_pd p s) = taint_of s" "next_slot (ensure_pd p s) q = next_slot s q" for q
-    by (auto simp: ensure_pd_def taint_of_def next_slot_def fun_eq_iff split: option.split)
+    by (rule taint_of_ensure next_slot_ensure)+
 qed (simp_all add: option.rel_refl)
 
 lemma cfg_cong: "m_objects t = m_objects s \<Longrightarrow> cfg t = cfg s"
@@ -1332,14 +1332,8 @@ proof -
     obtain Q where Q: "ensure_pd p s = s\<lparr>m_pds := Q\<rparr>" "pds_grow (m_pds s) Q" "Q p \<noteq> None"
       using ensure_grow[OF wf, of p] by metis
     then obtain pd where pd: "Q p = Some pd" by blast
-    have tnt: "taint_of s p = p_taint pd"
-    proof -
-      have "taint_of (ensure_pd p s) = taint_of s"
-        by (auto simp: ensure_pd_def taint_of_def fun_eq_iff split: option.split)
-      from fun_cong[OF this, of p] show ?thesis unfolding Q(1) taint_of_def using pd by simp
-    qed
-    have tq: "taint_of (s\<lparr>m_pds := Q\<rparr>) = taint_of s"
-      unfolding Q(1)[symmetric] by (auto simp: ensure_pd_def taint_of_def fun_eq_iff split: option.split)
+    have tq: "taint_of (s\<lparr>m_pds := Q\<rparr>) = taint_of s" using taint_of_ensure[of p s] unfolding Q(1) .
+    from fun_cong[OF this, of p] have tnt: "taint_of s p = p_taint pd" using pd by (simp add: taint_of_def)
     let ?l = "p_taint pd \<union> l"
     let ?R = "Q(p \<mapsto> pd\<lparr>p_taint := ?l\<rparr>)"
     let ?t = "s\<lparr>m_pds := ?R\<rparr>"
@@ -1352,20 +1346,7 @@ proof -
       then show ?thesis unfolding eq using plain_ens tnt cfg_cong[OF ensure_pd_same(2)] by (simp add: raise_def)
     next
       case False
-      have grow: "pds_grow (m_pds s) ?R"
-        unfolding pds_grow_def
-      proof (rule conjI; intro allI impI)
-        fix pn q assume "m_pds s pn = Some q"
-        then obtain q' where "Q pn = Some q'" "p_slots q' = p_slots q" "p_taint q \<subseteq> p_taint q'"
-          using Q(2) unfolding pds_grow_def by blast
-        then show "\<exists>q'. ?R pn = Some q' \<and> p_slots q' = p_slots q \<and> p_taint q \<subseteq> p_taint q'"
-          using pd by (cases "pn = p") auto
-      next
-        fix pn q assume "?R pn = Some q"
-        moreover have "p_name q' = pn \<and> p_running q'" if "Q pn = Some q'" for q'
-          using Q(2) that unfolding pds_grow_def by blast
-        ultimately show "p_name q = pn \<and> p_running q" using pd by (cases "pn = p") auto
-      qed
+      have grow: "pds_grow (m_pds s) ?R" by (rule pds_grow_taint[OF Q(2) pd])
       have st: "settled s ?t" using grow_settled[OF settled_refl[OF base] grow] .
       have same: "m_caps ?t = m_caps s" "m_objects ?t = m_objects s" "m_next_id ?t = m_next_id s" by simp_all
       note L = cut_loop[OF base st p, of ?l "m_next_id ?t"]
@@ -1379,9 +1360,7 @@ proof -
       have pds: "m_pds ?F = ?R" using L by simp
       have ns: "next_slot ?F q = next_slot s q" for q
       proof -
-        have "next_slot (ensure_pd p s) q = next_slot s q"
-          by (auto simp: ensure_pd_def next_slot_def split: option.split)
-        then have "next_slot (s\<lparr>m_pds := Q\<rparr>) q = next_slot s q" unfolding Q(1) .
+        have "next_slot (s\<lparr>m_pds := Q\<rparr>) q = next_slot s q" using next_slot_ensure[of p s q] unfolding Q(1) .
         then show ?thesis using pd pds by (cases "q = p") (simp_all add: next_slot_def)
       qed
       have tF: "taint_of ?F = (taint_of s)(p := ?l)"

@@ -537,11 +537,7 @@ next
       let ?e = "ensure_pd q s"
       obtain qd where qd: "m_pds ?e q = Some qd" using ensure_pd_live[of q s] by auto
       have tq: "taint_of s q = p_taint qd"
-      proof -
-        have "taint_of ?e = taint_of s"
-          by (auto simp: ensure_pd_def taint_of_def fun_eq_iff split: option.split)
-        from fun_cong[OF this, of q] show ?thesis using qd by (simp add: taint_of_def)
-      qed
+        using fun_cong[OF taint_of_ensure[of q s], of q] qd by (simp add: taint_of_def)
       let ?quiet = "\<not> p_taint pd \<subseteq> p_taint qd \<or> ((Write \<in> c_rights c \<or> Call \<in> c_rights c) \<and> \<not> admits ob (p_taint qd)) \<or>
         \<not> buffer_open_to ob q (c_rights c)"
       let ?i = "issue q (c_obj c) (c_rights c) (c_badge c) cid ?e"
@@ -601,9 +597,6 @@ lemma original:
   assumes "core_inv s" "m_objects s x = Some ob"
   obtains orig oc where "m_originals s x = Some orig" "m_caps s orig = Some oc" "c_holder oc = monitor_pd"
   using wf_objD[OF core_wf[OF assms(1)] assms(2)] unfolding wf_obj_def is_original_def by blast
-
-lemma taint_ensure: "taint_of (ensure_pd p s) = taint_of s"
-  by (auto simp: ensure_pd_def taint_of_def fun_eq_iff split: option.split)
 
 lemma taint_change: "m_pds (change_client x p s) = m_pds s"
   by (simp add: change_client_def Let_def split: option.split)
@@ -727,7 +720,7 @@ proof -
   show "plain u" unfolding eq by (rule plain_set_obj[OF plain_ensure[OF linkedD(2)[OF L]] e]) simp_all
   show "cfg u = cfg s" unfolding eq using cfg_set_obj[OF e] by (simp add: cfg_ensure)
   show "taint_of u = taint_of s"
-    using taint_ensure[of p s] taint_of_cong[of u "ensure_pd p s"] by (simp add: eq)
+    using taint_of_ensure[of p s] taint_of_cong[of u "ensure_pd p s"] by (simp add: eq)
   show "m_caps u = m_caps s" "m_next_id u = m_next_id s" by (simp_all add: eq)
   show "m_pds u p \<noteq> None" using ensure_pd_live[of p s] by (simp add: eq)
 qed
@@ -881,14 +874,7 @@ next
 qed
 
 lemma taint_live: "p \<noteq> monitor_pd \<Longrightarrow> \<exists>pd. m_pds (do_taint p l s) p = Some pd"
-proof -
-  assume p: "p \<noteq> monitor_pd"
-  have cut: "m_pds (taint_cut_one q k i t) = m_pds t" for q k i t
-    by (simp add: taint_cut_one_def cut_cap_def Let_def split: option.split)
-  have "m_pds (fold (taint_cut_one q k) is t) = m_pds t" for q k "is" t
-    by (induction "is" arbitrary: t) (simp_all add: cut)
-  then show ?thesis using p ensure_pd_live[of p s] by (auto simp: do_taint_def Let_def split: option.split)
-qed
+  using ensure_pd_live[of p s] by (auto simp: do_taint_def Let_def taint_cuts_pds split: option.split)
 
 lemma sup_taint:
   assumes L: "linked s h"
