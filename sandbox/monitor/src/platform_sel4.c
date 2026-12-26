@@ -65,8 +65,9 @@ static struct endpoint endpoints[AGENTIC_MAX_OBJECTS];
 
 /* How often the monitor lets the servers run while it waits. A server that never
  * blocks uses one time slice in each turn, 10 ms by default. This bounds how much
- * processor time a server gets, and not elapsed time: a server that waits for a
- * device uses none and is given up on at once. That needs a timer (#68). */
+ * processor time a server gets, and not elapsed time: a server that blocks on a
+ * device uses none and is given up on at once. No server may do that. The networked
+ * tools hold the call instead (network/src/remote.c). */
 #define MAX_TURNS 100u
 
 void agentic_plat_set_tcb(agentic_pd_id_t pd, seL4_CPtr tcb)

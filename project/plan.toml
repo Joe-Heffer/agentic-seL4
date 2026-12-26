@@ -96,7 +96,7 @@ id = "S1"
 title = "A working reference design, on an extended Microkit or a dedicated capability monitor, hosts a real LLM agent with tools"
 objectives = ["O1", "O4"]
 metrics = ["F1", "F2", "P3"]
-status = "not-started"
+status = "in-progress"
 
 [[criterion]]
 id = "S2"
@@ -401,12 +401,12 @@ proof = "planned"
 [[tool]]
 name = "llm-inference"
 summary = "Model inference. If remote, its channel is an outbound sink with its own clearance."
-status = "planned"
+status = "in-progress"
 
 [[tool]]
 name = "web-fetch"
 summary = "HTTP client behind a network protection domain"
-status = "planned"
+status = "in-progress"
 
 [[tool]]
 name = "email"

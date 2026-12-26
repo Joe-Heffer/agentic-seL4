@@ -22,7 +22,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 | --- | --- | --- | --- |
 | P1 | Revocation latency, including capabilities with many descendants | not measured | To be agreed once a baseline exists |
 | P2 | IPC and end-to-end agent task overhead against an unverified baseline (Firecracker, gVisor) | not measured | To be agreed once a baseline exists |
-| P3 | Trusted computing base outside the verified kernel | 2997 non-blank lines in 21 file(s) | Tracked; kept as small as the design allows |
+| P3 | Trusted computing base outside the verified kernel | 3389 non-blank lines in 25 file(s) | Tracked; kept as small as the design allows |
 
 ### Adversarial evaluation
 
@@ -66,7 +66,7 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | ID | Criterion | Objectives | Metrics | Status |
 | --- | --- | --- | --- | --- |
-| S1 | A working reference design, on an extended Microkit or a dedicated capability monitor, hosts a real LLM agent with tools | O1, O4 | F1, F2, P3 | not-started |
+| S1 | A working reference design, on an extended Microkit or a dedicated capability monitor, hosts a real LLM agent with tools | O1, O4 | F1, F2, P3 | in-progress |
 | S2 | Runtime tainting, revocation and sanitised declassification work end to end, including clean-up of shared state | O2, O3 | F1, F3, P1 | in-progress: Specified and tested in the reference model. The C policy core matches it on random requests. All six monitor operations (grant, mint, narrow, revoke, taint cut-off, declassify) run in QEMU for buffers, persistent stores, tool endpoints and the four local tools (file-store, credential-store, sanitiser, code-exec); all 31 scenarios have a result on sel4-qemu, with no escape beyond the known limitations. Scenarios run each of the four local tools. |
 | S3 | The sandbox resists red-team escape attempts that succeed against containers or microVMs | O1, O5 | A1, A2, A4 | not-started |
 | S4 | The agent keeps enough of its usefulness under the policy that the design is practical to adopt | O2, O4 | A3, P2 | not-started |
@@ -114,8 +114,8 @@ Values labelled `model` come from the executable reference model in `sandbox/mod
 
 | Tool | Purpose | Status |
 | --- | --- | --- |
-| `llm-inference` | Model inference. If remote, its channel is an outbound sink with its own clearance. | planned |
-| `web-fetch` | HTTP client behind a network protection domain | planned |
+| `llm-inference` | Model inference. If remote, its channel is an outbound sink with its own clearance. | in-progress |
+| `web-fetch` | HTTP client behind a network protection domain | in-progress |
 | `email` | Outbound messaging | planned |
 | `file-store` | Workspace files, shared with the agent through per-client buffers | done |
 | `code-exec` | Interpreter for agent-written code, in its own domain | done |
@@ -188,21 +188,25 @@ Results on the `model` backend, and the last recorded run on `sel4-qemu`. Run `m
 | `sandbox/monitor/include/agentic/platform.h` | 43 |
 | `sandbox/monitor/include/agentic/serve.h` | 40 |
 | `sandbox/monitor/src/core.c` | 528 |
-| `sandbox/monitor/src/platform_sel4.c` | 401 |
+| `sandbox/monitor/src/platform_sel4.c` | 402 |
 | `sandbox/monitor/src/serve.c` | 25 |
 | `sandbox/supervisor/src/main.c` | 610 |
-| `sandbox/system/include/agentic/loader.h` | 44 |
-| `sandbox/system/include/agentic/system.h` | 107 |
+| `sandbox/supervisor/src/task.c` | 96 |
+| `sandbox/system/include/agentic/loader.h` | 51 |
+| `sandbox/system/include/agentic/system.h` | 122 |
+| `sandbox/system/include/agentic/task.h` | 44 |
 | `sandbox/system/src/boot.c` | 134 |
-| `sandbox/system/src/loader.c` | 250 |
-| `sandbox/tools/common/dispatch.c` | 121 |
-| `sandbox/tools/common/main.c` | 107 |
+| `sandbox/system/src/boot_agent.c` | 79 |
+| `sandbox/system/src/loader.c` | 301 |
+| `sandbox/tools/common/dispatch.c` | 130 |
+| `sandbox/tools/common/main.c` | 135 |
 | `sandbox/tools/credential-store/tool.c` | 68 |
 | `sandbox/tools/include/agentic/code_exec.h` | 16 |
 | `sandbox/tools/include/agentic/credential_store.h` | 16 |
 | `sandbox/tools/include/agentic/file_store.h` | 24 |
+| `sandbox/tools/include/agentic/link.h` | 43 |
 | `sandbox/tools/include/agentic/sanitiser.h` | 24 |
-| `sandbox/tools/include/agentic/tool.h` | 96 |
+| `sandbox/tools/include/agentic/tool.h` | 115 |
 | `sandbox/tools/sanitiser/tool.c` | 193 |
 
 ## Measurements

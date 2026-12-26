@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 TOOLS = ROOT / "sandbox" / "tools"
+REMOTE = ROOT / "sandbox" / "network" / "src" / "remote.c"  # shared by the networked tools
 CC = shutil.which("cc")
 REQUEST = 1
 DRAIN, ABORT = 1, 2
@@ -46,9 +47,11 @@ class Server:
     """One tool, compiled with the shared dispatch code."""
 
     def __init__(self, source, out):
+        source = Path(source)
+        extra = [str(REMOTE)] if source.parent.name in ("llm-inference", "web-fetch") else []
         subprocess.run([CC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
                         f"-I{TOOLS / 'include'}", f"-I{ROOT / 'sandbox/monitor/include'}",
-                        str(source), str(TOOLS / "common" / "dispatch.c"), "-o", str(out)], check=True)
+                        str(source), str(TOOLS / "common" / "dispatch.c"), *extra, "-o", str(out)], check=True)
         self.lib = ctypes.CDLL(str(out))
         self.lib.agentic_tool_dispatch.restype = Reply
         self.lib.agentic_tool_next_answer.restype = ctypes.c_bool
@@ -393,9 +396,8 @@ class ToolTests(unittest.TestCase):
 
     @unittest.skipIf(CC is None, "no C compiler")
     def test_unfinished_tools_fail_and_clients_cannot_send_clean_up(self):
-        sources = self.sources | {"network": ROOT / "sandbox" / "network" / "src" / "network.c"}
         with tempfile.TemporaryDirectory() as tmp:
-            for name, path in sources.items():
+            for name, path in self.sources.items():
                 out = Path(tmp) / f"{name}.so"
                 server = Server(path, out)
 

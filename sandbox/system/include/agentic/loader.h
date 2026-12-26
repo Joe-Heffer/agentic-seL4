@@ -9,6 +9,7 @@
 #include <sel4/sel4.h>
 
 #include <agentic/core.h>
+#include <agentic/link.h>
 #include <agentic/serve.h>
 
 #define PRIORITY_SUPERVISOR (AGENTIC_PRIORITY_TOOL + 1)
@@ -51,6 +52,13 @@ void *agentic_load_store(agentic_object_id_t object, uint32_t domains, seL4_Word
 
 /* A page that a tool server writes and another domain reads, both from the start. */
 void agentic_load_sink(agentic_pd_id_t server, agentic_pd_id_t reader);
+
+/* The domain that owns the second serial port and its interrupt. Give it links to the
+ * tool servers that use it, in the order of enum agentic_link_service. */
+void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *image,
+                          seL4_CPtr reports);
+void agentic_load_link(agentic_pd_id_t server, agentic_pd_id_t network,
+                       enum agentic_link_service service);
 
 seL4_CPtr agentic_load_tcb(agentic_pd_id_t pd);
 void agentic_load_start(agentic_pd_id_t pd, bool tool);

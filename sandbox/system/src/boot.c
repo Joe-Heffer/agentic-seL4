@@ -3,8 +3,8 @@
  *
  * SKELETON. The first implementation uses a custom root task; the reference
  * design moves to capDL (docs/spec/sandbox.md). Each domain's CSpace holds only
- * what this file and loader.c put there. Still missing: the networked tools. The
- * sel4utils loader is too large for the trusted base, and the monitor keeps the
+ * what this file and loader.c put there. The networked tools are in the agent image
+ * (boot_agent.c). The sel4utils loader is too large for the trusted base, and the monitor keeps the
  * root task's authority over all memory.
  */
 

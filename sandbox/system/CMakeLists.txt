@@ -29,12 +29,31 @@ function(add_process name)
   target_link_libraries(${name} ${PROCESS_LIBS})
 endfunction()
 
-# The scenario image (evaluation/sel4) has the same monitor and loader. Only the root
-# task's system description and the other domains differ.
+# The scenario image (evaluation/sel4) and the agent image have the same monitor and
+# loader. Only the root task's system description and the other domains differ.
 option(AGENTIC_SCENARIOS "Build the image that runs evaluation scenarios" OFF)
+option(AGENTIC_AGENT "Build the image in which a language model drives the agent" OFF)
 set(TOOL_RUNTIME ${SANDBOX}/tools/common/main.c ${SANDBOX}/tools/common/dispatch.c)
 
-if(AGENTIC_SCENARIOS)
+# The networked tools share the client side of the link to the network domain.
+function(add_networked_processes)
+  foreach(tool llm-inference web-fetch)
+    add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${SANDBOX}/network/src/remote.c
+                ${TOOL_RUNTIME})
+  endforeach()
+  add_process(network ${SANDBOX}/network/src/network.c ${SANDBOX}/network/src/frames.c)
+endfunction()
+
+if(AGENTIC_AGENT)
+  set(BOOT src/boot_agent.c)
+  add_process(supervisor-task ${SANDBOX}/supervisor/src/task.c)
+  add_process(agent-loop ${SANDBOX}/agent/src/task.c ${SANDBOX}/agent/src/loop.c)
+  add_networked_processes()
+  set(images "")
+  foreach(program supervisor-task agent-loop llm-inference web-fetch network)
+    list(APPEND images "$<TARGET_FILE:${program}>")
+  endforeach()
+elseif(AGENTIC_SCENARIOS)
   set(SCENARIO ${SANDBOX}/../evaluation/sel4)
   set(BOOT ${SCENARIO}/boot.c)
   add_process(driver ${SCENARIO}/driver.c)
@@ -51,15 +70,11 @@ else()
   add_process(supervisor ${SANDBOX}/supervisor/src/main.c)
   add_process(agent ${SANDBOX}/agent/src/main.c)
 
-  # Only file-store, sanitiser, credential-store and code-exec are started. The
-  # networked tools are built so that they keep compiling (#68).
-  file(GLOB tool_sources CONFIGURE_DEPENDS ${SANDBOX}/tools/*/tool.c)
-  foreach(source ${tool_sources})
-    get_filename_component(directory ${source} DIRECTORY)
-    get_filename_component(tool ${directory} NAME)
-    add_process(${tool} ${source} ${TOOL_RUNTIME})
+  foreach(tool file-store sanitiser credential-store code-exec)
+    add_process(${tool} ${SANDBOX}/tools/${tool}/tool.c ${TOOL_RUNTIME})
   endforeach()
-  add_process(network ${SANDBOX}/network/src/network.c ${TOOL_RUNTIME})
+  # Not started. Built so that it keeps compiling (#68).
+  add_process(email ${SANDBOX}/tools/email/tool.c ${TOOL_RUNTIME})
   set(images
       "$<TARGET_FILE:supervisor>;$<TARGET_FILE:agent>;$<TARGET_FILE:file-store>;$<TARGET_FILE:sanitiser>;$<TARGET_FILE:credential-store>;$<TARGET_FILE:code-exec>"
   )

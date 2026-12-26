@@ -30,6 +30,9 @@
 #define AGENTIC_TOOL_CLIENT_BITS 8 /* badges are below 2^8, as in core.h */
 #define AGENTIC_TOOL_CLIENTS (1u << AGENTIC_TOOL_CLIENT_BITS)
 #define AGENTIC_TOOL_MONITOR_BADGE AGENTIC_TOOL_CLIENTS
+/* From the network domain, on the same notification (agentic/link.h). The kernel joins
+ * the badges of signals that arrive together, so each is one bit. */
+#define AGENTIC_TOOL_LINK_BADGE (AGENTIC_TOOL_CLIENTS << 1)
 
 /* Per-client shared buffers are 4 KiB pages. The monitor does not check that a badge
  * matches the buffer that its holder was granted (docs/spec/sandbox.md, "Local tool
@@ -78,12 +81,18 @@ struct agentic_tool_reply {
 
 /* A NULL function is not implemented, and its requests fail. `handle` can set the
  * status to AGENTIC_TOOL_HELD and answer later with agentic_tool_answer. Once
- * `abort` returns true, the shared code no longer holds that client's call. */
+ * `abort` returns true, the shared code no longer holds that client's call. `wake` is
+ * called when the network domain has written an answer.
+ *
+ * A server must wait for nothing except its own endpoint, or the monitor gives up on
+ * it (docs/spec/sandbox.md, "Waiting for a tool server"). One that needs a device
+ * holds the call and goes on receiving. */
 struct agentic_tool {
     const char *name;               /* as in project/plan.toml */
     void (*handle)(uint64_t badge, uint64_t arg, struct agentic_tool_reply *reply);
     bool (*drain)(uint64_t badge);
     bool (*abort)(uint64_t badge);
+    void (*wake)(void);
 };
 
 /* Each server defines this one object. */
@@ -111,5 +120,16 @@ void agentic_tool_set_buffers(void *base, size_t count);
 uint8_t *agentic_tool_buffer(uint64_t index);
 void agentic_tool_set_sink(void *sink);
 uint8_t *agentic_tool_sink(void);
+
+/* The two pages shared with the network domain, and how to wake it. NULL if the
+ * server has no link. */
+struct agentic_link_page;
+struct agentic_tool_link {
+    struct agentic_link_page *request;
+    const struct agentic_link_page *answer;
+    void (*notify)(void);
+};
+void agentic_tool_set_link(struct agentic_tool_link link);
+struct agentic_tool_link agentic_tool_link(void);
 
 #endif /* AGENTIC_TOOL_H */

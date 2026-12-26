@@ -3,8 +3,7 @@
  *
  * SKELETON. A scripted agent that does what the supervisor tells it, so that
  * `make sandbox-check` can see what it is able to do. The scenario backend has its
- * own (evaluation/sel4/domain.c). Whether the real loop is a small native program or a guest
- * system is not decided (#68).
+ * own (evaluation/sel4/domain.c), and the agent that a language model drives is in task.c.
  *
  * Commands and reports are separate one-way messages. Suspending a thread that
  * waits to receive is harmless; one that waits for a reply would call again.

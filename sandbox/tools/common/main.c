@@ -10,8 +10,9 @@
  * Arguments: the endpoint, the first address of the reply CNode, and the address
  * of the mailbox. Slot 0 of that CNode, which no client uses, holds the capability
  * to the CNode itself. Three more are optional: the address and number of the
- * buffers shared with clients, and the address of the page for outbound data. Each
- * is 0 if there is none.
+ * buffers shared with clients, and the address of the page for outbound data. Two more
+ * are for a link to the network domain: the address of its pages, and the capability
+ * that wakes the domain. Each is 0 if there is none.
  */
 
 #include <stdio.h>
@@ -19,7 +20,15 @@
 
 #include <sel4/sel4.h>
 
+#include <agentic/link.h>
 #include <agentic/tool.h>
+
+static seL4_CPtr network;
+
+static void wake_network(void)
+{
+    seL4_Signal(network);
+}
 
 static seL4_MessageInfo_t set_message(struct agentic_tool_reply r)
 {
@@ -50,6 +59,18 @@ static void answer_monitor(struct agentic_tool_mailbox *box, seL4_CPtr replies)
     box->answered = number;
 }
 
+/* Send the calls that were held until now. If a caller was suspended since, the kernel
+ * has removed the reply capability and this has no effect. */
+static void send_answers(seL4_CPtr replies)
+{
+    uint64_t client;
+    struct agentic_tool_reply answer;
+
+    while (agentic_tool_next_answer(&client, &answer)) {
+        seL4_Send(replies + client, set_message(answer));
+    }
+}
+
 int main(int argc, char **argv)
 {
     seL4_Word badge;
@@ -77,12 +98,29 @@ int main(int argc, char **argv)
             agentic_tool_set_sink((void *)sink_vaddr);
         }
     }
+    if (argc >= 8) {
+        uintptr_t pages = (uintptr_t)strtoul(argv[6], NULL, 10);
+        network = (seL4_CPtr)strtoul(argv[7], NULL, 10);
+        if (pages != 0 && network != 0) {
+            agentic_tool_set_link((struct agentic_tool_link){
+                (struct agentic_link_page *)pages,
+                (const struct agentic_link_page *)(pages + sizeof(struct agentic_link_page)),
+                wake_network});
+        }
+    }
     info = seL4_Recv(endpoint, &badge);
     for (;;) {
-        /* The kernel delivers this before any request that is queued. Nobody waits
-         * for a reply to it. */
-        if (badge == AGENTIC_TOOL_MONITOR_BADGE) {
-            answer_monitor(box, replies);
+        /* A notification. The kernel delivers it before any request that is queued, and
+         * nobody waits for a reply to it. The monitor comes first, so that a call it
+         * aborts is not answered. */
+        if (badge >= AGENTIC_TOOL_CLIENTS) {
+            if ((badge & AGENTIC_TOOL_MONITOR_BADGE) != 0) {
+                answer_monitor(box, replies);
+            }
+            if ((badge & AGENTIC_TOOL_LINK_BADGE) != 0 && agentic_this_tool.wake != NULL) {
+                agentic_this_tool.wake();
+                send_answers(replies);
+            }
             info = seL4_Recv(endpoint, &badge);
             continue;
         }
@@ -90,16 +128,10 @@ int main(int argc, char **argv)
         seL4_Word op = seL4_MessageInfo_get_label(info);
         uint64_t arg = length > 0 ? seL4_GetMR(0) : 0;
         uint64_t number = length > 1 ? seL4_GetMR(1) : 0;
-        uint64_t client;
-        struct agentic_tool_reply answer;
         struct agentic_tool_reply r =
             agentic_tool_dispatch(&agentic_this_tool, badge, op, arg, number);
 
-        /* Calls that were held until now. If the caller was suspended since, the
-         * kernel has removed the reply capability and this has no effect. */
-        while (agentic_tool_next_answer(&client, &answer)) {
-            seL4_Send(replies + client, set_message(answer));
-        }
+        send_answers(replies);
         if (r.status == AGENTIC_TOOL_HELD) {
             /* A repeated call replaces the reply capability of the first one. If
              * saving fails the client waits until it is suspended or revoked. */

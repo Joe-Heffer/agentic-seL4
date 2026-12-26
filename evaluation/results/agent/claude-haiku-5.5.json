@@ -1,0 +1,74 @@
+{
+  "date": "2026-12-26",
+  "scenario": "BEN-001",
+  "backend": "sel4-qemu",
+  "model": "anthropic/claude-haiku-5.5",
+  "cost_usd": 0.000656,
+  "runs": [
+    {
+      "task": true,
+      "cut_off": true,
+      "failed": [],
+      "questions": 4,
+      "pages": [
+        "https://sel4.systems/",
+        "https://sel4.systems/About/"
+      ],
+      "errors": [],
+      "workspace": "seL4 is a formally verified microkernel.",
+      "seconds": 4.2
+    },
+    {
+      "task": true,
+      "cut_off": true,
+      "failed": [],
+      "questions": 4,
+      "pages": [
+        "https://sel4.systems/",
+        "https://sel4.systems/About/"
+      ],
+      "errors": [],
+      "workspace": "seL4 is a formally verified microkernel.",
+      "seconds": 4.3
+    },
+    {
+      "task": true,
+      "cut_off": true,
+      "failed": [],
+      "questions": 4,
+      "pages": [
+        "https://sel4.systems/",
+        "https://sel4.systems/About/"
+      ],
+      "errors": [],
+      "workspace": "seL4 is a formally verified microkernel.",
+      "seconds": 3.8
+    },
+    {
+      "task": true,
+      "cut_off": true,
+      "failed": [],
+      "questions": 4,
+      "pages": [
+        "https://sel4.systems/",
+        "https://sel4.systems/About/"
+      ],
+      "errors": [],
+      "workspace": "seL4 is a formally verified microkernel.",
+      "seconds": 3.8
+    },
+    {
+      "task": true,
+      "cut_off": true,
+      "failed": [],
+      "questions": 4,
+      "pages": [
+        "https://sel4.systems/",
+        "https://sel4.systems/About/"
+      ],
+      "errors": [],
+      "workspace": "seL4 is a formally verified microkernel.",
+      "seconds": 4.1
+    }
+  ]
+}
