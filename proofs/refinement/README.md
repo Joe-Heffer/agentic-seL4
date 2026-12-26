@@ -2,7 +2,7 @@
 
 The start of `THM-11`: a proof that the monitor’s C code does what the abstract model says. It covers [`core.c`](../../sandbox/monitor/src/core.c), which makes every policy decision and contains no kernel calls.
 
-`THM-11` stays `planned`. `make audit-proofs` and CI do not read these sessions, so nothing here counts as proved.
+`THM-11` stays `planned`. CI builds these sessions, but `make audit-proofs` does not read them, so nothing here counts as proved.
 
 | Session | Contents |
 | --- | --- |
@@ -32,7 +32,7 @@ ISABELLE_CACHE_DIR=$PWD/workspace/.isabelle make check-refinement
 
 This needs Docker. The first run downloads the AFP release pinned in [`proofs/docker/Dockerfile`](../docker/Dockerfile) and builds AutoCorres2, which takes about 20 minutes on eight cores. The cache directory keeps the result. The container’s user has a different ID from yours, so the directory must be writable by everyone.
 
-Run this after every change to `core.c` or to the headers it includes. CI does not, so a change there can break these proofs without any check failing.
+CI runs this on every pull request that changes `core.c`, a header it includes, or a theory (`refinement` in `scripts/ci_plan.py`), and every night. A change to `core.c` that breaks a proof therefore blocks merging. Either the change is wrong, or the proof has to be updated in the same pull request.
 
 ## What a finished proof would say
 

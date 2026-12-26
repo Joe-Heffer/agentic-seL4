@@ -37,6 +37,7 @@ jobs:
       lint: ${{ steps.plan.outputs.lint }}
       isabelle: ${{ steps.plan.outputs.isabelle }}
       planted: ${{ steps.plan.outputs.planted }}
+      refinement: ${{ steps.plan.outputs.refinement }}
       sel4: ${{ steps.plan.outputs.sel4 }}
       docs: ${{ steps.plan.outputs.docs }}
       citations: ${{ steps.plan.outputs.citations }}
@@ -68,6 +69,12 @@ jobs:
     with:
       planted: ${{ needs.plan.outputs.planted == 'true' }}
 
+  refinement:
+    name: C refinement
+    needs: plan
+    if: needs.plan.outputs.refinement == 'true'
+    uses: ./.github/workflows/refinement.yml
+
   sel4:
     name: seL4
     needs: plan
@@ -89,7 +96,7 @@ jobs:
 
   ci-ok:
     name: ci-ok
-    needs: [plan, lint, isabelle, sel4, docs, citations]
+    needs: [plan, lint, isabelle, refinement, sel4, docs, citations]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

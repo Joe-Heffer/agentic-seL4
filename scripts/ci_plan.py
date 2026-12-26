@@ -58,6 +58,21 @@ PATTERNS: dict[str, list[str]] = {
         "scripts/isabelle.sh",
         ".github/workflows/isabelle.yml",
     ],
+    # The C code that Agentic_C_Monitor.thy reads, and what those proofs build on.
+    "refinement": [
+        "proofs/refinement/**",
+        "proofs/theories/*.thy",
+        "proofs/theories/ROOT",
+        "sandbox/monitor/src/core.c",
+        "sandbox/monitor/include/agentic/core.h",
+        "sandbox/monitor/include/agentic/monitor.h",
+        "sandbox/monitor/include/agentic/platform.h",
+        "proofs/docker/Dockerfile",
+        "scripts/isabelle.sh",
+        "scripts/fetch-proof-sources.sh",
+        ".github/workflows/refinement.yml",
+        "!**/*.md",
+    ],
     "sel4": [
         "scripts/sel4.sh",
         "scripts/check_run.py",

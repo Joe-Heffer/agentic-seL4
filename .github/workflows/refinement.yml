@@ -1,0 +1,44 @@
+name: C refinement proofs
+
+# Called by ci.yml when scripts/ci_plan.py says so: when core.c, a header it includes,
+# the theories or the proofs in proofs/refinement/ change.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Build Agentic_seL4_Refinement (AutoCorres2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # Saves the slow part, AutoCorres2, which changes only with the files in the key.
+      # Isabelle checks what it restores against the sources, so the project's own
+      # sessions are rebuilt when they have changed.
+      - name: Cache AutoCorres2
+        uses: actions/cache@v6
+        with:
+          path: |
+            workspace/.isabelle
+            workspace/proof-sources
+          key: isabelle2025-2-autocorres2-v1-${{ hashFiles('proofs/docker/Dockerfile', 'proofs/refinement/Dockerfile', 'scripts/isabelle.sh', 'scripts/fetch-proof-sources.sh') }}
+
+      # The container's user is not the runner's, and has to write to what was restored.
+      - name: Prepare cache directory permissions
+        run: |
+          mkdir -p workspace/.isabelle
+          chmod -R a+rwX workspace/.isabelle
+
+      - name: Build the refinement sessions
+        env:
+          ISABELLE_CACHE_DIR: ${{ github.workspace }}/workspace/.isabelle
+        run: scripts/isabelle.sh refinement

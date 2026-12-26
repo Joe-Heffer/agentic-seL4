@@ -100,7 +100,7 @@ Other targets:
 | `docs/` | [Documentation hub](docs/README.md): getting started, concepts, running seL4, capabilities and external resources |
 | `docs-site/`, `mkdocs.yml` | GitHub Pages documentation site configuration, landing page, assets and MkDocs hook |
 | `scripts/build_docs.py` | Stages Markdown, rewrites relative links, validates anchors/nav and runs MkDocs |
-| `.github/workflows/` | CI (`ci.yml`, which calls the linting, Isabelle, seL4, documentation and citation workflows), documentation site deployment, Dependabot auto-merge |
+| `.github/workflows/` | CI (`ci.yml`, which calls the linting, Isabelle, C refinement, seL4, documentation and citation workflows), documentation site deployment, Dependabot auto-merge |
 | `scripts/ci_plan.py` | Decides which parts of CI a change needs |
 | `videos/` | Six short primer videos: narration, drawings and renderer |
 | `workspace/` | Downloaded sources and build output (git-ignored) |

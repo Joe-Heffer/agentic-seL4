@@ -24,12 +24,15 @@ def wanted(*files: str, proven: bool = False) -> set[str]:
 class PlanTests(unittest.TestCase):
     def test_parts_for_a_change(self):
         for path, parts in {
-            "proofs/theories/Agentic_Model.thy": {"isabelle", "planted"},
+            "proofs/theories/Agentic_Model.thy": {"isabelle", "planted", "refinement"},
             "proofs/theories/skeleton/X.thy": {"isabelle"},
             "evaluation/scenarios/x.toml": {"isabelle", "sel4"},
             "sandbox/model/agentic_model/monitor.py": {"isabelle"},
             "project/plan.toml": {"isabelle"},
-            "sandbox/monitor/src/core.c": {"sel4"},
+            "sandbox/monitor/src/core.c": {"refinement", "sel4"},
+            "sandbox/monitor/src/platform_sel4.c": {"sel4"},
+            "proofs/refinement/proof/Agentic_C_Cleanup.thy": {"refinement"},
+            "proofs/refinement/README.md": {"docs"},
             "sandbox/tests/test_core.py": set(),
             "sandbox/README.md": {"docs"},
             "docs/references.bib": {"docs", "citations"},
@@ -40,7 +43,7 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(wanted(path), parts | {"lint"})
 
     def test_parts_add_up_over_files(self):
-        self.assertEqual(wanted("sandbox/README.md", "sandbox/monitor/src/core.c"), {"lint", "docs", "sel4"})
+        self.assertEqual(wanted("sandbox/README.md", "sandbox/monitor/src/core.c"), {"lint", "docs", "refinement", "sel4"})
 
     def test_everything_when_the_plan_or_an_unknown_file_list_changes(self):
         self.assertTrue(all(ci_plan.plan(None).values()))
@@ -52,6 +55,15 @@ class PlanTests(unittest.TestCase):
     def test_a_proven_push_only_refreshes_the_heap(self):
         self.assertEqual(wanted("sandbox/monitor/src/core.c", proven=True), set())
         self.assertEqual(wanted("proofs/theories/Agentic_Model.thy", proven=True), {"isabelle"})
+
+    def test_every_c_file_that_the_proofs_read_runs_them(self):
+        folder = ci_plan.ROOT / "proofs" / "refinement"
+        theory = (folder / "Agentic_C_Monitor.thy").read_text(encoding="utf-8")
+        files = re.findall(r'^(?:include|install)_C_file "([^"]+)"', theory, re.MULTILINE)
+        self.assertIn("../../sandbox/monitor/src/core.c", files)
+        for name in files:
+            path = (folder / name).resolve().relative_to(ci_plan.ROOT).as_posix()
+            self.assertIn("refinement", wanted(path), path)
 
     def test_planted_errors_never_run_without_isabelle(self):
         tracked = subprocess.run(
