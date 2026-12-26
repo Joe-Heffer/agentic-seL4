@@ -294,11 +294,11 @@ definition yboot :: "(obj_id \<Rightarrow> string) \<Rightarrow> (obj_id \<Right
 section \<open>Invariant\<close>
 
 text \<open>
-  Slots are numbered from 1 and unused slots are empty, and an outbound right is one that the holder's taint permits
-  (I5). The monitor's own capabilities are not
-  part of the picture. A message has a live capability with its badge behind it, and
-  whoever made a call was once given a capability. Ancestors are live, with the rights that their descendants
-  record. A buffer has one client.
+  Slots are numbered from 1 and unused slots are empty, and an outbound right is one that
+  the holder's taint permits (I5). The monitor's own capabilities are not part of the
+  picture. A message has a live capability with its badge behind it, and whoever made a
+  call was once given a capability. Ancestors are live, with the rights that their
+  descendants record. A buffer has one client.
 \<close>
 
 definition caps_ok :: "config \<Rightarrow> sys \<Rightarrow> bool" where
