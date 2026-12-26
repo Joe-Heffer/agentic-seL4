@@ -28,6 +28,18 @@ Workers expose ports `127.0.0.1:9991` and `127.0.0.1:9992` with read-only contai
 
 If `ISABELLE_SERVER_PASSWORD` is left unset, Isabelle's own random UUID password is printed to each container's stdout (`docker logs`).
 
+## The held-out benchmark
+
+Its lemmas are checked in l4v’s `Lib` session. [`Dockerfile.lib`](Dockerfile.lib) adds that heap to the image above, from the downloaded sources:
+
+```sh
+scripts/fetch-proof-sources.sh holdout
+docker build -f proofs/docker/Dockerfile.lib -t agentic-sel4-isabelle:2025-2-lib \
+  --build-context l4v=workspace/proof-sources/l4v-<commit> proofs/docker
+```
+
+Start the workers from this image with the same options as in [`compose.yml`](compose.yml), and pass `--isabelle-session Lib --isabelle-session-dir /opt/agentic-sel4/l4v`.
+
 ## Connect from Python
 
 ```python

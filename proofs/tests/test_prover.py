@@ -53,7 +53,8 @@ from prover.isabelle_tools import (  # noqa: E402
     char_to_symbol_offset,
     find_open_proofs,
 )
-from prover.llm_backend import BudgetExhausted, LLMCallError  # noqa: E402
+from prover.evaluate import factor_ablation_configs  # noqa: E402
+from prover.llm_backend import BudgetExhausted, LLMCallError, Spending  # noqa: E402
 from prover.orchestrator import AttemptRecord  # noqa: E402
 
 
@@ -706,6 +707,43 @@ class LiveModelClientTests(unittest.TestCase):
         self.assertGreaterEqual(len(seen), 1)
         self.assertEqual(len(seen) + len(stopped), 12)
         self.assertLessEqual(backend.spent_usd, 0.07)
+
+    def test_two_models_share_one_spending_limit(self):
+        url, seen = self._serve([(200, self._reply())])
+        spending = Spending(0.05)
+        main, cheap = self._backend(url, spending=spending), self._backend(url, spending=spending)
+        self._ask(main)
+        self._ask(cheap)
+        with self.assertRaises(BudgetExhausted):
+            self._ask(main)
+        self.assertEqual(len(seen), 2)
+        self.assertAlmostEqual(spending.spent_usd, 0.0408)
+
+    def test_factor_configurations_send_each_role_to_its_model(self):
+        def model(name: str) -> ScriptedLLMBackend:
+            return ScriptedLLMBackend(lambda *a: LLMResponse(text="MOCK_UNCLOSED by simp", model=name))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_ablation_suite(
+                suite_path=ROOT / "benchmarks" / "proving" / "dev_suite.toml",
+                configs=factor_ablation_configs(), llm=model("big"), cheap_llm=model("small"), output_dir=Path(tmp),
+            )
+            seen = {}
+            for path in Path(tmp).glob("*.attempts.jsonl"):
+                rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+                self.assertEqual({r["role"] for r in rows if r["attempt_index"] > 0} - {"worker"}, set())
+                seen[path.name.split(".")[0]] = {(r["role"], r["model"]) for r in rows}
+        self.assertEqual(seen["cheap_4_rag"], {("worker", "small")})
+        self.assertEqual(seen["cheap_sketch_4_rag"], {("sketcher", "small"), ("worker", "small")})
+        self.assertEqual(seen["routed_sketch_4_rag"], {("sketcher", "big"), ("worker", "small")})
+        self.assertEqual(seen["main_sketch_4_rag"], {("sketcher", "big"), ("worker", "big")})
+
+    def test_a_missing_cheap_model_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "cheap model"):
+            run_ablation_suite(
+                suite_path=ROOT / "benchmarks" / "proving" / "dev_suite.toml",
+                configs=factor_ablation_configs()[:1], llm=ScriptedLLMBackend(lambda *a: LLMResponse(text="", model="m")),
+            )
 
     def test_a_spending_limit_needs_prices_and_max_tokens(self):
         for missing in ({"input_cost_per_1m": 0.0}, {"output_cost_per_1m": 0.0}, {"max_tokens": None}):

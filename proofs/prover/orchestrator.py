@@ -95,6 +95,9 @@ class OrchestratorConfig:
     use_nitpick: bool = True
     use_sledgehammer: bool = True
     use_feedback: bool = True
+    # Which of the run's models plays each role: "main" or "cheap".
+    sketcher_model: str = "main"
+    worker_model: str = "main"
     budget: Budget = field(default_factory=Budget)
     tool_version: str = TOOL_VERSION
 

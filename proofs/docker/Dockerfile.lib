@@ -1,0 +1,15 @@
+# The server worker with the l4v `Lib` heap, which the held-out benchmark needs.
+# The sources come from the pinned download, so the build needs no network:
+#   scripts/fetch-proof-sources.sh holdout
+#   docker build -f proofs/docker/Dockerfile -t agentic-sel4-isabelle:2025-2 .
+#   docker build -f proofs/docker/Dockerfile.lib -t agentic-sel4-isabelle:2025-2-lib \
+#     --build-context l4v=workspace/proof-sources/l4v-<commit> proofs/docker
+FROM agentic-sel4-isabelle:2025-2
+
+ENV L4V_ARCH=AARCH64
+
+COPY --from=l4v --chown=isabelle:isabelle . /opt/agentic-sel4/l4v/
+
+# l4v asks for PDF documents, which need LaTeX.
+RUN find /opt/agentic-sel4/l4v -name ROOT -exec sed -i 's/document *= *pdf/document = false/' {} + \
+    && "${ISABELLE_BIN}" build -b -v -d /opt/agentic-sel4/l4v -o quick_and_dirty=false -o system_heaps Lib

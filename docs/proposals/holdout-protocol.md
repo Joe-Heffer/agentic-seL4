@@ -84,7 +84,7 @@ python3 -m proofs.prover holdout --baseline workspace/baseline/l4v --baseline wo
 5. Report `pass@1` and `pass@4` for lemmas after the cut-off, in both forms, with the number of lemmas, which must be [at least 12](#decisions). Say that the kernel proofs are not covered. Give the lemmas on or before the cut-off separately, labelled as possibly seen.
 6. Treat the suite as used up for any model trained after proofs of its lemmas have been published. Replace it with a new version, and do not edit this one.
 
-A live run needs an Isabelle server with the l4v `Lib` heap (`--isabelle-session Lib`). The project’s [server image](../../proofs/docker/README.md) does not build that heap yet. The present budgets are also too small: `eval` allows 30 seconds for each check and 60 for each obligation, and replaying the theory before a lemma took up to 21 seconds with four theories checking at once.
+A live run needs an Isabelle server with the l4v `Lib` heap ([set-up](../../proofs/docker/README.md#the-held-out-benchmark)), and `--check-timeout 120`. On 26 December 2026 the authors’ proofs of all 48 obligations were accepted through the same servers that `eval` uses, in 12 to 44 seconds each with four checks running at once on four cores. The default limit of 30 seconds would therefore reject some correct proofs.
 
 ## Decisions
 

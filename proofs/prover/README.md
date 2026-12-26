@@ -94,6 +94,27 @@ The client retries when the provider is busy. A timeout or an unusable reply cou
 
 Stopping an Isabelle session can break its server for every later check (`Timer already cancelled`). The container then restarts itself and the check is tried on the next worker. If no worker can check a proof, the run stops early, and the attempt is not counted as a failure. The [first live run](../../benchmarks/results/proving/2026-12-25-dev-opus-5.6/notes.md) was made before this was handled.
 
+### Ablations on the held-out suite
+
+`--ablation factors` replaces the three default configurations, which change several things at once, with ones that differ in a single factor:
+
+| Configuration | Sketcher | Workers | Premises | Compare with | Shows the effect of |
+| --- | --- | --- | --- | --- | --- |
+| `cheap_1` | none | 1 cheap | no | | |
+| `cheap_4` | none | 4 cheap | no | `cheap_1` | more workers |
+| `cheap_4_rag` | none | 4 cheap | yes | `cheap_4` | retrieval |
+| `cheap_sketch_4_rag` | cheap | 4 cheap | yes | `cheap_4_rag` | a sketch |
+| `routed_sketch_4_rag` | main | 4 cheap | yes | `cheap_sketch_4_rag` | a stronger sketcher |
+| `main_1` | none | 1 main | no | `cheap_1` | the model |
+| `main_4_rag` | none | 4 main | yes | `cheap_4_rag` | the model |
+| `main_sketch_4_rag` | main | 4 main | yes | `routed_sketch_4_rag` | stronger workers |
+
+`--llm-model` is the main model and `--cheap-model` the cheap one, with its own `--cheap-input-cost` and `--cheap-output-cost`. Both count towards one `--max-run-cost`. `--configs cheap_1,cheap_4` runs a selection. For two models, `--model-cutoff` is the later of their cut-offs.
+
+A sketch is one more attempt, and the workers that follow it are not independent of it. Compare configurations with and without one by the number of lemmas solved and the cost, and not by `pass@k`.
+
+Follow the [protocol](../../docs/proposals/holdout-protocol.md#rules-for-a-run), with workers that have the [`Lib` heap](../docker/README.md#the-held-out-benchmark). Checking a held-out lemma replays its theory, so pass `--check-timeout 120`. Keep the output directory under `workspace/`, because the attempts quote the statements.
+
 Check the held-out benchmark, and write its lemmas with their authors’ proofs so that Isabelle can confirm them ([protocol](../../docs/proposals/holdout-protocol.md)):
 
 ```sh

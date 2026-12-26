@@ -12,11 +12,11 @@ from datetime import date
 from pathlib import Path
 
 from .check import SKELETON_DIR, THEORIES_DIR, SnippetError, check_proof, format_report, load_snippet
-from .evaluate import HELD_OUT, default_ablation_configs, format_markdown_report, load_suite, run_ablation_suite
+from .evaluate import ABLATIONS, HELD_OUT, format_markdown_report, load_suite, run_ablation_suite
 from .holdout import SUITE, Suite, write_session
 from .isabelle_backend import IsabelleServerBackend, IsabelleServerPool, MockIsabelleBackend
 from .library import DEFAULT_IMPORTS, PROJECT_SESSION, LibraryError, evaluate_queries, load_library
-from .llm_backend import OpenAICompatibleBackend
+from .llm_backend import OpenAICompatibleBackend, Spending
 from .orchestrator import AgentLog
 from .retrieval import PremiseIndex
 from .server import STATE_DIR, CheckServer, ServerError, stop_servers
@@ -100,12 +100,24 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         print("error: a live run on a held-out suite needs --model-cutoff", file=sys.stderr)
         return 1
 
+    configs = ABLATIONS[args.ablation]()
+    if args.configs:
+        by_name = {cfg.name: cfg for cfg in configs}
+        if unknown := [name for name in args.configs.split(",") if name not in by_name]:
+            print(f"error: unknown configuration {', '.join(unknown)}; choose from {', '.join(by_name)}", file=sys.stderr)
+            return 1
+        configs = [by_name[name] for name in args.configs.split(",")]
+    needs_cheap = any("cheap" in (cfg.sketcher_model, cfg.worker_model) for cfg in configs)
+    if needs_cheap and not args.mock and not args.cheap_model:
+        print("error: these configurations need --cheap-model", file=sys.stderr)
+        return 1
+
     theories_dir = Path(args.theories) if args.theories else ROOT / "proofs" / "theories"
     premises = PremiseIndex.from_directory(theories_dir)
 
     if args.mock:
         isabelle = MockIsabelleBackend()
-        llm = None  # uses build_mock_llm()
+        llm = cheap_llm = None  # uses build_mock_llm()
     else:
         if not args.isabelle_info_dir and not args.isabelle_port:
             print(
@@ -128,18 +140,29 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             extra_body = json.loads(args.llm_extra_body)
             if not isinstance(extra_body, dict):
                 raise ValueError("--llm-extra-body must be a JSON object")
+            shared = {
+                "base_url": args.llm_base_url,
+                "api_key_env": args.llm_api_key_env or None,
+                "timeout_s": args.llm_timeout,
+                "max_tokens": args.llm_max_tokens,
+                "send_sampling": not args.llm_no_sampling,
+                "extra_body": extra_body,
+                "spending": Spending(args.max_run_cost),
+            }
             llm = OpenAICompatibleBackend(
                 model=args.llm_model,
-                base_url=args.llm_base_url,
-                api_key_env=args.llm_api_key_env or None,
                 input_cost_per_1m=args.llm_input_cost,
                 output_cost_per_1m=args.llm_output_cost,
-                timeout_s=args.llm_timeout,
-                max_tokens=args.llm_max_tokens,
-                send_sampling=not args.llm_no_sampling,
-                extra_body=extra_body,
-                max_cost_usd=args.max_run_cost,
+                **shared,
             )
+            cheap_llm = None
+            if needs_cheap:
+                cheap_llm = OpenAICompatibleBackend(
+                    model=args.cheap_model,
+                    input_cost_per_1m=args.cheap_input_cost,
+                    output_cost_per_1m=args.cheap_output_cost,
+                    **shared,
+                )
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
@@ -150,9 +173,14 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             use_nitpick=not args.no_nitpick,
             use_sledgehammer=not args.no_sledgehammer,
             use_feedback=not args.no_feedback,
-            budget=replace(cfg.budget, tool_timeout_s=args.tool_timeout),
+            budget=replace(
+                cfg.budget,
+                tool_timeout_s=args.tool_timeout,
+                check_timeout_s=args.check_timeout or cfg.budget.check_timeout_s,
+                max_wall_s=args.obligation_timeout or cfg.budget.max_wall_s,
+            ),
         )
-        for cfg in default_ablation_configs()
+        for cfg in configs
     ]
     output_dir = Path(args.output) if args.output else None
     with AgentLog.start(
@@ -167,6 +195,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             configs=configs,
             isabelle=isabelle,
             llm=llm,
+            cheap_llm=cheap_llm,
             premises=premises,
             output_dir=output_dir,
             log=log,
@@ -462,6 +491,13 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--llm-max-tokens", type=_positive(int), default=None, help="most tokens a reply may use, reasoning included")
     p_eval.add_argument("--llm-no-sampling", action="store_true", help="leave temperature and seed out of requests, for models that reject them")
     p_eval.add_argument("--llm-extra-body", default="{}", help="JSON object merged into each request, such as provider routing")
+    p_eval.add_argument("--ablation", choices=sorted(ABLATIONS), default="default", help="set of configurations to compare (default: default)")
+    p_eval.add_argument("--configs", default=None, metavar="NAME,...", help="run only these configurations of the set, in this order")
+    p_eval.add_argument("--cheap-model", default=None, help="second model, for configurations that route work to a cheap model; shares the other --llm options")
+    p_eval.add_argument("--cheap-input-cost", type=float, default=0.0, help="its input token cost per 1M tokens (USD)")
+    p_eval.add_argument("--cheap-output-cost", type=float, default=0.0, help="its output token cost per 1M tokens (USD)")
+    p_eval.add_argument("--check-timeout", type=_positive(float), default=None, help="time limit for each Isabelle check in seconds (default: 30)")
+    p_eval.add_argument("--obligation-timeout", type=_positive(float), default=None, help="start no more attempts on an obligation after this many seconds (default: set by the configuration)")
     p_eval.add_argument("--max-run-cost", type=_positive(float), default=None, help="stop the run before it can spend more than this (USD); needs both prices and --llm-max-tokens")
     p_eval.add_argument("--tool-timeout", type=_positive(int), default=10, help="time limit for each Nitpick or Sledgehammer call in seconds (default: 10)")
     p_eval.add_argument("--no-nitpick", action="store_true", help="disable automatic Nitpick checks on Sketcher claims")

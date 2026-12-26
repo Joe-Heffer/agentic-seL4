@@ -33,7 +33,7 @@ Workflow for running live prover evaluations (`AI1`–`AI6`) and seL4 performanc
 Confirm the model, the worst-case cost and the Slurm resource request with a human before any paid API run or large compute/GPU sweep.
 
 * **Pass the current token prices on every paid run:** `--llm-input-cost` and `--llm-output-cost` (USD per 1M tokens), `LLM_INPUT_COST` and `LLM_OUTPUT_COST` for the CPU job, or `input_cost` and `output_cost` in the Snakemake config. They default to 0, which records every call as free, so the dollar cap never triggers and `AI6` is wrong.
-* **Work out the worst case:** the caps are fixed in `default_ablation_configs()` (`proofs/prover/evaluate.py`), not set by options. They allow $0.50 and 60 seconds for each obligation in each of three configurations, and are checked only between waves of calls, so a run can exceed them. The nine obligations of the dev suite allow about $13.50 plus any overshoot.
+* **Work out the worst case:** the caps are fixed in `default_ablation_configs()` and `factor_ablation_configs()` (`proofs/prover/evaluate.py`). The default ones allow $0.50 and 60 seconds for each obligation in each of three configurations, and are checked only between waves of calls, so a run can exceed them. The nine obligations of the dev suite allow about $13.50 plus any overshoot.
 * **Limit the whole run** with `--max-run-cost` and `--llm-max-tokens` ([details](../../../proofs/prover/README.md#running-with-a-live-model)). The Stanage scripts and Snakemake do not pass these options yet, so nothing limits a whole run there. Ask the human to set a spending limit with the provider as well. If the worst case is more than they agreed, do not start.
 
 ### 4. Record the run’s provenance

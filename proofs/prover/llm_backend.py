@@ -52,6 +52,33 @@ def strip_code_fence(text: str) -> str:
     return (blocks[-1] if blocks else text).strip()
 
 
+class Spending:
+    """What a run has spent, and its limit. Backends that share one share the limit."""
+
+    def __init__(self, max_cost_usd: float | None = None) -> None:
+        if max_cost_usd is not None and max_cost_usd <= 0:
+            raise ValueError("a run spending limit must be positive")
+        self.max_cost_usd = max_cost_usd
+        self.spent_usd = 0.0
+        self._reserved_usd = 0.0
+        self._lock = threading.Lock()
+
+    def reserve(self, worst: float) -> None:
+        """Set aside the most a call could cost, or end the run if that could pass the limit."""
+        with self._lock:
+            if self.max_cost_usd is not None and self.spent_usd + self._reserved_usd + worst > self.max_cost_usd:
+                raise BudgetExhausted(
+                    f"run spending limit ${self.max_cost_usd:.2f}: ${self.spent_usd:.4f} spent, "
+                    f"${self._reserved_usd:.4f} reserved, next call could cost ${worst:.4f}"
+                )
+            self._reserved_usd += worst
+
+    def settle(self, worst: float, cost: float) -> None:
+        with self._lock:
+            self._reserved_usd -= worst
+            self.spent_usd += cost
+
+
 class LLMBackend(Protocol):
     def generate(
         self,
@@ -70,7 +97,8 @@ class OpenAICompatibleBackend:
     With ``send_sampling=False``, ``temperature`` and ``seed`` are left out, for
     models that reject them. ``max_cost_usd`` limits everything this instance spends:
     each call first reserves the most it could cost, so parallel calls cannot
-    overshoot. It needs both prices and ``max_tokens``.
+    overshoot. It needs both prices and ``max_tokens``. Pass one ``spending`` to
+    several instances instead to give them a single limit.
     """
 
     def __init__(
@@ -86,9 +114,11 @@ class OpenAICompatibleBackend:
         send_sampling: bool = True,
         extra_body: Mapping[str, object] | None = None,
         max_cost_usd: float | None = None,
+        spending: Spending | None = None,
     ) -> None:
-        if max_cost_usd is not None and not (
-            max_cost_usd > 0 and max_tokens and input_cost_per_1m > 0 and output_cost_per_1m > 0
+        self.spending = spending or Spending(max_cost_usd)
+        if self.spending.max_cost_usd is not None and not (
+            max_tokens and input_cost_per_1m > 0 and output_cost_per_1m > 0
         ):
             raise ValueError("a run spending limit needs a positive limit, both token prices and max_tokens")
         self.model = model
@@ -100,10 +130,10 @@ class OpenAICompatibleBackend:
         self.max_tokens = max_tokens
         self.send_sampling = send_sampling
         self.extra_body = dict(extra_body or {})
-        self.max_cost_usd = max_cost_usd
-        self.spent_usd = 0.0
-        self._reserved_usd = 0.0
-        self._lock = threading.Lock()
+
+    @property
+    def spent_usd(self) -> float:
+        return self.spending.spent_usd
 
     def describe(self) -> dict:
         """The settings to record with a run's results. Holds no key."""
@@ -115,7 +145,7 @@ class OpenAICompatibleBackend:
             "max_tokens": self.max_tokens,
             "send_sampling": self.send_sampling,
             "extra_body": self.extra_body,
-            "max_cost_usd": self.max_cost_usd,
+            "max_cost_usd": self.spending.max_cost_usd,
         }
 
     def _cost(self, prompt_tokens: int, completion_tokens: int) -> float:
@@ -164,16 +194,7 @@ class OpenAICompatibleBackend:
         body = json.dumps(payload).encode("utf-8")
         # A token is at least one byte, so the request's length bounds its tokens.
         worst = self._cost(len(body), self.max_tokens or 0)
-        with self._lock:
-            if (
-                self.max_cost_usd is not None
-                and self.spent_usd + self._reserved_usd + worst > self.max_cost_usd
-            ):
-                raise BudgetExhausted(
-                    f"run spending limit ${self.max_cost_usd:.2f}: ${self.spent_usd:.4f} spent, "
-                    f"${self._reserved_usd:.4f} reserved, next call could cost ${worst:.4f}"
-                )
-            self._reserved_usd += worst
+        self.spending.reserve(worst)
         cost = 0.0
         try:
             resp = self._call(body, headers, worst)
@@ -183,9 +204,7 @@ class OpenAICompatibleBackend:
             cost = exc.response.cost_usd
             raise
         finally:
-            with self._lock:
-                self._reserved_usd -= worst
-                self.spent_usd += cost
+            self.spending.settle(worst, cost)
 
     def _call(self, body: bytes, headers: dict[str, str], worst: float) -> LLMResponse:
         """Send one request. A call whose cost is unknown is charged at ``worst``."""

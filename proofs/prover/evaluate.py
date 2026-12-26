@@ -121,6 +121,44 @@ def default_ablation_configs() -> list[OrchestratorConfig]:
     ]
 
 
+def factor_ablation_configs() -> list[OrchestratorConfig]:
+    """Configurations that differ in one factor at a time, cheapest first.
+
+    ``cheap_4`` against ``cheap_1`` shows the effect of width, ``cheap_4_rag`` against
+    ``cheap_4`` that of retrieval, and ``cheap_sketch_4_rag`` against ``cheap_4_rag``
+    that of a sketch. ``routed_sketch_4_rag`` replaces only the sketcher's model with
+    the main one, and ``main_*`` use the main model throughout. A sketch is one more
+    call, so every configuration has the same number of workers.
+    """
+    strategies = ("simp_auto", "blast_force", "induction", "sledgehammer_isar")
+
+    def config(name: str, *, width: int = 4, rag: bool = False, sketcher: str | None = None, worker: str = "cheap"):
+        return OrchestratorConfig(
+            name=name,
+            strategies=strategies[:width],
+            max_workers=width,
+            use_retrieval=rag,
+            use_sketcher=sketcher is not None,
+            sketcher_model=sketcher or worker,
+            worker_model=worker,
+            budget=Budget(max_attempts=width + (sketcher is not None), max_cost_usd=2.0, max_wall_s=900.0),
+        )
+
+    return [
+        config("cheap_1", width=1),
+        config("cheap_4"),
+        config("cheap_4_rag", rag=True),
+        config("cheap_sketch_4_rag", rag=True, sketcher="cheap"),
+        config("routed_sketch_4_rag", rag=True, sketcher="main"),
+        config("main_1", width=1, worker="main"),
+        config("main_4_rag", rag=True, worker="main"),
+        config("main_sketch_4_rag", rag=True, sketcher="main", worker="main"),
+    ]
+
+
+ABLATIONS = {"default": default_ablation_configs, "factors": factor_ablation_configs}
+
+
 def build_mock_llm() -> ScriptedLLMBackend:
     """Deterministic scripted LLM simulating realistic RAG/strategy trade-offs."""
 
@@ -318,6 +356,7 @@ def run_ablation_suite(
     configs: list[OrchestratorConfig],
     isabelle: IsabelleBackend | None = None,
     llm: LLMBackend | None = None,
+    cheap_llm: LLMBackend | None = None,
     premises: PremiseIndex | None = None,
     output_dir: Path | None = None,
     log: AgentLog | None = None,
@@ -325,7 +364,9 @@ def run_ablation_suite(
 ) -> dict:
     """Evaluate multiple ``OrchestratorConfig`` ablations on a frozen suite.
 
-    ``model_cutoff`` is the end of the model's training data. A held-out suite
+    ``llm`` is the main model and ``cheap_llm`` the one that configurations call
+    "cheap". ``model_cutoff`` is the end of the models' training data, the later of
+    the two. A held-out suite
     reports the lemmas published after it apart from the others.
 
     ``log`` receives the run's progress as it happens, for ``python3 -m agentlog``.
@@ -333,6 +374,11 @@ def run_ablation_suite(
     meta, obligations = load_suite(suite_path)
     isa = isabelle or MockIsabelleBackend()
     llm_backend = llm or build_mock_llm()
+    if llm is None:
+        cheap_llm = cheap_llm or llm_backend
+    models = {"main": llm_backend, "cheap": cheap_llm}
+    if any(models[role] is None for cfg in configs for role in (cfg.sketcher_model, cfg.worker_model)):
+        raise ValueError("a configuration uses the cheap model, and none was given")
 
     store = (
         RunStore(output_dir / "runs.sqlite")
@@ -354,7 +400,8 @@ def run_ablation_suite(
             store.record_run(run_id, cfg)
             orch = Orchestrator(
                 isabelle=isa,
-                llm=llm_backend,
+                llm=models[cfg.worker_model],
+                sketcher_llm=models[cfg.sketcher_model],
                 config=cfg,
                 premises=premises,
                 store=store,
@@ -399,7 +446,10 @@ def run_ablation_suite(
     if isinstance(llm_backend, OpenAICompatibleBackend):
         summary["llm"] = llm_backend.describe()
         # Includes calls for an obligation that the limit cut short.
-        summary["run_cost_usd"] = round(llm_backend.spent_usd, 6)
+        spent = {id(m.spending): m.spent_usd for m in models.values() if isinstance(m, OpenAICompatibleBackend)}
+        summary["run_cost_usd"] = round(sum(spent.values()), 6)
+    if isinstance(cheap_llm, OpenAICompatibleBackend):
+        summary["cheap_llm"] = cheap_llm.describe()
     if output_dir is not None:
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / "summary.json").write_text(
@@ -411,13 +461,14 @@ def run_ablation_suite(
 def format_markdown_report(summary: dict) -> str:
     """Render an ablation summary dict as a concise Markdown table."""
     suite_name = summary.get("suite", {}).get("name", "Benchmark suite")
+    cheap = f" | Cheap model: `{summary['cheap_llm']['model']}`" if "cheap_llm" in summary else ""
     lines = [
         f"## Ablation report: {suite_name}",
         "",
         f"Date: {summary.get('date', 'unknown')} | Commit: `{summary.get('git_sha', 'unknown')}`",
         "",
         *(
-            [f"Model: `{summary['llm']['model']}` | Run cost: ${summary['run_cost_usd']:.4f}", ""]
+            [f"Model: `{summary['llm']['model']}`{cheap} | Run cost: ${summary['run_cost_usd']:.4f}", ""]
             if "llm" in summary
             else []
         ),
