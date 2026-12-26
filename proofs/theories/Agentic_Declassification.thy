@@ -106,17 +106,8 @@ proof -
   ultimately show ?thesis unfolding backed_low_def by blast
 qed
 
-lemma backed_low_add:
-  assumes ok: "sys_ok g s" and backed: "backed_low g L s"
-  shows "backed_low g L (add_kcap p c s)"
-proof -
-  have "y_caps s p (y_next s p) = None" using sys_ok_cap(3)[OF ok] by (metis less_irrefl not_None_eq)
-  then have keep: "y_caps s q k = Some e \<Longrightarrow> y_caps (add_kcap p c s) q k = Some e" for q k e
-    by (auto simp: add_kcap_def)
-  have "holds s q x b r \<Longrightarrow> holds (add_kcap p c s) q x b r" for q x b r
-    unfolding holds_def using keep by blast
-  then show ?thesis using backed unfolding backed_low_def add_kcap_fields by blast
-qed
+lemma backed_low_add: "sys_ok g s \<Longrightarrow> backed_low g L s \<Longrightarrow> backed_low g L (add_kcap p c s)"
+  using add_keeps_holds unfolding backed_low_def add_kcap_fields by blast
 
 section \<open>What it can change\<close>
 
@@ -224,14 +215,12 @@ lemma high_issue:
   shows "ylow g L s (issue_kcap g q c s)"
 proof -
   let ?t = "add_kcap q c s"
-  have caps: "y_caps ?t q k = (if k = y_next s q then Some c else y_caps s q k)" for k
-    by (simp add: add_kcap_def)
   have "ylow g L ?t (raise g q l ?t)" for l
   proof (rule high_raise[OF tight])
     show "\<not> y_taint ?t q \<subseteq> L" using high by simp
     show "backed_low g L ?t" by (rule backed_low_add[OF ok sys_ok_backed[OF ok sole tight]])
     show "clears (g_clear g (k_obj e)) (y_taint ?t q)" if "y_caps ?t q k = Some e" "outbound (k_rights e)" for k e
-      using that flow sys_ok_cap(4)[OF ok, of q k e] unfolding caps add_kcap_fields by (cases "k = y_next s q") simp_all
+      using that flow sys_ok_cap(4)[OF ok, of q k e] unfolding add_kcap_at add_kcap_fields by (cases "k = y_next s q") simp_all
   qed
   then have "ylow g L s (raise g q l ?t)" for l by (rule ylow_trans[OF high_add[OF high]])
   then show ?thesis using high_add[OF high] unfolding issue_kcap_def by simp

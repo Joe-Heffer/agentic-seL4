@@ -620,11 +620,6 @@ lemma add_same: "ylow g L s t \<Longrightarrow> ylow g L (add_kcap p c s) (add_k
 lemma badge_same: "ylow g L s t \<Longrightarrow> ylow g L (use_kbadge x b s) (use_kbadge x b t)"
   by (auto simp: ylow_def ydom_view_def yobj_view_def use_kbadge_def fun_eq_iff split: if_splits)
 
-lemma add_keeps_cap:
-  assumes "sys_ok g s" "y_caps s q k = Some c"
-  shows "y_caps (add_kcap p d s) q k = Some c"
-  using sys_ok_cap(3)[OF assms] assms(2) by (auto simp: add_kcap_def)
-
 lemma add_backs_own:
   assumes ok: "sys_ok g s" and sole: "sole_caller s"
   shows "backs_own L {p} (add_kcap p c s)"
@@ -633,7 +628,7 @@ proof (intro allI impI, elim conjE, intro conjI impI allI)
   fix x b r d
   assume m: "(b, r, d) \<in> set (y_calls s x)" and r: "y_taint s r \<subseteq> L"
   have "holds s r x b Call" using backs_ownD(1)[OF sole_backs_own[OF ok sole] m r] .
-  then show "holds (add_kcap p c s) r x b Call" unfolding holds_def using add_keeps_cap[OF ok] by blast
+  then show "holds (add_kcap p c s) r x b Call" by (rule add_keeps_holds[OF ok])
   show "q = r" if "r \<in> {p}" "holds (add_kcap p c s) q x b Call" for q
   proof (cases "q = p")
     case False

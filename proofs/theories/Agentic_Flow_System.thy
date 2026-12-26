@@ -555,6 +555,27 @@ lemma add_kcap_fields [simp]:
   "y_queue (add_kcap p c s) = y_queue s" "y_calls (add_kcap p c s) = y_calls s"
   by (simp_all add: add_kcap_def)
 
+lemma add_kcap_at: "y_caps (add_kcap p c s) q k = (if q = p \<and> k = y_next s p then Some c else y_caps s q k)"
+  by (simp add: add_kcap_def)
+
+lemma add_keeps_cap:
+  assumes "sys_ok g s" "y_caps s q k = Some e"
+  shows "y_caps (add_kcap p c s) q k = Some e"
+  using sys_ok_cap(3)[OF assms] assms(2) by (auto simp: add_kcap_at)
+
+lemma add_keeps_holds: "sys_ok g s \<Longrightarrow> holds s q x b r \<Longrightarrow> holds (add_kcap p c s) q x b r"
+  unfolding holds_def using add_keeps_cap by blast
+
+lemma messages_ok_add:
+  assumes "sys_ok g s"
+  shows "messages_ok g (add_kcap p c s)"
+proof -
+  have "y_next s q \<le> y_next (add_kcap p c s) q" for q by (simp add: add_kcap_def)
+  then show ?thesis
+    using sys_okD(2)[OF assms] add_keeps_holds[OF assms] unfolding messages_ok_def add_kcap_fields
+    by (blast intro: less_le_trans)
+qed
+
 lemma sys_ok_add:
   assumes ok: "sys_ok g s" and p: "p \<noteq> monitor_pd"
     and flow: "outbound (k_rights c) \<Longrightarrow> clears (g_clear g (k_obj c)) (y_taint s p)"
@@ -565,14 +586,8 @@ lemma sys_ok_add:
   shows "sys_ok g (add_kcap p c s)"
 proof -
   let ?t = "add_kcap p c s"
-  have fresh: "y_caps s p (y_next s p) = None"
-    using sys_ok_cap(3)[OF ok] by (metis less_irrefl not_None_eq)
-  have caps: "y_caps ?t q k = (if q = p \<and> k = y_next s p then Some c else y_caps s q k)" for q k
-    by (simp add: add_kcap_def)
-  have keep: "y_caps s q k = Some e \<Longrightarrow> y_caps ?t q k = Some e" for q k e using fresh caps by auto
+  note caps = add_kcap_at[of p c s]
   have nxt: "y_next ?t q = (if q = p then Suc (y_next s p) else y_next s q)" for q by (simp add: add_kcap_def)
-  have holds: "holds s q x b r \<Longrightarrow> holds ?t q x b r" for q x b r
-    unfolding holds_def using keep by blast
   have cl: "client g ?t x q \<Longrightarrow> client g s x q \<or> q = p \<and> x = k_obj c \<and> g_kind g x = Some Buffer \<and>
       k_rights c \<inter> {Read, Write} \<noteq> {} \<and> g_server g x \<noteq> Some p" for x q
     unfolding client_def caps by (auto split: if_split_asm)
@@ -585,10 +600,7 @@ proof -
     show "clears (g_clear g (k_obj e)) (y_taint ?t q)" if "y_caps ?t q k = Some e" "outbound (k_rights e)" for q k e
       using that sys_ok_cap(4)[OF ok, of q k e] flow unfolding caps by (auto split: if_split_asm)
   qed
-  moreover have "y_next s q \<le> y_next ?t q" for q unfolding nxt by simp
-  then have "messages_ok g ?t"
-    using sys_okD(2)[OF ok] holds unfolding messages_ok_def add_kcap_fields
-    by (blast intro: less_le_trans)
+  moreover have "messages_ok g ?t" by (rule messages_ok_add[OF ok])
   moreover have "lines_ok ?t"
     unfolding lines_ok_def
   proof (intro allI impI, elim conjE)
@@ -602,7 +614,7 @@ proof -
       then show ?thesis using e(2) sys_okD(3)[OF ok] unfolding lines_ok_def by blast
     qed
     then show "\<exists>a. kcap_at ?t k = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line e)"
-      unfolding kcap_at_def using keep by blast
+      unfolding kcap_at_def using add_keeps_cap[OF ok] by blast
   qed
   moreover have "one_client g ?t"
     unfolding one_client_def
@@ -746,20 +758,6 @@ lemma sys_ok_use_badge [simp]: "sys_ok g (use_kbadge x b s) = sys_ok g s"
 
 lemma use_kbadge_taint [simp]: "y_taint (use_kbadge x b s) = y_taint s"
   by (simp add: use_kbadge_def)
-
-lemma messages_ok_add:
-  assumes "sys_ok g s"
-  shows "messages_ok g (add_kcap p c s)"
-proof -
-  have "y_caps s p (y_next s p) = None" using sys_ok_cap(3)[OF assms] by (metis less_irrefl not_None_eq)
-  then have keep: "y_caps s q k = Some e \<Longrightarrow> y_caps (add_kcap p c s) q k = Some e" for q k e
-    by (auto simp: add_kcap_def)
-  have "holds s q x b r \<Longrightarrow> holds (add_kcap p c s) q x b r" for q x b r
-    unfolding holds_def using keep by blast
-  moreover have "y_next s q \<le> y_next (add_kcap p c s) q" for q by (simp add: add_kcap_def)
-  ultimately show ?thesis
-    using sys_okD(2)[OF assms] unfolding messages_ok_def add_kcap_fields by (blast intro: less_le_trans)
-qed
 
 lemma sys_ok_raises: "sys_ok g s \<Longrightarrow> sys_ok g (fold (\<lambda>p. raise g p l) ps s)"
   by (induction ps arbitrary: s) (simp_all add: sys_ok_raise)
@@ -1047,8 +1045,7 @@ lemma private_add:
   shows "private_badges g (add_kcap p c s)"
 proof -
   let ?t = "add_kcap p c s"
-  have caps: "y_caps ?t q k = (if q = p \<and> k = y_next s p then Some c else y_caps s q k)" for q k
-    by (simp add: add_kcap_def)
+  note caps = add_kcap_at[of p c s]
   have held: "badge_held ?t q x b \<Longrightarrow> badge_held s q x b \<or> q = p \<and> x = k_obj c \<and> k_badge c = Some b" for q x b
     unfolding badge_held_def caps by (auto split: if_split_asm)
   have "Grant \<notin> k_rights e" if "y_caps ?t q k = Some e" "g_kind g (k_obj e) = Some Tool" for q k e
