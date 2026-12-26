@@ -334,8 +334,8 @@ datatype action =
   | SrvReply     obj_id
 
 [Agentic_Semantics]
-definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_val \<times> monitor_state) option" where
-  "exec_action act s = (
+definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_val \<times> monitor_state) option" where
+  "exec_raw act s = (
     case act of
       OpGrant req holder oid rs \<Rightarrow>
         if req \<noteq> monitor_pd \<or> holder = monitor_pd \<or> rs = {} then None
@@ -541,6 +541,39 @@ definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret
                           infl s1
             in Some (RetNat (length infl), s2)
         | None \<Rightarrow> None))"
+
+[Agentic_Semantics]
+definition lost_buffer :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> pd_id \<Rightarrow> pd_id \<Rightarrow> bool" where
+  "lost_buffer s t pd srv \<equiv>
+    pd \<noteq> monitor_pd \<and> pd \<noteq> srv \<and>
+    (\<exists>c \<in> set (live_caps s).
+      c_holder c = pd \<and> (Read \<in> c_rights c \<or> Write \<in> c_rights c) \<and> \<not> has_rw_cap t pd (c_obj c) \<and>
+      (case m_objects s (c_obj c) of
+         None \<Rightarrow> False
+       | Some obj \<Rightarrow> o_kind obj = Buffer \<and> o_server obj = Some srv))"
+
+[Agentic_Semantics]
+definition cut_off :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> cap \<Rightarrow> bool" where
+  "cut_off s t c \<equiv>
+    case m_objects t (c_obj c) of
+      None \<Rightarrow> False
+    | Some obj \<Rightarrow> (o_kind obj = Tool \<or> o_kind obj = Sanitiser) \<and>
+        (case o_server obj of None \<Rightarrow> False | Some srv \<Rightarrow> lost_buffer s t (c_holder c) srv)"
+
+[Agentic_Semantics]
+definition map_caps :: "(cap \<Rightarrow> cap) \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
+  "map_caps f t = t\<lparr> m_caps := (\<lambda>cid. map_option f (m_caps t cid)) \<rparr>"
+
+[Agentic_Semantics]
+definition leave_servers :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
+  "leave_servers s t = (
+    let cut = (\<lambda>c. if cut_off s t c then c\<lparr> c_rights := c_rights c - {Write, Call} \<rparr> else c)
+    in fold (\<lambda>c st. cleanup_one c (c_rights c \<inter> {Write, Call}) st) (filter (cut_off s t) (live_caps t))
+         (map_caps cut t))"
+
+[Agentic_Semantics]
+definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_val \<times> monitor_state) option" where
+  "exec_action act s = map_option (\<lambda>(v, t). (v, leave_servers s t)) (exec_raw act s)"
 
 [Agentic_Semantics]
 definition step :: "monitor_state \<Rightarrow> action \<Rightarrow> monitor_state \<Rightarrow> bool" where

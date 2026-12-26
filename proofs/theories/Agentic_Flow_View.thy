@@ -1380,4 +1380,97 @@ proof -
     "cfg (do_taint p l s) = cfg s" by blast+
 qed
 
+section \<open>Cutting off a domain that lost a buffer\<close>
+
+lemma lost_see:
+  assumes s: "base_inv s" and t: "base_inv t" and same: "cfg t = cfg s"
+  shows "lost_server (cfg s) (see s h) (see t h') p S \<longleftrightarrow> lost_buffer s t p S"
+proof -
+  have obj: "\<exists>ob'. m_objects t x = Some ob' \<and> o_kind ob' = o_kind ob \<and> server_set ob' = server_set ob"
+    if ob: "m_objects s x = Some ob" for x ob
+  proof -
+    have "g_kind (cfg t) x = Some (o_kind ob)" "g_server (cfg t) x = o_server ob"
+      using ob unfolding same by (simp_all add: cfg_def obj_field_def)
+    then show ?thesis by (cases "m_objects t x") (auto simp: cfg_def obj_field_def server_set_def)
+  qed
+  have after: "client (cfg s) (see t h') x p \<longleftrightarrow> has_rw_cap t p x"
+    if x: "m_objects s x = Some ob" "o_kind ob = Buffer" "p \<noteq> monitor_pd" "p \<notin> server_set ob" for x ob
+    using obj[OF x(1)] client_see[OF t, of h' x p] x(2-4) unfolding same by auto
+  have srv: "g_server (cfg s) x = Some S \<and> client (cfg s) (see s h) x p \<longleftrightarrow> p \<noteq> monitor_pd \<and> p \<noteq> S \<and>
+      (\<exists>ob. m_objects s x = Some ob \<and> o_kind ob = Buffer \<and> o_server ob = Some S \<and> has_rw_cap s p x)" for x
+    unfolding client_see[OF s] by (cases "m_objects s x") (auto simp: cfg_def obj_field_def server_set_def)
+  have "lost_server (cfg s) (see s h) (see t h') p S \<longleftrightarrow> p \<noteq> monitor_pd \<and> p \<noteq> S \<and>
+      (\<exists>x ob. m_objects s x = Some ob \<and> o_kind ob = Buffer \<and> o_server ob = Some S \<and> has_rw_cap s p x \<and>
+        \<not> has_rw_cap t p x)"
+    unfolding lost_server_def conj_assoc[symmetric] srv using after by (auto simp: server_set_def) blast+
+  also have "\<dots> \<longleftrightarrow> lost_buffer s t p S"
+    unfolding lost_buffer_def has_rw_cap_def[of s] by (fastforce split: option.splits)
+  finally show ?thesis .
+qed
+
+lemma see_caps_map:
+  assumes t: "wf_state t"
+    and f: "\<And>c. c_holder (f c) = c_holder c \<and> c_slot (f c) = c_slot c \<and> c_parent (f c) = c_parent c \<and>
+      c_issued (f c) = c_issued c"
+    and g: "\<And>cid c. m_caps t cid = Some c \<Longrightarrow> c_holder c = p \<Longrightarrow>
+      kcap_of (m_caps t) cid (f c) = g (kcap_of (m_caps t) cid c)"
+  shows "see_caps (\<lambda>cid. map_option f (m_caps t cid)) p k = map_option g (see_caps (m_caps t) p k)"
+proof -
+  let ?K = "\<lambda>cid. map_option f (m_caps t cid)"
+  have slot: "slot_of (f c) = slot_of c" for c using f[of c] by (simp add: slot_of_def)
+  have "at_slot ?K i = at_slot (m_caps t) i" for i
+  proof
+    show "at_slot ?K i cid = at_slot (m_caps t) i cid" for cid
+      unfolding at_slot_def by (cases "m_caps t cid") (simp_all add: slot)
+  qed
+  then have at: "cap_at ?K = cap_at (m_caps t)" by (intro ext) (simp add: cap_at_def)
+  have line: "line_of ?K cid = line_of (m_caps t) cid" for cid
+    by (rule line_of_same) (simp add: option.rel_map option.rel_refl f slot)
+  then have cap: "kcap_of ?K cid c = kcap_of (m_caps t) cid c" for cid c by (simp add: kcap_of_def)
+  show ?thesis
+  proof (cases "cap_at (m_caps t) (p, k)")
+    case None
+    then show ?thesis by (simp add: see_caps_def at)
+  next
+    case (Some cid)
+    obtain c where c: "m_caps t cid = Some c" "c_holder c = p" using cap_at_SomeD[OF t Some] by auto
+    then show ?thesis using Some g[OF c] by (simp add: see_caps_def at cap)
+  qed
+qed
+
+lemma see_leave:
+  assumes s: "base_inv s" and t: "core_inv t" "plain t" and msgs: "messages_ok (cfg t) (see t h')"
+    and same: "cfg t = cfg s"
+  shows "see (leave_servers s t) h' = leave (cfg s) (see s h) (see t h')"
+    and "plain (leave_servers s t)" and "cfg (leave_servers s t) = cfg s"
+proof -
+  let ?K = "\<lambda>cid. map_option (cut_client s t) (m_caps t cid)"
+  let ?g = "cfg s" and ?s = "see s h" and ?t = "see t h'"
+  note base = core_base[OF t(1)]
+  note wf = base_invD(1)[OF base]
+  have live: "\<exists>cid. m_caps t cid = Some c" if "c \<in> set (live_caps t)" for c
+    using that set_live_caps[OF wf_bounded[OF wf]] by blast
+  have vs: "c_holder v \<noteq> monitor_pd \<and>
+      (\<exists>cid c. m_caps t cid = Some c \<and> c_holder c = c_holder v \<and> c_obj c = c_obj v \<and> r \<subseteq> c_rights c)"
+    if "(v, r) \<in> set (cut_losses s t)" for v r
+    using that live cut_off_holder[of s t v] unfolding cut_losses_def by fastforce
+  note L = see_loss[OF t msgs leave_loss[OF base] leave_eq vs]
+  have cut: "unserved ?g ?s ?t (c_holder c) (kcap_of (m_caps t) cid c) \<longleftrightarrow> cut_off s t c"
+    if c: "m_caps t cid = Some c" for cid c
+  proof -
+    obtain ob where ob: "m_objects t (c_obj c) = Some ob" using cap_object[OF wf c] .
+    then have "g_kind ?g (c_obj c) = Some (o_kind ob)" "g_server ?g (c_obj c) = o_server ob"
+      unfolding same[symmetric] by (simp_all add: cfg_def obj_field_def)
+    then show ?thesis using ob lost_see[OF s base same]
+      by (simp add: unserved_def cut_off_def kcap_of_def split: option.split)
+  qed
+  have caps: "see_caps ?K p k = y_caps (strip ?g ?s ?t) p k" for p k
+    unfolding strip_def
+    by (simp, rule see_caps_map[OF wf]) (use cut in \<open>auto simp: cut_client_def kcap_of_def\<close>)
+  have "?t\<lparr>y_caps := see_caps ?K\<rparr> = strip ?g ?s ?t"
+    by (rule sys.equality) (simp_all add: caps fun_eq_iff)
+  then show "see (leave_servers s t) h' = leave ?g ?s ?t" using L(1) unfolding leave_def same by simp
+  show "plain (leave_servers s t)" "cfg (leave_servers s t) = cfg s" using L(2,4) same by simp_all
+qed
+
 end

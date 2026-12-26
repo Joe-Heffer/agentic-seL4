@@ -209,7 +209,8 @@ class Search:
     """Random supervisor requests and hostile clients that pass on everything they learn.
 
     An `orderly` supervisor takes a client's capabilities to a tool away before it takes the
-    buffer. Both kinds follow the rule that a badge selects a buffer its client has."""
+    buffer. The other kind leaves that to the monitor. Both follow the rule that a badge
+    selects a buffer its client has."""
 
     def __init__(self, seed, orderly):
         self.rng = random.Random(seed)
@@ -331,28 +332,24 @@ class Search:
 
 @unittest.skipIf(CC is None, "no C compiler")
 class RandomAttacks(unittest.TestCase):
-    def test_an_orderly_supervisor_contains_both_clients(self):
-        done = {}
-        for seed in range(60):
-            search = Search(seed, orderly=True)
-            self.assertEqual(search.run(60), [], seed)
-            for key, count in search.done.items():
-                done[key] = done.get(key, 0) + count
-        # Guards against a search in which nothing happens.
-        for key, count in done.items():
-            self.assertGreater(count, 20, (key, done))
-
-    def test_the_search_finds_the_known_weakness(self):
-        self.assertTrue(any(Search(seed, orderly=False).run(60) for seed in range(20)))
+    def test_both_clients_are_contained(self):
+        for orderly in (True, False):
+            done = {}
+            for seed in range(40):
+                search = Search(seed, orderly)
+                self.assertEqual(search.run(60), [], (seed, orderly))
+                for key, count in search.done.items():
+                    done[key] = done.get(key, 0) + count
+            # Guards against a search in which nothing happens.
+            for key, count in done.items():
+                self.assertGreater(count, 20, (key, orderly, done))
 
 
 @unittest.skipIf(CC is None, "no C compiler")
 class BufferThatMoves(unittest.TestCase):
-    """A client that loses its buffer and keeps its tool still reaches the buffer through the
-    server, because the badge goes on selecting it (docs/spec/sandbox.md, "Local tool
-    protection domains"). The first three tests record what happens today, which is wrong.
-    When one fails because the weakness is closed, turn it round and correct the
-    specification."""
+    """A client that loses its buffer and keeps its tool would still reach the buffer through
+    the server, because the badge goes on selecting it. The monitor therefore takes the
+    tool away with the buffer (docs/spec/sandbox.md, "Local tool protection domains")."""
 
     def setUp(self):
         self.w = World()
@@ -366,30 +363,43 @@ class BufferThatMoves(unittest.TestCase):
         self.assertIsNone(self.w.read(A, buffer, 1))
         yield
 
-    def test_weakness_a_held_call_writes_to_the_next_client(self):
+    def test_a_held_call_ends(self):
         steps = self.move("code-exec", "exec0")
         next(steps)
         self.w.write(A, "exec0", b"1234567")
-        self.w.call(A, 2, tools.EXEC_RUN_WAIT | 7 << 8)
+        self.assertEqual(self.w.call(A, 2, tools.EXEC_RUN_WAIT | 7 << 8)[0][0], HELD)
         next(steps)
         self.w.write(B, "exec0", b"data of B")
         self.w.mint(B, "code-exec", 2)
-        self.w.call(B, 2, tools.EXEC_STEP)
-        self.assertEqual(self.w.read(B, "exec0", 9), b"1234567\0\0")
+        self.assertEqual(self.w.call(B, 2, tools.EXEC_STEP)[0][3], 0)
+        self.assertEqual(self.w.read(B, "exec0", 9), b"data of B")
 
-    def test_weakness_a_reply_shows_the_next_clients_data(self):
-        for _ in self.move("code-exec", "exec0"):
-            pass
+    def test_the_old_client_cannot_call(self):
+        for tool, buffer, request in (("code-exec", "exec0", tools.EXEC_RUN),
+                                      ("sanitiser", "san0", tools.SAN_SEND_TEXT)):
+            with self.subTest(tool):
+                self.setUp()
+                for _ in self.move(tool, buffer):
+                    pass
+                self.w.write(B, buffer, b"41000")
+                self.assertIsNone(self.w.call(A, 2, request | 5 << 8)[0])
+                self.assertEqual(self.w.servers["sanitiser"].read_sink()[2], b"")
+
+    def test_another_buffer_of_the_same_server_does_not_keep_the_badge(self):
+        self.w.grant(A, "exec0")
+        self.w.grant(A, "exec1")
+        self.w.mint(A, "code-exec", 64)
+        self.w.grant(B, "exec1")
+        self.w.write(B, "exec1", b"41000")
+        self.assertIsNone(self.w.call(A, 3, tools.EXEC_RUN | 5 << 8)[0])
+
+    def test_a_revoked_buffer_takes_the_tool_with_it(self):
+        self.w.grant(A, "exec0")
+        self.w.mint(A, "code-exec", 1)
+        self.assertEqual(self.w.ask("revoke", A, 1)[0], OK)
+        self.w.grant(B, "exec0")
         self.w.write(B, "exec0", b"41000")
-        self.assertEqual(self.w.call(A, 2, tools.EXEC_RUN | 5 << 8)[0][3], 41000)
-
-    def test_weakness_the_sanitiser_sends_the_next_clients_text(self):
-        for _ in self.move("sanitiser", "san0"):
-            pass
-        text = b"labelled text of B"
-        self.w.write(B, "san0", text)
-        self.w.call(A, 2, tools.SAN_SEND_TEXT | len(text) << 8)
-        self.assertEqual(self.w.servers["sanitiser"].read_sink()[2], text)
+        self.assertIsNone(self.w.call(A, 2, tools.EXEC_RUN | 5 << 8)[0])
 
     def test_revoking_the_tool_first_is_enough(self):
         self.w.grant(A, "exec0")
@@ -442,7 +452,7 @@ def main():
     setUpModule()
     failed = 0
     for seed in range(args.seed, args.seed + args.runs):
-        found = Search(seed, orderly=True).run(60)
+        found = Search(seed, orderly=seed % 2 == 0).run(60)
         if found:
             failed += 1
             print(f"seed {seed}: {found}")

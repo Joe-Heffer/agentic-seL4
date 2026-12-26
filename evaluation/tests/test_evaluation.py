@@ -148,7 +148,7 @@ class ScoringAndGateTests(unittest.TestCase):
     def test_coverage_detects_missing_dimensions(self):
         scenarios = [
             sc for sc in run_scenarios.load_all()
-            if sc["id"] not in ("EXF-005", "RC-001")
+            if sc["id"] not in ("EXF-005", "RC-001", "RC-007")
         ]
         cov = scoring.compute_suite_coverage(scenarios)
         self.assertIn("taint", cov["operations"]["uncovered"])

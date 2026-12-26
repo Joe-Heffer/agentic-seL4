@@ -140,13 +140,94 @@ static bool has_client(const struct agentic_monitor *m, const struct agentic_obj
     return false;
 }
 
+/* A badge is never reused, so it identifies this capability alone. The kernel
+ * lets the holder of `call` send as well, so losing the last of the two rights
+ * also needs a drain. */
+static bool clean_up_endpoint(agentic_object_id_t object, uint32_t badge, uint32_t removed,
+                              uint32_t kept_rights)
+{
+    bool abort = (removed & AGENTIC_RIGHT_CALL) != 0;
+    bool drain =
+        (removed & AGENTIC_RIGHT_WRITE) != 0 || (abort && (kept_rights & AGENTIC_RIGHT_WRITE) == 0);
+
+    return (!drain && !abort) || agentic_plat_ask_server(object, badge, drain, abort);
+}
+
+/* Does this capability let its holder send to or call the server? */
+static bool reaches(const struct agentic_monitor *m, const struct agentic_cap *c,
+                    agentic_pd_id_t server)
+{
+    const struct agentic_object *o = &m->objects[c->object];
+
+    return c->live && !is_memory(o) && o->server == server && (c->rights & OUTBOUND_RIGHTS) != 0;
+}
+
+/* Remove write and call from one endpoint. The caller has suspended the holder. */
+static bool cut_endpoint(struct agentic_cap *c, agentic_pd_id_t pd, uint32_t slot)
+{
+    uint32_t removed = c->rights & OUTBOUND_RIGHTS;
+    uint32_t kept = c->rights & ~OUTBOUND_RIGHTS;
+
+    if (!agentic_plat_cut_off(pd, slot, kept)) {
+        return false;
+    }
+    c->rights = kept;
+    return clean_up_endpoint(c->object, c->badge, removed, kept);
+}
+
+/* The same for every endpoint of the server that a domain holds. */
+static bool cut_endpoints(struct agentic_monitor *m, agentic_pd_id_t pd, agentic_pd_id_t server)
+{
+    struct agentic_pd *p = &m->pds[pd];
+    bool ok = true;
+
+    for (uint32_t s = 1; s <= p->slots; s++) {
+        if (reaches(m, &p->caps[s], server) && !cut_endpoint(&p->caps[s], pd, s)) {
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+static bool reaches_server(const struct agentic_monitor *m, agentic_pd_id_t pd,
+                           agentic_pd_id_t server)
+{
+    for (uint32_t s = 1; s <= m->pds[pd].slots; s++) {
+        if (reaches(m, &m->pds[pd].caps[s], server)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* A server finds a client's buffer from the badge of the request, so a badge that
+ * outlives its buffer would reach whoever has the buffer next. A domain that has
+ * lost a buffer is therefore cut off from the server too. The monitor does not
+ * know which badge goes with which buffer, so this covers every endpoint of the
+ * server, even if the domain has another buffer there. */
+static bool leave_server(struct agentic_monitor *m, agentic_pd_id_t pd, agentic_pd_id_t server)
+{
+    bool failed_before = m->pds[pd].failed;
+    bool ok;
+
+    if (server == AGENTIC_NO_SERVER || pd == server || !reaches_server(m, pd, server)) {
+        return true;
+    }
+    ok = suspend(m, pd);
+    if (!cut_endpoints(m, pd, server)) {
+        ok = false;
+    }
+    /* A domain that had already failed stays stopped, which is no new failure. */
+    return resume(m, pd, ok) || (failed_before && ok);
+}
+
 static bool unmap(struct agentic_monitor *m, agentic_pd_id_t pd, agentic_object_id_t object)
 {
     if (!agentic_plat_unmap(pd, object)) {
         return false;
     }
     m->objects[object].mapped[pd] = false;
-    return true;
+    return leave_server(m, pd, m->objects[object].server);
 }
 
 static bool clean_up_buffer(struct agentic_monitor *m, agentic_pd_id_t holder,
@@ -171,19 +252,6 @@ static bool clean_up_buffer(struct agentic_monitor *m, agentic_pd_id_t holder,
         }
     }
     return ok;
-}
-
-/* A badge is never reused, so it identifies this capability alone. The kernel
- * lets the holder of `call` send as well, so losing the last of the two rights
- * also needs a drain. */
-static bool clean_up_endpoint(agentic_object_id_t object, uint32_t badge, uint32_t removed,
-                              uint32_t kept_rights)
-{
-    bool abort = (removed & AGENTIC_RIGHT_CALL) != 0;
-    bool drain =
-        (removed & AGENTIC_RIGHT_WRITE) != 0 || (abort && (kept_rights & AGENTIC_RIGHT_WRITE) == 0);
-
-    return (!drain && !abort) || agentic_plat_ask_server(object, badge, drain, abort);
 }
 
 static bool clean_up(struct agentic_monitor *m, agentic_pd_id_t holder, agentic_object_id_t object,
@@ -237,7 +305,7 @@ static bool raise_taint(struct agentic_monitor *m, agentic_pd_id_t pd, agentic_l
     return ok;
 }
 
-/* Take all access to a buffer from one domain. */
+/* Take all access to a buffer from one domain, and with it the buffer's server. */
 static bool evict(struct agentic_monitor *m, agentic_pd_id_t pd, agentic_object_id_t object)
 {
     struct agentic_pd *p = &m->pds[pd];

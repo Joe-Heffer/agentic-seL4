@@ -900,7 +900,7 @@ end
 section \<open>What each action does\<close>
 
 text \<open>
-  These lemmas restate \<open>exec_action\<close> in terms of \<open>issue\<close>, \<open>do_taint\<close> and changes that leave
+  These lemmas restate \<open>exec_raw\<close> in terms of \<open>issue\<close>, \<open>do_taint\<close> and changes that leave
   the parts of an object used by the invariants alone.
 \<close>
 
@@ -918,10 +918,10 @@ lemma reshapeI:
   "m_objects s x = Some ob \<Longrightarrow> shape ob ob' \<Longrightarrow> reshape s (s\<lparr>m_objects := (m_objects s)(x \<mapsto> ob')\<rparr>)"
   unfolding reshape_def by blast
 
-lemmas step_simps = step_def exec_action_def Let_def
+lemmas step_simps = raw_step_def exec_raw_def Let_def
 
 lemma grant_form:
-  assumes "step s (OpGrant r h x rs) s'"
+  assumes "raw_step s (OpGrant r h x rs) s'"
   obtains ob orig pd s1 where "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig"
     "Call \<notin> rs"
     "s1 = (if o_kind ob = Buffer \<and> (Read \<in> rs \<or> Write \<in> rs) \<and> h \<notin> server_set ob
@@ -932,7 +932,7 @@ lemma grant_form:
 proof -
   obtain ob orig where f: "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig" "Call \<notin> rs"
     and k: "r = monitor_pd" "rs \<noteq> {}" "o_kind ob \<noteq> Tool" "o_kind ob \<noteq> Sanitiser"
-    using assms by (auto simp: step_def exec_action_def split: if_split_asm option.split_asm)
+    using assms by (auto simp: raw_step_def exec_raw_def split: if_split_asm option.split_asm)
   define s1 where "s1 = (if o_kind ob = Buffer \<and> (Read \<in> rs \<or> Write \<in> rs) \<and> h \<notin> server_set ob
       then change_client x h (ensure_pd h s) else ensure_pd h s)"
   have "m_pds (change_client x h t) = m_pds t" for t
@@ -951,7 +951,7 @@ proof -
 qed
 
 lemma mint_form:
-  assumes "step s (OpMint r h x rs b) s'"
+  assumes "raw_step s (OpMint r h x rs b) s'"
   obtains ob orig pd s1 where "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig"
     "o_kind ob = Tool" "badge_free s x b" "s1 = use_badge x b (ensure_pd h s)" "m_pds s1 h = Some pd"
     "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
@@ -960,29 +960,29 @@ lemma mint_form:
   using assms by (auto simp: step_simps split_def split: if_split_asm option.split_asm)
 
 lemma declassify_form:
-  assumes "step s (OpDeclassify r h x b) s'"
+  assumes "raw_step s (OpDeclassify r h x b) s'"
   obtains ob orig where "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig"
     "o_kind ob = Sanitiser" "badge_free s x b"
     "s' = snd (new_cap h x {Call} (Some b) orig (use_badge x b (ensure_pd h s)))"
   using assms by (auto simp: step_simps split_def split: if_split_asm option.split_asm)
 
 lemma narrow_form:
-  assumes "step s (OpNarrow r cid rs) s'"
+  assumes "raw_step s (OpNarrow r cid rs) s'"
   obtains c where "m_caps s cid = Some c" "c_holder c \<noteq> monitor_pd" "rs \<subseteq> c_issued c" "s' = narrow_cap c rs s"
   using assms by (auto simp: step_simps split: if_split_asm option.split_asm)
 
 lemma revoke_form:
-  assumes "step s (OpRevoke r cid) s'"
+  assumes "raw_step s (OpRevoke r cid) s'"
   obtains c where "m_caps s cid = Some c" "c_holder c \<noteq> monitor_pd" "s' = revoke_tree cid s"
   using assms by (auto simp: step_simps split: if_split_asm option.split_asm)
 
-lemma taint_form: "step s (OpTaint r h l) s' \<Longrightarrow> s' = do_taint h l s"
+lemma taint_form: "raw_step s (OpTaint r h l) s' \<Longrightarrow> s' = do_taint h l s"
   by (auto simp: step_simps split: if_split_asm option.split_asm)
 
-lemma read_form: "step s (ActRead h cid) s' \<Longrightarrow> \<exists>l. s' = do_taint h l s"
+lemma read_form: "raw_step s (ActRead h cid) s' \<Longrightarrow> \<exists>l. s' = do_taint h l s"
   by (auto simp: step_simps split: if_split_asm option.split_asm)
 
-lemma write_form: "step s (ActWrite h cid d) s' \<Longrightarrow> reshape s s'"
+lemma write_form: "raw_step s (ActWrite h cid d) s' \<Longrightarrow> reshape s s'"
   by (auto simp: step_simps shape_def split: if_split_asm option.split_asm intro!: reshapeI)
 
 lemma callI:
@@ -990,21 +990,21 @@ lemma callI:
   "s' = t \<Longrightarrow> reshape s t \<Longrightarrow> \<exists>t. reshape s t \<and> (s' = t \<or> (\<exists>l. s' = do_taint h l t))"
   by blast+
 
-lemma call_form: "step s (ActCall h cid d hold) s' \<Longrightarrow> \<exists>t. reshape s t \<and> (s' = t \<or> (\<exists>l. s' = do_taint h l t))"
+lemma call_form: "raw_step s (ActCall h cid d hold) s' \<Longrightarrow> \<exists>t. reshape s t \<and> (s' = t \<or> (\<exists>l. s' = do_taint h l t))"
   by (auto simp: step_simps split: if_split_asm option.split_asm)
     (rule callI, (assumption | rule refl), rule reshapeI, assumption, simp add: shape_def)+
 
-lemma send_form: "step s (ActSend h cid d) s' \<Longrightarrow> reshape s s'"
+lemma send_form: "raw_step s (ActSend h cid d) s' \<Longrightarrow> reshape s s'"
   by (auto simp: step_simps shape_def split: if_split_asm option.split_asm intro!: reshapeI)
 
 lemma copy_form:
-  assumes "step s (ActCopy h cid opt) s'"
+  assumes "raw_step s (ActCopy h cid opt) s'"
   obtains c rs where "h \<noteq> monitor_pd" "m_caps s cid = Some c" "c_holder c = h" "rs \<subseteq> c_rights c"
     "s' = snd (new_cap h (c_obj c) rs (c_badge c) cid s)"
   using assms by (auto simp: step_simps split_def split: if_split_asm option.split_asm)
 
 lemma transfer_form:
-  assumes "step s (ActTransfer h cid via q) s'"
+  assumes "raw_step s (ActTransfer h cid via q) s'"
   obtains c ob pd s1 where "h \<noteq> monitor_pd" "q \<noteq> monitor_pd" "m_caps s cid = Some c" "c_holder c = h"
     "m_objects s (c_obj c) = Some ob" "s1 = ensure_pd q s" "m_pds s1 q = Some pd"
     "s' = s1 \<or> (Write \<in> c_rights c \<or> Call \<in> c_rights c \<longrightarrow> admits ob (p_taint pd)) \<and>
@@ -1013,7 +1013,7 @@ lemma transfer_form:
        s' = do_taint q (o_label ob) (issue q (c_obj c) (c_rights c) (c_badge c) cid s1))"
   using assms by (auto simp: step_simps issue_def split_def split: if_split_asm option.split_asm)
 
-lemma process_form: "step s (SrvProcess x) s' \<Longrightarrow> reshape s s'"
+lemma process_form: "raw_step s (SrvProcess x) s' \<Longrightarrow> reshape s s'"
   by (auto simp: step_simps shape_def split: if_split_asm option.split_asm intro!: reshapeI)
 
 definition reply_taints :: "label \<Rightarrow> (badge \<times> pd_id \<times> string) list \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
@@ -1021,11 +1021,11 @@ definition reply_taints :: "label \<Rightarrow> (badge \<times> pd_id \<times> s
     fold (\<lambda>(_, caller, _) st. if m_pds st caller \<noteq> None then do_taint caller l st else st) calls s"
 
 lemma reply_form:
-  assumes "step s (SrvReply x) s'"
+  assumes "raw_step s (SrvReply x) s'"
   shows "\<exists>t l calls. reshape s t \<and> s' = reply_taints l calls t"
 proof -
   obtain ob where ob: "m_objects s x = Some ob"
-    using assms by (auto simp: step_def exec_action_def split: option.split_asm)
+    using assms by (auto simp: raw_step_def exec_raw_def split: option.split_asm)
   let ?ob = "ob\<lparr>o_received := o_received ob @ map (\<lambda>(_, _, d). d) (o_inflight ob), o_inflight := []\<rparr>"
   have "s' = reply_taints (o_label ob) (o_inflight ob) (s\<lparr>m_objects := (m_objects s)(x \<mapsto> ?ob)\<rparr>)"
     using assms ob by (simp add: step_simps reply_taints_def)
@@ -1176,7 +1176,7 @@ proof -
 qed
 
 lemma grant_core:
-  assumes core: "core_inv s" and st: "step s (OpGrant r h x rs) s'"
+  assumes core: "core_inv s" and st: "raw_step s (OpGrant r h x rs) s'"
   shows "core_inv s'"
   using st
 proof (rule grant_form)
@@ -1228,7 +1228,7 @@ lemma mint_mid_core:
   using reshape_core[OF ensure_pd_core[OF assms(1)] use_badge_reshape] assms(2) by simp
 
 lemma mint_core:
-  assumes core: "core_inv s" and st: "step s (OpMint r h x rs b) s'"
+  assumes core: "core_inv s" and st: "raw_step s (OpMint r h x rs b) s'"
   shows "core_inv s'"
   using st
 proof (rule mint_form)
@@ -1245,7 +1245,7 @@ proof (rule mint_form)
 qed
 
 lemma declassify_core:
-  assumes core: "core_inv s" and st: "step s (OpDeclassify r h x b) s'"
+  assumes core: "core_inv s" and st: "raw_step s (OpDeclassify r h x b) s'"
   shows "core_inv s'"
   using st
 proof (rule declassify_form)
@@ -1262,7 +1262,7 @@ proof (rule declassify_form)
 qed
 
 lemma revoke_settled:
-  assumes "core_inv s" "step s (OpRevoke r cid) s'"
+  assumes "core_inv s" "raw_step s (OpRevoke r cid) s'"
   shows "settled s s'"
   using assms(2)
 proof (rule revoke_form)
@@ -1273,7 +1273,7 @@ proof (rule revoke_form)
 qed
 
 lemma narrow_settled:
-  assumes "core_inv s" "step s (OpNarrow r cid rs) s'"
+  assumes "core_inv s" "raw_step s (OpNarrow r cid rs) s'"
   shows "settled s s'"
   using assms(2)
 proof (rule narrow_form)
@@ -1296,10 +1296,19 @@ proof -
     by (simp_all add: revoke_tree_def delete_caps_def narrow_cap_def Let_def f)
 qed
 
-lemma narrow_core: "\<lbrakk> core_inv s; step s (OpNarrow r cid rs) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+lemma revoke_tree_next: "m_next_id (revoke_tree cid s) = m_next_id s"
+  and narrow_cap_next: "m_next_id (narrow_cap c rs s) = m_next_id s"
+proof -
+  have f: "m_next_id (fold (\<lambda>v. cleanup_one v (c_rights v)) cs t) = m_next_id t" for cs t
+    using cleanups_same(4)[of "all_lost cs" t] by (simp add: cleanups_all_lost)
+  show "m_next_id (revoke_tree cid s) = m_next_id s" "m_next_id (narrow_cap c rs s) = m_next_id s"
+    by (simp_all add: revoke_tree_def delete_caps_def narrow_cap_def Let_def f)
+qed
+
+lemma narrow_core: "\<lbrakk> core_inv s; raw_step s (OpNarrow r cid rs) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using settled_core[OF _ narrow_settled] narrow_cap_pds by (metis narrow_form)
 
-lemma revoke_core: "\<lbrakk> core_inv s; step s (OpRevoke r cid) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+lemma revoke_core: "\<lbrakk> core_inv s; raw_step s (OpRevoke r cid) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using settled_core[OF _ revoke_settled] revoke_tree_pds by (metis revoke_form)
 
 lemma copy_issue:
@@ -1328,7 +1337,7 @@ proof -
   qed (use c(2) in simp)
 qed
 
-lemma copy_core: "\<lbrakk> core_inv s; step s (ActCopy h cid rs) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+lemma copy_core: "\<lbrakk> core_inv s; raw_step s (ActCopy h cid rs) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   by (erule copy_form) (use copy_issue in metis)
 
 lemma transfer_issue_core:
@@ -1347,25 +1356,25 @@ proof (rule issue_core[OF ensure_pd_core[OF core] _ refl q pd _ _ _ _ _ refl ref
     using open_to inv(7) ob that unfolding inv_single_client_def buffer_open_to_def by blast
 qed (use adm c(2) in simp_all)
 
-lemma transfer_core: "\<lbrakk> core_inv s; step s (ActTransfer h cid via q) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+lemma transfer_core: "\<lbrakk> core_inv s; raw_step s (ActTransfer h cid via q) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   by (erule transfer_form) (use transfer_issue_core ensure_pd_core do_taint_core in metis)
 
-lemma taint_core: "\<lbrakk> core_inv s; step s (OpTaint r h l) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+lemma taint_core: "\<lbrakk> core_inv s; raw_step s (OpTaint r h l) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using taint_form do_taint_core by blast
 
-lemma read_core: "\<lbrakk> core_inv s; step s (ActRead h cid) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+lemma read_core: "\<lbrakk> core_inv s; raw_step s (ActRead h cid) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using read_form do_taint_core by blast
 
-lemma write_core: "\<lbrakk> core_inv s; step s (ActWrite h cid d) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+lemma write_core: "\<lbrakk> core_inv s; raw_step s (ActWrite h cid d) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using write_form reshape_core by blast
 
-lemma call_core: "\<lbrakk> core_inv s; step s (ActCall h cid d hold) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+lemma call_core: "\<lbrakk> core_inv s; raw_step s (ActCall h cid d hold) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using call_form reshape_core do_taint_core by blast
 
-lemma send_core: "\<lbrakk> core_inv s; step s (ActSend h cid d) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+lemma send_core: "\<lbrakk> core_inv s; raw_step s (ActSend h cid d) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using send_form reshape_core by blast
 
-lemma process_core: "\<lbrakk> core_inv s; step s (SrvProcess x) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+lemma process_core: "\<lbrakk> core_inv s; raw_step s (SrvProcess x) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using process_form reshape_core by blast
 
 lemma reply_taints_settled:
@@ -1381,7 +1390,7 @@ proof (induction calls arbitrary: t)
   then show ?case unfolding a by (simp add: reply_taints_def)
 qed (simp add: reply_taints_def)
 
-lemma reply_core: "\<lbrakk> core_inv s; step s (SrvReply x) s' \<rbrakk> \<Longrightarrow> core_inv s'"
+lemma reply_core: "\<lbrakk> core_inv s; raw_step s (SrvReply x) s' \<rbrakk> \<Longrightarrow> core_inv s'"
   using reply_form reshape_core reply_taints_settled[OF _ settled_refl] settledD(1) unfolding core_inv_def by metis
 
 end

@@ -301,8 +301,10 @@ datatype action =
   | SrvProcess   obj_id
   | SrvReply     obj_id
 
-definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_val \<times> monitor_state) option" where
-  "exec_action act s = (
+text \<open>What the request itself does. The clean-up below follows every request.\<close>
+
+definition exec_raw :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_val \<times> monitor_state) option" where
+  "exec_raw act s = (
     case act of
       OpGrant req holder oid rs \<Rightarrow>
         if req \<noteq> monitor_pd \<or> holder = monitor_pd \<or> rs = {} then None
@@ -509,10 +511,63 @@ definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret
             in Some (RetNat (length infl), s2)
         | None \<Rightarrow> None))"
 
+text \<open>
+  A tool server finds a client's buffer from the badge of the request. A badge that
+  outlives its buffer would therefore reach whoever has the buffer next. A domain that
+  loses a buffer also loses Write and Call on every endpoint of the buffer's server,
+  because the monitor does not know which badge goes with which buffer. Copies that
+  others hold stay.
+\<close>
+
+definition lost_buffer :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> pd_id \<Rightarrow> pd_id \<Rightarrow> bool" where
+  "lost_buffer s t pd srv \<equiv>
+    pd \<noteq> monitor_pd \<and> pd \<noteq> srv \<and>
+    (\<exists>c \<in> set (live_caps s).
+      c_holder c = pd \<and> (Read \<in> c_rights c \<or> Write \<in> c_rights c) \<and> \<not> has_rw_cap t pd (c_obj c) \<and>
+      (case m_objects s (c_obj c) of
+         None \<Rightarrow> False
+       | Some obj \<Rightarrow> o_kind obj = Buffer \<and> o_server obj = Some srv))"
+
+definition cut_off :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> cap \<Rightarrow> bool" where
+  "cut_off s t c \<equiv>
+    case m_objects t (c_obj c) of
+      None \<Rightarrow> False
+    | Some obj \<Rightarrow> (o_kind obj = Tool \<or> o_kind obj = Sanitiser) \<and>
+        (case o_server obj of None \<Rightarrow> False | Some srv \<Rightarrow> lost_buffer s t (c_holder c) srv)"
+
+definition map_caps :: "(cap \<Rightarrow> cap) \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
+  "map_caps f t = t\<lparr> m_caps := (\<lambda>cid. map_option f (m_caps t cid)) \<rparr>"
+
+text \<open>
+  The exported code works out every capability once. With the definition it would do so
+  again at every lookup, and each step of a scenario would multiply the time.
+\<close>
+
+lemma map_caps_code [code]:
+  "map_caps f t = (
+    let tab = map (\<lambda>cid. map_option f (m_caps t cid)) [0..<m_next_id t]
+    in t\<lparr> m_caps := (\<lambda>cid. if cid < m_next_id t then tab ! cid else map_option f (m_caps t cid)) \<rparr>)"
+  unfolding map_caps_def Let_def by (rule arg_cong[where f = "\<lambda>g. t\<lparr> m_caps := g \<rparr>"]) auto
+
+definition leave_servers :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> monitor_state" where
+  "leave_servers s t = (
+    let cut = (\<lambda>c. if cut_off s t c then c\<lparr> c_rights := c_rights c - {Write, Call} \<rparr> else c)
+    in fold (\<lambda>c st. cleanup_one c (c_rights c \<inter> {Write, Call}) st) (filter (cut_off s t) (live_caps t))
+         (map_caps cut t))"
+
+definition exec_action :: "action \<Rightarrow> monitor_state \<Rightarrow> (ret_val \<times> monitor_state) option" where
+  "exec_action act s = map_option (\<lambda>(v, t). (v, leave_servers s t)) (exec_raw act s)"
+
 section \<open>Relational transition system\<close>
+
+definition raw_step :: "monitor_state \<Rightarrow> action \<Rightarrow> monitor_state \<Rightarrow> bool" where
+  "raw_step s a s' \<equiv> \<exists>v. exec_raw a s = Some (v, s')"
 
 definition step :: "monitor_state \<Rightarrow> action \<Rightarrow> monitor_state \<Rightarrow> bool" where
   "step s a s' \<equiv> \<exists>v. exec_action a s = Some (v, s')"
+
+lemma step_raw: "step s a s' \<longleftrightarrow> (\<exists>t. raw_step s a t \<and> s' = leave_servers s t)"
+  by (auto simp: step_def raw_step_def exec_action_def)
 
 abbreviation steps :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> bool" where
   "steps \<equiv> (\<lambda>s s'. \<exists>a. step s a s')\<^sup>*\<^sup>*"

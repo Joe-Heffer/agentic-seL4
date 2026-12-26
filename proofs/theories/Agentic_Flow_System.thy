@@ -187,35 +187,37 @@ definition set_kcap :: "slot \<Rightarrow> kcap option \<Rightarrow> sys \<Right
 definition kcap_at :: "sys \<Rightarrow> slot \<Rightarrow> kcap option" where
   "kcap_at s k \<equiv> y_caps s (fst k) (snd k)"
 
-fun sup_step :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow> sys" where
-  "sup_step g (SGrant p x R) s =
+text \<open>What a request does by itself. Every step then ends in leave.\<close>
+
+fun sup_raw :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow> sys" where
+  "sup_raw g (SGrant p x R) s =
     (if p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem g x then s
      else let t = (if g_kind g x = Some Buffer \<and> R \<inter> {Read, Write} \<noteq> {} \<and> g_server g x \<noteq> Some p
                    then take_back g x p s else s)
        in if unsafe g t p x R then t
           else issue_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr> t)"
-| "sup_step g (SMint p x R b) s =
+| "sup_raw g (SMint p x R b) s =
     (if p = monitor_pd \<or> R = {} \<or> b = 0 \<or> g_kind g x \<noteq> Some Tool \<or> b \<in> y_badges s x then s
      else if unsafe g s p x R then use_kbadge x b s
      else mint_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>
        (use_kbadge x b s))"
-| "sup_step g (SDeclassify p x b) s =
+| "sup_raw g (SDeclassify p x b) s =
     (if p = monitor_pd \<or> b = 0 \<or> g_kind g x \<noteq> Some Sanitiser \<or> b \<in> y_badges s x then s
      else add_kcap p \<lparr>k_obj = x, k_rights = {Call}, k_issued = {Call}, k_badge = Some b, k_line = []\<rparr>
        (use_kbadge x b s))"
-| "sup_step g (SNarrow k R) s = (case kcap_at s k of
+| "sup_raw g (SNarrow k R) s = (case kcap_at s k of
      Some c \<Rightarrow> if R \<subseteq> k_issued c
        then settle g s (drop_below k (set_kcap k (Some (c\<lparr>k_rights := k_rights c \<inter> R, k_issued := R\<rparr>)) s))
        else s
    | None \<Rightarrow> s)"
-| "sup_step g (SRevoke k) s = (case kcap_at s k of
+| "sup_raw g (SRevoke k) s = (case kcap_at s k of
      Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> s)"
-| "sup_step g (STaint p l) s = raise g p l s"
-| "sup_step g (SServe x) s =
+| "sup_raw g (STaint p l) s = raise g p l s"
+| "sup_raw g (SServe x) s =
      s\<lparr>y_recv := (y_recv s)(x := y_recv s x @ map (snd \<circ> snd) (y_queue s x)),
        y_queue := (y_queue s)(x := [])\<rparr>"
-| "sup_step g (SReply x) s =
+| "sup_raw g (SReply x) s =
      (let d = y_recv s x @ map (snd \<circ> snd) (y_calls s x); ps = map (fst \<circ> snd) (y_calls s x)
       in fold (\<lambda>p. raise g p (g_label g x)) ps
            (tell (set ps) (Data (g_answer g x (y_resp s x) d))
@@ -238,13 +240,13 @@ definition refused_quietly :: "config \<Rightarrow> sys \<Rightarrow> pd_id \<Ri
 definition derive :: "slot \<Rightarrow> kcap \<Rightarrow> right set \<Rightarrow> kcap" where
   "derive k c R \<equiv> c\<lparr>k_rights := R, k_issued := R, k_line := (k, k_issued c) # k_line c\<rparr>"
 
-fun dom_step :: "config \<Rightarrow> pd_id \<Rightarrow> dom_action \<Rightarrow> sys \<Rightarrow> sys" where
-  "dom_step g p (DRead k) s = (case y_caps s p k of
+fun dom_raw :: "config \<Rightarrow> pd_id \<Rightarrow> dom_action \<Rightarrow> sys \<Rightarrow> sys" where
+  "dom_raw g p (DRead k) s = (case y_caps s p k of
      Some c \<Rightarrow> let x = k_obj c in
        if Read \<in> k_rights c \<and> is_mem g x
        then raise g p (g_label g x) (tell {p} (Data [y_mem s x]) s) else tell {p} Refused s
    | None \<Rightarrow> tell {p} Refused s)"
-| "dom_step g p (DWrite k d) s = (case y_caps s p k of
+| "dom_raw g p (DWrite k d) s = (case y_caps s p k of
      Some c \<Rightarrow> let x = k_obj c in
        if Write \<in> k_rights c \<and> is_mem g x then tell {p} Done (s\<lparr>y_mem := (y_mem s)(x := d)\<rparr>)
        else (case k_badge c of
@@ -254,7 +256,7 @@ fun dom_step :: "config \<Rightarrow> pd_id \<Rightarrow> dom_action \<Rightarro
            else tell {p} Refused s
        | None \<Rightarrow> tell {p} Refused s)
    | None \<Rightarrow> tell {p} Refused s)"
-| "dom_step g p (DCall k d hold) s = (case y_caps s p k of
+| "dom_raw g p (DCall k d hold) s = (case y_caps s p k of
      Some c \<Rightarrow> let x = k_obj c in
        if Call \<notin> k_rights c then tell {p} Refused s
        else if g_kind g x = Some Sanitiser then
@@ -269,12 +271,12 @@ fun dom_step :: "config \<Rightarrow> pd_id \<Rightarrow> dom_action \<Rightarro
              (tell {p} (Data (g_answer g x (y_resp s x) (y_recv s x @ [d]))) (put x d s))
        | None \<Rightarrow> tell {p} Refused s)
    | None \<Rightarrow> tell {p} Refused s)"
-| "dom_step g p (DCopy k R) s = (case y_caps s p k of
+| "dom_raw g p (DCopy k R) s = (case y_caps s p k of
      Some c \<Rightarrow>
        if R \<noteq> {} \<and> R \<subseteq> k_rights c then tell {p} Done (add_kcap p (derive (p, k) c R) s)
        else tell {p} Refused s
    | None \<Rightarrow> tell {p} Refused s)"
-| "dom_step g p (DGive k via q) s = (case (y_caps s p k, y_caps s p via) of
+| "dom_raw g p (DGive k via q) s = (case (y_caps s p k, y_caps s p via) of
      (Some c, Some v) \<Rightarrow>
        if q \<noteq> monitor_pd \<and> k_rights c \<noteq> {} \<and> Grant \<in> k_rights v \<and> g_kind g (k_obj v) = Some Tool \<and>
           g_server g (k_obj v) = Some q \<and> clears (g_clear g (k_obj v)) (y_taint s p)
@@ -282,7 +284,35 @@ fun dom_step :: "config \<Rightarrow> pd_id \<Rightarrow> dom_action \<Rightarro
          else issue_kcap g q (derive (p, k) c (k_rights c)) s)
        else tell {p} Refused s
    | _ \<Rightarrow> tell {p} Refused s)"
-| "dom_step g p DIdle s = s"
+| "dom_raw g p DIdle s = s"
+
+text \<open>
+  A tool server finds a client's buffer from the badge of the request. A domain that
+  loses a buffer therefore loses Write and Call on every endpoint of the buffer's server.
+  Here s is the state before the step and t the state that the step itself leads to.
+\<close>
+
+definition lost_server :: "config \<Rightarrow> sys \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> pd_id \<Rightarrow> bool" where
+  "lost_server g s t p S \<equiv> \<exists>x. g_server g x = Some S \<and> client g s x p \<and> \<not> client g t x p"
+
+definition unserved :: "config \<Rightarrow> sys \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> kcap \<Rightarrow> bool" where
+  "unserved g s t p c \<equiv> (g_kind g (k_obj c) = Some Tool \<or> g_kind g (k_obj c) = Some Sanitiser) \<and>
+    (\<exists>S. g_server g (k_obj c) = Some S \<and> lost_server g s t p S)"
+
+definition strip :: "config \<Rightarrow> sys \<Rightarrow> sys \<Rightarrow> sys" where
+  "strip g s t \<equiv> t\<lparr>y_caps := \<lambda>p k. map_option
+     (\<lambda>c. if unserved g s t p c then c\<lparr>k_rights := k_rights c - {Write, Call}\<rparr> else c) (y_caps t p k)\<rparr>"
+
+definition leave :: "config \<Rightarrow> sys \<Rightarrow> sys \<Rightarrow> sys" where
+  "leave g s t \<equiv> settle g t (strip g s t)"
+
+definition sup_step :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow> sys" where
+  "sup_step g r s \<equiv> leave g s (sup_raw g r s)"
+
+definition dom_step :: "config \<Rightarrow> pd_id \<Rightarrow> dom_action \<Rightarrow> sys \<Rightarrow> sys" where
+  "dom_step g p a s \<equiv> leave g s (dom_raw g p a s)"
+
+lemmas leave_defs = sup_step_def dom_step_def leave_def strip_def unserved_def lost_server_def
 
 fun ystep :: "config \<Rightarrow> (pd_id \<Rightarrow> program) \<Rightarrow> sys_event \<Rightarrow> sys \<Rightarrow> sys" where
   "ystep g prog (Ask r) s = sup_step g r s"
@@ -770,13 +800,13 @@ definition grant_from :: "config \<Rightarrow> obj_id \<Rightarrow> pd_id \<Righ
 lemma sys_ok_grant_from: "sys_ok g s \<Longrightarrow> sys_ok g (grant_from g x p R s)"
   by (simp add: grant_from_def sys_ok_take_back)
 
-lemma sup_step_grant:
-  "sup_step g (SGrant p x R) s =
+lemma sup_raw_grant:
+  "sup_raw g (SGrant p x R) s =
     (if p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem g x then s
      else if unsafe g (grant_from g x p R s) p x R then grant_from g x p R s
      else issue_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>
        (grant_from g x p R s))"
-  unfolding sup_step.simps Let_def grant_from_def[symmetric] ..
+  unfolding sup_raw.simps Let_def grant_from_def[symmetric] ..
 
 lemma sys_ok_grant:
   assumes "sys_ok g s" "p \<noteq> monitor_pd" "\<not> unsafe g (grant_from g x p R s) p x R"
@@ -791,12 +821,12 @@ proof (rule sys_ok_add[OF sys_ok_grant_from[OF assms(1)] assms(2)])
     using that take_back_client[of g x p s q] by (simp add: grant_from_def)
 qed simp
 
-lemma sys_ok_sup:
+lemma sys_ok_sup_raw:
   assumes ok: "sys_ok g s" and san: "open_sanitisers g"
-  shows "sys_ok g (sup_step g r s)"
+  shows "sys_ok g (sup_raw g r s)"
 proof (cases r)
   case (SGrant p x R)
-  show ?thesis unfolding SGrant sup_step_grant
+  show ?thesis unfolding SGrant sup_raw_grant
     using ok sys_ok_grant_from[OF ok] sys_ok_issue[OF sys_ok_grant[OF ok]] by simp
 next
   case (SMint p x R b)
@@ -822,7 +852,7 @@ next
   then show ?thesis using sys_ok_raise[OF ok] by simp
 next
   case (SServe x)
-  have "sys_ok g (sup_step g (SServe x) s)" by (rule sys_ok_cong[OF ok]) (auto split: if_split_asm)
+  have "sys_ok g (sup_raw g (SServe x) s)" by (rule sys_ok_cong[OF ok]) (auto split: if_split_asm)
   then show ?thesis using SServe by simp
 next
   case (SReply x)
@@ -867,9 +897,9 @@ proof (rule sys_ok_add[OF ok q])
   qed
 qed
 
-lemma sys_ok_dom:
+lemma sys_ok_dom_raw:
   assumes ok: "sys_ok g s"
-  shows "sys_ok g (dom_step g p a s)"
+  shows "sys_ok g (dom_raw g p a s)"
 proof (cases a)
   case (DRead k)
   then show ?thesis using ok by (auto simp: Let_def sys_ok_raise split: option.split)
@@ -914,6 +944,57 @@ next
   show ?thesis unfolding DGive
     using ok sys_ok_issue[OF sys_ok_give[OF ok]] by (auto split: option.split)
 qed (use ok in simp)
+
+lemma strip_fields [simp]:
+  "y_taint (strip g s t) = y_taint t" "y_next (strip g s t) = y_next t" "y_seen (strip g s t) = y_seen t"
+  "y_mem (strip g s t) = y_mem t" "y_recv (strip g s t) = y_recv t" "y_resp (strip g s t) = y_resp t"
+  "y_badges (strip g s t) = y_badges t" "y_queue (strip g s t) = y_queue t" "y_calls (strip g s t) = y_calls t"
+  by (simp_all add: strip_def)
+
+lemma strip_client: "client g (strip g s t) = client g t"
+proof -
+  have rw: "(\<exists>k c. y_caps (strip g s t) p k = Some c \<and> k_obj c = x \<and> k_rights c \<inter> {Read, Write} \<noteq> {}) \<longleftrightarrow>
+      (\<exists>k c. y_caps t p k = Some c \<and> k_obj c = x \<and> k_rights c \<inter> {Read, Write} \<noteq> {})"
+    if "g_kind g x = Some Buffer" for x p
+    using that unfolding strip_def unserved_def by (fastforce split: if_split_asm)
+  show ?thesis
+  proof (intro ext)
+    show "client g (strip g s t) x p = client g t x p" for x p
+      unfolding client_def using rw[of x p] by (cases "g_kind g x = Some Buffer") (simp_all only: simp_thms)
+  qed
+qed
+
+lemma leave_parts:
+  "y_taint (leave g s t) = y_taint t" "y_mem (leave g s t) = y_mem t" "y_recv (leave g s t) = y_recv t"
+  "y_resp (leave g s t) = y_resp t" "y_seen (leave g s t) = y_seen t" "y_caps (leave g s t) = y_caps (strip g s t)"
+  "y_queue (leave g s t) = y_queue (settle g t (strip g s t))"
+  "y_calls (leave g s t) = y_calls (settle g t (strip g s t))"
+  by (simp_all add: leave_def) (rule ext, auto simp: settle_mem strip_client)
+
+lemma strip_shrinks: "shrinks t (strip g s t)"
+  by (auto simp: shrinks_def strip_def kfewer_def)
+
+lemma sys_ok_leave:
+  assumes ok: "sys_ok g t"
+  shows "sys_ok g (leave g s t)"
+  unfolding leave_def
+proof (rule sys_ok_settle[OF ok strip_shrinks])
+  show "lines_ok (strip g s t)"
+    by (rule lines_ok_same[OF sys_okD(3)[OF ok]]) (simp add: strip_def option.rel_map option.rel_refl)
+  show "clears (g_clear g (k_obj c)) (y_taint (strip g s t) p)"
+    if c: "y_caps (strip g s t) p k = Some c" "outbound (k_rights c)" for p k c
+  proof -
+    obtain c0 where "y_caps t p k = Some c0" "kfewer c0 c" using shrinksE[OF strip_shrinks c(1)] .
+    then show ?thesis using sys_ok_cap(4)[OF ok, of p k c0] outbound_mono[OF c(2), of "k_rights c0"]
+      by (simp add: kfewer_def)
+  qed
+qed simp_all
+
+lemma sys_ok_sup: "sys_ok g s \<Longrightarrow> open_sanitisers g \<Longrightarrow> sys_ok g (sup_step g r s)"
+  by (simp add: sup_step_def sys_ok_leave sys_ok_sup_raw)
+
+lemma sys_ok_dom: "sys_ok g s \<Longrightarrow> sys_ok g (dom_step g p a s)"
+  by (simp add: dom_step_def sys_ok_leave sys_ok_dom_raw)
 
 lemma sys_ok_step: "open_sanitisers g \<Longrightarrow> sys_ok g s \<Longrightarrow> sys_ok g (ystep g prog e s)"
   by (cases e) (simp_all add: sys_ok_sup sys_ok_dom)
@@ -1102,9 +1183,9 @@ lemma private_without:
 lemma private_raises: "private_badges g s \<Longrightarrow> private_badges g (fold (\<lambda>p. raise g p l) ps s)"
   by (induction ps arbitrary: s) (simp_all add: private_raise)
 
-lemma private_sup:
+lemma private_sup_raw:
   assumes s: "private_badges g s" and R: "\<And>p x R b. r = SMint p x R b \<Longrightarrow> Grant \<notin> R"
-  shows "private_badges g (sup_step g r s)"
+  shows "private_badges g (sup_raw g r s)"
 proof (cases r)
   case (SGrant p x R)
   let ?t = "grant_from g x p R s"
@@ -1116,7 +1197,7 @@ proof (cases r)
     have "private_badges g (add_kcap p ?c ?t)" by (rule private_add[OF t]) (use that in \<open>auto simp: is_mem_def\<close>)
     then show ?thesis by (simp add: issue_kcap_def private_raise)
   qed
-  ultimately show ?thesis unfolding SGrant sup_step_grant using s t by simp
+  ultimately show ?thesis unfolding SGrant sup_raw_grant using s t by simp
 next
   case (SMint p x R b)
   have "private_badges g (use_kbadge x b s)"
@@ -1145,9 +1226,9 @@ next
   then show ?thesis unfolding SReply by (simp add: Let_def private_raises private_tell)
 qed
 
-lemma private_dom:
+lemma private_dom_raw:
   assumes s: "private_badges g s"
-  shows "private_badges g (dom_step g p a s)"
+  shows "private_badges g (dom_raw g p a s)"
 proof (cases a)
   case (DRead k)
   then show ?thesis using s by (auto simp: Let_def private_raise private_tell split: option.split)
@@ -1195,6 +1276,38 @@ next
   then show ?thesis unfolding DGive using s by (auto simp: private_tell split: option.split)
 qed (use s in simp)
 
+text \<open>Clean-up does nothing if no right has gone.\<close>
+
+lemma settle_idle:
+  assumes "sys_ok g s"
+  shows "settle g s s = s"
+proof -
+  have "y_queue (settle g s s) x = y_queue s x" "y_calls (settle g s s) x = y_calls s x" for x
+    unfolding settle_queue settle_calls using sys_okD(2)[OF assms] unfolding messages_ok_def
+    by (auto intro!: filter_True)
+  moreover have "y_mem (settle g s s) x = y_mem s x" for x by (auto simp: settle_mem)
+  ultimately show ?thesis by (intro sys.equality) (simp_all add: fun_eq_iff)
+qed
+
+lemma leave_idle:
+  assumes "sys_ok g t" "y_caps t = y_caps s"
+  shows "leave g s t = t"
+proof -
+  have "client g t = client g s" using assms(2) by (simp add: client_def fun_eq_iff)
+  then have "strip g s t = t" by (simp add: strip_def unserved_def lost_server_def option.map_ident)
+  then show ?thesis using settle_idle[OF assms(1)] by (simp add: leave_def)
+qed
+
+lemma private_leave: "private_badges g t \<Longrightarrow> private_badges g (leave g s t)"
+  unfolding leave_def by (rule private_settle, erule private_less[OF _ strip_shrinks]) simp_all
+
+lemma private_sup:
+  "private_badges g s \<Longrightarrow> (\<And>p x R b. r = SMint p x R b \<Longrightarrow> Grant \<notin> R) \<Longrightarrow> private_badges g (sup_step g r s)"
+  unfolding sup_step_def by (rule private_leave, rule private_sup_raw)
+
+lemma private_dom: "private_badges g s \<Longrightarrow> private_badges g (dom_step g p a s)"
+  unfolding dom_step_def by (rule private_leave, rule private_dom_raw)
+
 lemma no_passing_sole:
   assumes "no_passing es" "private_badges g s"
   shows "sole_caller (yrun g prog (take n es) s)"
@@ -1209,6 +1322,40 @@ proof -
   qed simp
   moreover have "no_passing (take n es)" using assms(1) set_take_subset[of n es] unfolding no_passing_def by blast
   ultimately show ?thesis using private_sole assms(2) by blast
+qed
+
+section \<open>A badge does not outlive its buffer\<close>
+
+text \<open>
+  What the second stage of a step is for: a domain that has just lost a buffer can neither
+  send to nor call the buffer's server.
+\<close>
+
+lemma strip_ends_access:
+  assumes "client g s x p" "\<not> client g t x p" "g_server g x = Some S"
+    and "y_caps (strip g s t) p k = Some c" "g_server g (k_obj c) = Some S"
+    and "g_kind g (k_obj c) = Some Tool \<or> g_kind g (k_obj c) = Some Sanitiser"
+  shows "k_rights c \<inter> {Write, Call} = {}"
+proof -
+  obtain d where d: "c = (if unserved g s t p d then d\<lparr>k_rights := k_rights d - {Write, Call}\<rparr> else d)"
+    using assms(4) by (auto simp: strip_def)
+  then have "k_obj c = k_obj d" by simp
+  then have "unserved g s t p d" using assms unfolding unserved_def lost_server_def by auto
+  then show ?thesis using d by auto
+qed
+
+lemma lost_buffer_ends_access:
+  assumes "client g s x p" "\<not> client g (ystep g prog e s) x p" "g_server g x = Some S"
+    and "y_caps (ystep g prog e s) p k = Some c" "g_server g (k_obj c) = Some S"
+    and "g_kind g (k_obj c) = Some Tool \<or> g_kind g (k_obj c) = Some Sanitiser"
+  shows "k_rights c \<inter> {Write, Call} = {}"
+proof -
+  have caps: "y_caps (leave g s t) = y_caps (strip g s t)" for t by (rule leave_parts)
+  have "client g a = client g b" if "y_caps a = y_caps b" for a b using that by (simp add: client_def fun_eq_iff)
+  then have client: "client g (leave g s t) = client g t" for t using caps strip_client by metis
+  have "\<exists>t. ystep g prog e s = leave g s t" by (cases e) (auto simp: sup_step_def dom_step_def)
+  then obtain t where "ystep g prog e s = leave g s t" by blast
+  then show ?thesis using strip_ends_access[OF assms(1) _ assms(3) _ assms(5,6)] assms(2,4) caps client by simp
 qed
 
 end

@@ -109,6 +109,7 @@ SCENARIO_DOMAINS = SCENARIO_TOOLS = SCENARIO_BUFFERS = SCENARIO_STORES = 4
 (PROGRAM_SCRIPTED, PROGRAM_SANITISER, PROGRAM_FILE_STORE, PROGRAM_CREDENTIAL_STORE,
  PROGRAM_CODE_EXEC, PROGRAM_LLM_INFERENCE, PROGRAM_WEB_FETCH, PROGRAM_EMAIL) = range(8)
 PD_FIRST = 1
+PD_FIRST_TOOL = PD_FIRST + SCENARIO_DOMAINS + 1  # after the scripted domains and the probe
 BADGE_DRIVER = 255
 PAYLOAD_BYTES = 512
 PAGE = 4096
@@ -269,6 +270,7 @@ class Sel4QemuHarness(Harness):
         self.skipped: set[str] = set()        # objects that a step not run would have changed
         self.refused: dict[str, str] = {}     # names of capabilities refused -> their objects
         self.stand_ins: set[str] = set()      # servers that a scripted domain plays
+        self.owners: set[str] = set()         # tool servers that a scenario's buffer belongs to
         self.readers: dict[str, str] = {}     # tools that return text -> who has their buffer
         self.request_number = 0
         self.servers = {o["server"] for o in self.objects.values()
@@ -376,7 +378,7 @@ class Sel4QemuHarness(Harness):
                 o = self.objects[name]
                 if not o.get("server"):
                     raise NotRun(f"buffer {name} has no server")
-                lines.append(f"{self._bits(o.get('label', ())):x} {self._clearance(o):x} {self._pd(o['server']):x}")
+                lines.append(f"{self._bits(o.get('label', ())):x} {self._clearance(o):x} {self._buffer_server(o['server']):x}")
             for name in self.stores:
                 o = self.objects[name]
                 contents = self._bytes(o.get("contents", "")).hex()
@@ -394,11 +396,24 @@ class Sel4QemuHarness(Harness):
                     self._tool(self.numbers[name], TOOL_RESPONSE, len(response), response)
         return self.machine
 
+    def _buffer_server(self, name: str) -> int:
+        """The domain that serves a buffer: the tool's own server, if the scenario has a
+        tool with that server and no scripted domain plays it yet."""
+        if name not in self.servers or name in self.stand_ins:
+            return self._pd(name)
+        tools = [i for i, n in enumerate(self.servers_run) if self.objects[n].get("server") == name]
+        if len(tools) != 1:
+            raise NotRun(f"the image runs {len(tools)} tools of {name}, each in a domain of its own")
+        if self.servers_run[tools[0]] in self.shared:
+            raise NotRun(f"the tool of {name} has a buffer already")
+        self.owners.add(name)
+        return PD_FIRST_TOOL + tools[0]
+
     def _pd(self, name: str) -> int:
         if name in self.servers and name not in self.stand_ins:
             # The tool has a server of its own. A scripted domain can play the same
             # server's other part only while no client could tell them apart.
-            if any(self.objects[c.obj].get("server") == name for c in self.issued):
+            if name in self.owners or any(self.objects[c.obj].get("server") == name for c in self.issued):
                 raise StepNotRun(f"{name} is a tool server, which runs no script")
             self.stand_ins.add(name)
         if name not in self.pds:

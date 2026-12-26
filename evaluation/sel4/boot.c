@@ -154,8 +154,13 @@ static void load_memory(uint32_t scripted)
     seL4_Word n = 0;
 
     for (seL4_Word i = 0; i < buffer_count; i++, n++) {
-        agentic_load_buffer((agentic_object_id_t)(tool_count + n),
-                            (agentic_pd_id_t)buffers[i].server, scripted, SCENARIO_MEMORY_VADDR(n));
+        agentic_object_id_t object = (agentic_object_id_t)(tool_count + n);
+        agentic_pd_id_t server = (agentic_pd_id_t)buffers[i].server;
+        if (server >= PD_FIRST_TOOL) {
+            agentic_load_tool_buffer(object, server, scripted, SCENARIO_MEMORY_VADDR(n));
+        } else {
+            agentic_load_buffer(object, server, scripted, SCENARIO_MEMORY_VADDR(n));
+        }
     }
     for (seL4_Word i = 0; i < store_count; i++, n++) {
         uint8_t *view = agentic_load_store((agentic_object_id_t)(tool_count + n), scripted,

@@ -267,8 +267,9 @@ static void idle_tool(void)
     tell("agent: still runs", PD_AGENT, CMD_NOTHING, 0, 0);
 }
 
-/* Per-client shared buffers in file-store. */
-static void file_store_buffers(void)
+/* Per-client shared buffers in file-store. Losing one ends the client's access to the
+ * tool, so this returns a new capability for next client in place of `other`. */
+static seL4_Word file_store_buffers(seL4_Word other)
 {
     seL4_Word fs_agent = mint("mint file-store for buf0", PD_AGENT, OBJECT_FILES, CALL);
     seL4_Word fs_next =
@@ -293,9 +294,15 @@ static void file_store_buffers(void)
     tell("next client: buf1 intact", PD_NEXT_CLIENT, CMD_READ, FS_BUF1_VADDR, 0);
 
     request("revoke file-store buf0 again", AGENTIC_OP_REVOKE, 2, PD_AGENT, fs_buf0, 0);
+    call("next client: calls before losing buf1", PD_NEXT_CLIENT, other,
+         AGENTIC_FILE_REQUEST(AGENTIC_FILE_READ, 1));
     request("revoke file-store buf1", AGENTIC_OP_REVOKE, 2, PD_NEXT_CLIENT, fs_buf1, 0);
+    call("next client: calls after losing buf1", PD_NEXT_CLIENT, other,
+         AGENTIC_FILE_REQUEST(AGENTIC_FILE_READ, 1));
     request("revoke file-store cap for buf0", AGENTIC_OP_REVOKE, 2, PD_AGENT, fs_agent, 0);
     request("revoke file-store cap for buf1", AGENTIC_OP_REVOKE, 2, PD_NEXT_CLIENT, fs_next, 0);
+    request("revoke cut-off file-store cap", AGENTIC_OP_REVOKE, 2, PD_NEXT_CLIENT, other, 0);
+    return mint("mint again for next client", PD_NEXT_CLIENT, OBJECT_FILES, CALL);
 }
 
 /* How many of a client's first `last` capabilities can be revoked. */
@@ -658,7 +665,7 @@ int main(void)
     tell("agent: capabilities held", PD_AGENT, CMD_COUNT_CAPS, 0, 0);
     seL4_Word other = tool_access();
     idle_tool();
-    file_store_buffers();
+    other = file_store_buffers(other);
     code_exec_check();
     credential_store_check();
     store_check();

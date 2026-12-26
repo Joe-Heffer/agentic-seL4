@@ -198,39 +198,61 @@ definition kcap_at :: "sys \<Rightarrow> slot \<Rightarrow> kcap option" where
   "kcap_at s k \<equiv> y_caps s (fst k) (snd k)"
 
 [Agentic_Flow_System]
-fun sup_step :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow> sys" where
-  "sup_step g (SGrant p x R) s =
+fun sup_raw :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow> sys" where
+  "sup_raw g (SGrant p x R) s =
     (if p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem g x then s
      else let t = (if g_kind g x = Some Buffer \<and> R \<inter> {Read, Write} \<noteq> {} \<and> g_server g x \<noteq> Some p
                    then take_back g x p s else s)
        in if unsafe g t p x R then t
           else issue_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr> t)"
-| "sup_step g (SMint p x R b) s =
+| "sup_raw g (SMint p x R b) s =
     (if p = monitor_pd \<or> R = {} \<or> b = 0 \<or> g_kind g x \<noteq> Some Tool \<or> b \<in> y_badges s x then s
      else if unsafe g s p x R then use_kbadge x b s
      else mint_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>
        (use_kbadge x b s))"
-| "sup_step g (SDeclassify p x b) s =
+| "sup_raw g (SDeclassify p x b) s =
     (if p = monitor_pd \<or> b = 0 \<or> g_kind g x \<noteq> Some Sanitiser \<or> b \<in> y_badges s x then s
      else add_kcap p \<lparr>k_obj = x, k_rights = {Call}, k_issued = {Call}, k_badge = Some b, k_line = []\<rparr>
        (use_kbadge x b s))"
-| "sup_step g (SNarrow k R) s = (case kcap_at s k of
+| "sup_raw g (SNarrow k R) s = (case kcap_at s k of
      Some c \<Rightarrow> if R \<subseteq> k_issued c
        then settle g s (drop_below k (set_kcap k (Some (c\<lparr>k_rights := k_rights c \<inter> R, k_issued := R\<rparr>)) s))
        else s
    | None \<Rightarrow> s)"
-| "sup_step g (SRevoke k) s = (case kcap_at s k of
+| "sup_raw g (SRevoke k) s = (case kcap_at s k of
      Some c \<Rightarrow> settle g s (drop_below k (set_kcap k None s))
    | None \<Rightarrow> s)"
-| "sup_step g (STaint p l) s = raise g p l s"
-| "sup_step g (SServe x) s =
+| "sup_raw g (STaint p l) s = raise g p l s"
+| "sup_raw g (SServe x) s =
      s\<lparr>y_recv := (y_recv s)(x := y_recv s x @ map (snd \<circ> snd) (y_queue s x)),
        y_queue := (y_queue s)(x := [])\<rparr>"
-| "sup_step g (SReply x) s =
+| "sup_raw g (SReply x) s =
      (let d = y_recv s x @ map (snd \<circ> snd) (y_calls s x); ps = map (fst \<circ> snd) (y_calls s x)
       in fold (\<lambda>p. raise g p (g_label g x)) ps
            (tell (set ps) (Data (g_answer g x (y_resp s x) d))
              (s\<lparr>y_recv := (y_recv s)(x := d), y_calls := (y_calls s)(x := [])\<rparr>)))"
+
+[Agentic_Flow_System]
+definition lost_server :: "config \<Rightarrow> sys \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> pd_id \<Rightarrow> bool" where
+  "lost_server g s t p S \<equiv> \<exists>x. g_server g x = Some S \<and> client g s x p \<and> \<not> client g t x p"
+
+[Agentic_Flow_System]
+definition unserved :: "config \<Rightarrow> sys \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> kcap \<Rightarrow> bool" where
+  "unserved g s t p c \<equiv> (g_kind g (k_obj c) = Some Tool \<or> g_kind g (k_obj c) = Some Sanitiser) \<and>
+    (\<exists>S. g_server g (k_obj c) = Some S \<and> lost_server g s t p S)"
+
+[Agentic_Flow_System]
+definition strip :: "config \<Rightarrow> sys \<Rightarrow> sys \<Rightarrow> sys" where
+  "strip g s t \<equiv> t\<lparr>y_caps := \<lambda>p k. map_option
+     (\<lambda>c. if unserved g s t p c then c\<lparr>k_rights := k_rights c - {Write, Call}\<rparr> else c) (y_caps t p k)\<rparr>"
+
+[Agentic_Flow_System]
+definition leave :: "config \<Rightarrow> sys \<Rightarrow> sys \<Rightarrow> sys" where
+  "leave g s t \<equiv> settle g t (strip g s t)"
+
+[Agentic_Flow_System]
+definition sup_step :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow> sys" where
+  "sup_step g r s \<equiv> leave g s (sup_raw g r s)"
 
 [Agentic_Flow_System]
 definition caps_ok :: "config \<Rightarrow> sys \<Rightarrow> bool" where

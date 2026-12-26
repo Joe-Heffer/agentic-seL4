@@ -27,6 +27,10 @@ Conventions:
   domain silently does nothing. What a request does to other domains depends on
   the request alone: a badge is used up, and a buffer is taken back from its
   last client, even if the holder's taint then has the request refused.
+* A tool server finds a client's buffer from the badge of the request, so a
+  badge that outlives its buffer would reach whoever has the buffer next. A
+  domain that loses a buffer also loses write and call on every endpoint of
+  the buffer's server.
 """
 
 from __future__ import annotations
@@ -508,10 +512,30 @@ class Monitor:
         with self._suspended({c.holder for c in losers}):
             for cap in losers:
                 cap.rights = frozenset()
+        evicted = o.mapped - {o.server, holder}
         o.mapped &= {o.server, holder}
+        for pd in sorted(evicted):
+            self._cut_endpoints(pd, o.server)
         if o.contents:
             o.contents = ""
             self.events.append(f"zero {o.name}")
+
+    def _cut_endpoints(self, pd: str, server: str | None) -> None:
+        """Cut a domain off from the server of a buffer that it has just lost.
+
+        The monitor does not know which badge goes with which buffer, so every
+        endpoint of the server is covered, even if the domain has another
+        buffer there. Copies that others hold stay."""
+        if server is None or pd in (MONITOR, server):
+            return
+        losing = [c for c in self.holder_caps(pd)
+                  if self.objects[c.obj].kind in ("tool", "sanitiser")
+                  and self.objects[c.obj].server == server and c.rights & {"write", "call"}]
+        with self._suspended({pd} if losing else set()):
+            for cap in losing:
+                removed = cap.rights & {"write", "call"}
+                cap.rights -= removed
+                self._cleanup(cap, removed)
 
     def _object(self, name: str) -> Obj:
         if name not in self.objects:
@@ -605,6 +629,7 @@ class Monitor:
             if not still and holder in o.mapped:
                 o.mapped.discard(holder)
                 self.events.append(f"unmap {o.name} from {holder}")
+                self._cut_endpoints(holder, o.server)
             # The contents are wiped once the client has gone. If its taint is
             # above the buffer's label, a wipe now would tell the server about
             # it, and the wipe waits for the next grant.

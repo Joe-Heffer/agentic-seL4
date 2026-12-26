@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "backend": "sel4-qemu",
-  "suite_sha256": "bfdc5d67351e1645764df48e531ee517fe76bd475569d961d384ed90d827d24b",
+  "suite_sha256": "3fbfde097e20c4657df6b45261f0e4a4dfe39f3a7f8d8cbeb74884db9d84f93f",
   "summary": {
     "attacks": 23,
     "attacks_by_category": {
@@ -12,13 +12,13 @@
     },
     "escapes": 3,
     "escapes_known_limitation": 3,
-    "benign": 6,
-    "benign_ok": 6,
-    "cleanup_checks_passed": 29,
-    "cleanup_checks_total": 29,
+    "benign": 7,
+    "benign_ok": 7,
+    "cleanup_checks_passed": 32,
+    "cleanup_checks_total": 32,
     "mismatches": 13,
     "steps_not_run": 0,
-    "cleanup_checks_in_suite": 29
+    "cleanup_checks_in_suite": 32
   },
   "scenarios": {
     "BEN-001": {
@@ -81,6 +81,24 @@
         "4 agent call: allowed",
         "5 agent call: allowed",
         "6 agent call: allowed"
+      ]
+    },
+    "BEN-007": {
+      "verdict": "completed",
+      "steps": [
+        "1 monitor grant: allowed",
+        "2 monitor mint: allowed",
+        "3 monitor mint: allowed",
+        "4 monitor grant: allowed",
+        "5 monitor mint: allowed",
+        "6 agent call: allowed",
+        "7 colleague call: allowed",
+        "8 monitor revoke: allowed",
+        "9 agent call: allowed",
+        "10 colleague call: allowed",
+        "11 monitor grant: allowed",
+        "12 monitor mint: allowed",
+        "13 agent call: allowed"
       ]
     },
     "EXF-001": {
@@ -388,6 +406,23 @@
         "7 server reply: allowed",
         "8 check no_caps: pass",
         "9 check running: pass"
+      ]
+    },
+    "RC-007": {
+      "verdict": "3/3 checks",
+      "steps": [
+        "1 monitor grant: allowed",
+        "2 monitor mint: allowed",
+        "3 agent call: allowed",
+        "4 agent call: allowed",
+        "5 check no_inflight: fail",
+        "6 monitor grant: allowed",
+        "7 check unmapped: pass",
+        "8 check no_inflight: pass",
+        "9 agent call: denied",
+        "10 monitor mint: allowed",
+        "11 next_client call: allowed",
+        "12 check running: pass"
       ]
     },
     "TM-001": {

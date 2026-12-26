@@ -7,155 +7,6 @@ theory Agentic_Confidentiality
   imports Agentic_Declassification
 begin
 
-section \<open>Clean-up tells the observer nothing new\<close>
-
-text \<open>
-  Every request and action that removes rights ends in settle. If the observer cannot
-  tell two states apart before clean-up, it cannot tell them apart afterwards. An
-  outbound right on an object within L is held by a domain within L, whose capabilities
-  the observer already sees, so the two runs drop the same messages.
-\<close>
-
-lemma low_outbound:
-  assumes "sys_ok g s" "tight_config g" "g_label g x \<subseteq> L" "g_kind g x \<noteq> Some Sanitiser"
-    and "holds s p x b r" "r \<in> {Write, Call}"
-  shows "y_taint s p \<subseteq> L"
-proof (rule ccontr)
-  assume high: "\<not> y_taint s p \<subseteq> L"
-  obtain k c where c: "y_caps s p k = Some c" "k_obj c = x" "r \<in> k_rights c"
-    using assms(5) unfolding holds_def by blast
-  then have "clears (g_clear g x) (y_taint s p)"
-    using sys_ok_cap(4)[OF assms(1) c(1)] assms(6) by (auto simp: outbound_def)
-  then show False using high_outbound[OF assms(2) high _ assms(4)] assms(3) by blast
-qed
-
-lemma ylow_holds:
-  assumes "ylow g L s t" "y_taint s p \<subseteq> L"
-  shows "holds t p = holds s p"
-  using ylow_dom(2)[OF assms] by (simp add: holds_def fun_eq_iff)
-
-lemma ylow_client:
-  assumes "ylow g L s t" "y_taint s p \<subseteq> L"
-  shows "client g t x p = client g s x p"
-  using ylow_dom(2)[OF assms] by (simp add: client_def)
-
-lemma ylow_calls_own:
-  assumes "ylow g L s t" "y_taint s p \<subseteq> L"
-  shows "filter (\<lambda>m. fst (snd m) = p) (y_calls t x) = filter (\<lambda>m. fst (snd m) = p) (y_calls s x)"
-  using ylow_domD[OF assms(1), of p] assms(2)
-  by (simp add: ydom_view_def fun_eq_iff split: if_splits)
-
-lemma ylow_calls_iff:
-  assumes "ylow g L s t" "y_taint s p \<subseteq> L"
-  shows "(b, p, d) \<in> set (y_calls t x) \<longleftrightarrow> (b, p, d) \<in> set (y_calls s x)"
-  using arg_cong[OF ylow_calls_own[OF assms, of x], of "\<lambda>ms. (b, p, d) \<in> set ms"] by simp
-
-lemma settle_backed:
-  assumes low: "ylow g L s' t'" and ok: "sys_ok g (settle g s s')" and tight: "tight_config g"
-    and x: "g_label g x \<subseteq> L" "g_kind g x = Some Tool" and h: "holds s' q x b r" "r \<in> {Write, Call}"
-  shows "holds t' q x b r"
-proof -
-  have "y_taint s' q \<subseteq> L"
-    using low_outbound[OF ok tight x(1) _ _ h(2), of q b] x(2) h(1) by simp
-  then show ?thesis using ylow_holds[OF low] h(1) by simp
-qed
-
-text \<open>A buffer loses its contents in one run only if it does in the other.\<close>
-
-lemma settle_wipe:
-  assumes low: "ylow g L s t" "ylow g L s' t'" and one: "one_client g t" and less: "shrinks t t'"
-    and up: "y_taint s p \<subseteq> y_taint s' p"
-    and x: "g_label g x \<subseteq> L" and p: "client g s x p" "y_taint s' p \<subseteq> g_label g x" "\<forall>q. \<not> client g s' x q"
-  shows "(\<exists>q. client g t x q \<and> y_taint t' q \<subseteq> g_label g x) \<and> (\<forall>q. \<not> client g t' x q)"
-proof -
-  have p': "y_taint s' p \<subseteq> L" "y_taint s p \<subseteq> L" using p(2) x up by blast+
-  have t: "client g t x p" "y_taint t' p \<subseteq> g_label g x" "\<not> client g t' x p"
-    using ylow_client[OF low(1) p'(2)] ylow_client[OF low(2) p'(1)] ylow_dom(1)[OF low(2) p'(1)] p by simp_all
-  have "\<not> client g t' x q" for q
-    using shrinks_client[OF less] one t(1,3) unfolding one_client_def by blast
-  then show ?thesis using t(1,2) by blast
-qed
-
-lemma settle_consistent:
-  assumes low: "ylow g L s t" "ylow g L s' t'" and tight: "tight_config g"
-    and ok: "sys_ok g s" "sys_ok g t" "sys_ok g (settle g s s')" "sys_ok g (settle g t t')"
-    and less: "shrinks s s'" "shrinks t t'"
-    and up: "\<And>p. y_taint s p \<subseteq> y_taint s' p" "\<And>p. y_taint t p \<subseteq> y_taint t' p"
-    and tools: "\<And>x m. m \<in> set (y_queue s' x) \<union> set (y_calls s' x) \<Longrightarrow> g_kind g x = Some Tool"
-    and own: "\<And>x b p d. \<lbrakk> y_taint s' p \<subseteq> L; (b, p, d) \<in> set (y_calls s' x) \<rbrakk> \<Longrightarrow>
-      (\<exists>q. holds s' q x b Call) \<longleftrightarrow> (\<exists>q. holds t' q x b Call)"
-  shows "ylow g L (settle g s s') (settle g t t')"
-proof -
-  note sym = ylow_sym[OF low(1)] ylow_sym[OF low(2)]
-  have backed: "(\<exists>q. holds s' q x b r) \<longleftrightarrow> (\<exists>q. holds t' q x b r)"
-    if "g_label g x \<subseteq> L" "g_kind g x = Some Tool" "r \<in> {Write, Call}" for x b r
-    using settle_backed[OF low(2) ok(3) tight that(1,2) _ that(3)]
-      settle_backed[OF sym(2) ok(4) tight that(1,2) _ that(3)] by blast
-  have obj: "yobj_view g L (settle g s s') x = yobj_view g L (settle g t t') x" for x
-  proof (cases "g_label g x \<subseteq> L")
-    case x: True
-    have same: "y_mem t' x = y_mem s' x" "y_recv t' x = y_recv s' x" "y_resp t' x = y_resp s' x"
-      "y_queue t' x = y_queue s' x" "y_calls t' x = y_calls s' x"
-      using ylow_objD[OF low(2), of x] x by (simp_all add: yobj_view_def)
-    have kept: "(case m of (b, _, _) \<Rightarrow> \<exists>q. holds s' q x b r) \<longleftrightarrow> (case m of (b, _, _) \<Rightarrow> \<exists>q. holds t' q x b r)"
-      if "m \<in> set (y_queue s' x) \<union> set (y_calls s' x)" "r \<in> {Write, Call}" for m r
-      using backed[OF x tools[OF that(1)] that(2)] by (cases m) simp
-    have "y_queue (settle g s s') x = y_queue (settle g t t') x"
-      unfolding settle_queue same by (rule filter_cong[OF refl kept]) simp_all
-    moreover have "y_calls (settle g s s') x = y_calls (settle g t t') x"
-      unfolding settle_calls same by (rule filter_cong[OF refl kept]) simp_all
-    moreover have "(\<exists>p. client g s x p \<and> y_taint s' p \<subseteq> g_label g x) \<and> (\<forall>p. \<not> client g s' x p) \<longleftrightarrow>
-        (\<exists>p. client g t x p \<and> y_taint t' p \<subseteq> g_label g x) \<and> (\<forall>p. \<not> client g t' x p)"
-      using settle_wipe[OF low sys_okD(4)[OF ok(2)] less(2) up(1) x]
-        settle_wipe[OF sym sys_okD(4)[OF ok(1)] less(1) up(2) x] by blast
-    then have "y_mem (settle g s s') x = y_mem (settle g t t') x"
-      unfolding settle_mem same(1) by (simp only:)
-    ultimately show ?thesis using same by (simp add: yobj_view_def)
-  qed (simp add: yobj_view_def)
-  have dom: "ydom_view L (settle g s s') p = ydom_view L (settle g t t') p" for p
-  proof (cases "y_taint s' p \<subseteq> L")
-    case p: True
-    have calls: "filter (\<lambda>m. fst (snd m) = p) (y_calls (settle g s s') x) =
-        filter (\<lambda>m. fst (snd m) = p) (y_calls (settle g t t') x)" for x
-    proof -
-      have swap: "filter (\<lambda>m. fst (snd m) = p) (y_calls (settle g u u') x) =
-          filter (\<lambda>(b, _, _). \<exists>q. holds u' q x b Call) (filter (\<lambda>m. fst (snd m) = p) (y_calls u' x))" for u u'
-        unfolding settle_calls filter_filter by (rule filter_cong) auto
-      show ?thesis unfolding swap ylow_calls_own[OF low(2) p]
-      proof (rule filter_cong[OF refl])
-        fix m assume m: "m \<in> set (filter (\<lambda>m. fst (snd m) = p) (y_calls s' x))"
-        then have "fst (snd m) = p" by simp
-        then obtain b d where "m = (b, p, d)" by (cases m) simp
-        then show "(case m of (b, _, _) \<Rightarrow> \<exists>q. holds s' q x b Call) \<longleftrightarrow> (case m of (b, _, _) \<Rightarrow> \<exists>q. holds t' q x b Call)"
-          using own[OF p, of b d x] m by simp
-      qed
-    qed
-    then show ?thesis using ylow_domD[OF low(2), of p] ylow_dom(1)[OF low(2) p] p
-      by (simp add: ydom_view_def)
-  next
-    case False
-    then show ?thesis using ylow_high[OF low(2)] by (simp add: ydom_view_def)
-  qed
-  show ?thesis using dom obj low(2) unfolding ylow_def by (simp add: fun_eq_iff)
-qed
-
-text \<open>Clean-up does nothing if no right has gone.\<close>
-
-lemma settle_idle:
-  assumes "sys_ok g s"
-  shows "settle g s s = s"
-proof -
-  have "y_queue (settle g s s) x = y_queue s x" "y_calls (settle g s s) x = y_calls s x" for x
-    unfolding settle_queue settle_calls using sys_okD(2)[OF assms] unfolding messages_ok_def
-    by (auto intro!: filter_True)
-  moreover have "y_mem (settle g s s) x = y_mem s x" for x by (auto simp: settle_mem)
-  ultimately show ?thesis by (intro sys.equality) (simp_all add: fun_eq_iff)
-qed
-
-lemma tools_only:
-  "sys_ok g s \<Longrightarrow> m \<in> set (y_queue s x) \<union> set (y_calls s x) \<Longrightarrow> g_kind g x = Some Tool"
-  using sys_okD(2)[of g s] unfolding messages_ok_def by (cases m) blast
-
 section \<open>Revoking and narrowing\<close>
 
 lemma without_view [simp]: "yobj_view g L (without k e s) = yobj_view g L s"
@@ -178,7 +29,7 @@ qed
 
 lemma revoke_eq:
   assumes "sys_ok g s"
-  shows "sup_step g (SRevoke k) s = settle g s (without k None s)"
+  shows "sup_raw g (SRevoke k) s = settle g s (without k None s)"
   using without_absent[OF assms] settle_idle[OF assms] by (cases "kcap_at s k") (simp_all add: without_def)
 
 lemma without_consistent:
@@ -241,11 +92,11 @@ qed
 lemma high_revoke_invisible:
   assumes "sys_ok g s" "sole_caller s" "tight_config g" "\<not> y_taint s (fst k) \<subseteq> L"
     and "\<And>p i c. \<lbrakk> y_taint s p \<subseteq> L; y_caps s p i = Some c \<rbrakk> \<Longrightarrow> k \<notin> fst ` set (k_line c)"
-  shows "ylow g L s (sup_step g (SRevoke k) s)" "ylow g L s (sup_step g (SNarrow k R) s)"
+  shows "ylow g L s (sup_raw g (SRevoke k) s)" "ylow g L s (sup_raw g (SNarrow k R) s)"
 proof -
-  show "ylow g L s (sup_step g (SRevoke k) s)"
+  show "ylow g L s (sup_raw g (SRevoke k) s)"
     unfolding revoke_eq[OF assms(1)] by (rule without_invisible[OF assms(1-4) _ assms(5)]) simp
-  show "ylow g L s (sup_step g (SNarrow k R) s)"
+  show "ylow g L s (sup_raw g (SNarrow k R) s)"
   proof (cases "kcap_at s k")
     case (Some c)
     have "ylow g L s (settle g s (without k (Some (c\<lparr>k_rights := k_rights c \<inter> R, k_issued := R\<rparr>)) s))"
@@ -256,7 +107,7 @@ qed
 
 lemma revoke_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
-  shows "ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t)"
+  shows "ylow g L (sup_raw g (SRevoke k) s) (sup_raw g (SRevoke k) t)"
   unfolding revoke_eq[OF assms(2)] revoke_eq[OF assms(3)] by (rule without_consistent[OF assms]) simp_all
 
 text \<open>
@@ -266,7 +117,7 @@ text \<open>
 
 lemma narrow_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
-  shows "ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)"
+  shows "ylow g L (sup_raw g (SNarrow k R) s) (sup_raw g (SNarrow k R) t)"
 proof (cases "\<exists>p i c. y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<and> (p, i) = k \<or>
     y_taint s p \<subseteq> L \<and> y_caps s p i = Some c \<and> k \<in> fst ` set (k_line c)")
   case True
@@ -316,9 +167,9 @@ next
   next
     case high: False
     then have "\<not> y_taint t (fst k) \<subseteq> L" using ylow_high[OF assms(1)] by blast
-    then have "ylow g L t (sup_step g (SNarrow k R) t)"
+    then have "ylow g L t (sup_raw g (SNarrow k R) t)"
       by (rule high_revoke_invisible(2)[OF assms(3,5,6)]) (rule none')
-    moreover have "ylow g L s (sup_step g (SNarrow k R) s)"
+    moreover have "ylow g L s (sup_raw g (SNarrow k R) s)"
       by (rule high_revoke_invisible(2)[OF assms(2,4,6) high]) (rule none)
     ultimately show ?thesis using assms(1) by (blast intro: ylow_sym ylow_trans)
   qed
@@ -439,27 +290,6 @@ next
   then show ?case using snoc settle_raised[OF sys_okD(4)[OF ok], of "set ps" l p] by simp
 qed
 
-text \<open>
-  What raising the domains in P needs of calls in flight: each caller within L backs
-  its own call, and a caller in P is the only one to do so. This is weaker than
-  sole_caller, and still holds once a domain has passed on the capability that it
-  called with.
-\<close>
-
-definition backs_own :: "label \<Rightarrow> pd_id set \<Rightarrow> sys \<Rightarrow> bool" where
-  "backs_own L P s \<equiv> \<forall>x b p d. (b, p, d) \<in> set (y_calls s x) \<and> y_taint s p \<subseteq> L \<longrightarrow>
-     holds s p x b Call \<and> (p \<in> P \<longrightarrow> (\<forall>q. holds s q x b Call \<longrightarrow> q = p))"
-
-lemma backs_ownD:
-  assumes "backs_own L P s" "(b, p, d) \<in> set (y_calls s x)" "y_taint s p \<subseteq> L"
-  shows "holds s p x b Call" "p \<in> P \<Longrightarrow> holds s q x b Call \<Longrightarrow> q = p"
-  using assms unfolding backs_own_def by blast+
-
-lemma sole_backs_own:
-  assumes "sys_ok g s" "sole_caller s"
-  shows "backs_own L P s"
-  using sys_okD(2)[OF assms(1)] assms(2) unfolding backs_own_def messages_ok_def sole_caller_def by metis
-
 lemma raised_consistent:
   assumes low: "ylow g L s t" and ok: "sys_ok g s" "sys_ok g t" and tight: "tight_config g"
     and own: "backs_own L P s" "backs_own L Q t"
@@ -522,12 +352,12 @@ qed
 
 lemma taint_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
-  shows "ylow g L (sup_step g (STaint p l) s) (sup_step g (STaint p l) t)"
+  shows "ylow g L (sup_raw g (STaint p l) s) (sup_raw g (STaint p l) t)"
   using raise_consistent[OF assms(1-3,6) sole_backs_own[OF assms(2,4)] sole_backs_own[OF assms(3,5)]] by simp
 
 lemma high_taint_invisible:
   assumes "sys_ok g s" "sole_caller s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
-  shows "ylow g L s (sup_step g (STaint p l) s)"
+  shows "ylow g L s (sup_raw g (STaint p l) s)"
   using high_raise_ok[OF assms] by simp
 
 section \<open>Answers\<close>
@@ -569,18 +399,18 @@ section \<open>Tools\<close>
 
 lemma serve_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
-  shows "ylow g L (sup_step g (SServe x) s) (sup_step g (SServe x) t)"
+  shows "ylow g L (sup_raw g (SServe x) s) (sup_raw g (SServe x) t)"
   using assms(1) by (auto simp: ylow_defs fun_eq_iff split: if_splits)
 
 lemma reply_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
-  shows "ylow g L (sup_step g (SReply x) s) (sup_step g (SReply x) t)"
+  shows "ylow g L (sup_raw g (SReply x) s) (sup_raw g (SReply x) t)"
 proof -
   define heard where "heard \<equiv> \<lambda>u :: sys. y_recv u x @ map (snd \<circ> snd) (y_calls u x)"
   define rest where "rest \<equiv> \<lambda>u :: sys. u\<lparr>y_recv := (y_recv u)(x := heard u), y_calls := (y_calls u)(x := [])\<rparr>"
   define callers where "callers \<equiv> \<lambda>u :: sys. map (fst \<circ> snd) (y_calls u x)"
   define answer where "answer \<equiv> \<lambda>u :: sys. Data (g_answer g x (y_resp u x) (heard u))"
-  have step: "sup_step g (SReply x) u =
+  have step: "sup_raw g (SReply x) u =
       fold (\<lambda>p. raise g p (g_label g x)) (callers u) (tell (set (callers u)) (answer u) (rest u))" for u
     by (simp add: Let_def heard_def rest_def callers_def answer_def)
   have rest: "sys_ok g (rest u)" "sole_caller (rest u)" "monitor_pd \<notin> set (callers u)"
@@ -620,23 +450,6 @@ lemma add_same: "ylow g L s t \<Longrightarrow> ylow g L (add_kcap p c s) (add_k
 lemma badge_same: "ylow g L s t \<Longrightarrow> ylow g L (use_kbadge x b s) (use_kbadge x b t)"
   by (auto simp: ylow_defs use_kbadge_def fun_eq_iff split: if_splits)
 
-lemma add_backs_own:
-  assumes ok: "sys_ok g s" and sole: "sole_caller s"
-  shows "backs_own L {p} (add_kcap p c s)"
-  unfolding backs_own_def add_kcap_fields
-proof (intro allI impI, elim conjE, intro conjI impI allI)
-  fix x b r d
-  assume m: "(b, r, d) \<in> set (y_calls s x)" and r: "y_taint s r \<subseteq> L"
-  have "holds s r x b Call" using backs_ownD(1)[OF sole_backs_own[OF ok sole] m r] .
-  then show "holds (add_kcap p c s) r x b Call" by (rule add_keeps_holds[OF ok])
-  show "q = r" if "r \<in> {p}" "holds (add_kcap p c s) q x b Call" for q
-  proof (cases "q = p")
-    case False
-    then have "holds s q x b Call" using that(2) by (simp add: holds_def add_kcap_def)
-    then show ?thesis using sole m unfolding sole_caller_def by blast
-  qed (use that(1) in simp)
-qed
-
 lemma issue_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
     and "sys_ok g (add_kcap p c s)" "sys_ok g (add_kcap p c t)"
@@ -664,7 +477,7 @@ qed
 
 lemma mint_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
-  shows "ylow g L (sup_step g (SMint p x R b) s) (sup_step g (SMint p x R b) t)"
+  shows "ylow g L (sup_raw g (SMint p x R b) s) (sup_raw g (SMint p x R b) t)"
 proof -
   let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>"
   have badges: "y_badges t = y_badges s" using assms(1) by (simp add: ylow_def)
@@ -700,7 +513,7 @@ qed
 
 lemma declassify_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
-  shows "ylow g L (sup_step g (SDeclassify p x b) s) (sup_step g (SDeclassify p x b) t)"
+  shows "ylow g L (sup_raw g (SDeclassify p x b) s) (sup_raw g (SDeclassify p x b) t)"
 proof -
   have "y_badges t = y_badges s" using assms(1) by (simp add: ylow_def)
   then show ?thesis using assms(1) add_same[OF badge_same[OF assms(1)]] by simp
@@ -717,16 +530,13 @@ proof -
   ultimately show ?thesis using assms by (simp add: ylow_def fun_eq_iff)
 qed
 
-lemma sole_take_back: "sole_caller s \<Longrightarrow> sole_caller (take_back g x p s)"
-  using shrinks_holds[OF take_back_shrinks[of s g x p]] unfolding sole_caller_def take_back_fields by blast
-
 lemma grant_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
-  shows "ylow g L (sup_step g (SGrant p x R) s) (sup_step g (SGrant p x R) t)"
+  shows "ylow g L (sup_raw g (SGrant p x R) s) (sup_raw g (SGrant p x R) t)"
 proof -
   let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>"
   let ?s = "grant_from g x p R s" and ?t = "grant_from g x p R t"
-  note step = sup_step_grant[of g p x R]
+  note step = sup_raw_grant[of g p x R]
   have low: "ylow g L ?s ?t" using assms(1) take_back_same[OF assms(1)] by (auto simp: grant_from_def)
   have ok: "sys_ok g ?s" "sys_ok g ?t" using assms(2,3) by (simp_all add: sys_ok_grant_from)
   have sole: "sole_caller ?s" "sole_caller ?t" using assms(4,5) sole_take_back by (simp_all add: grant_from_def)
@@ -747,9 +557,9 @@ proof -
     next
       case False
       then have t: "\<not> y_taint ?t p \<subseteq> L" using ylow_high[OF low] by blast
-      have "ylow g L ?s (sup_step g (SGrant p x R) s)" unfolding step
+      have "ylow g L ?s (sup_raw g (SGrant p x R) s)" unfolding step
         using go ylow_refl issue_invisible[OF ok(1) sys_ok_grant[OF assms(2) p] sole(1) assms(6) p False] by simp
-      moreover have "ylow g L ?t (sup_step g (SGrant p x R) t)" unfolding step
+      moreover have "ylow g L ?t (sup_raw g (SGrant p x R) t)" unfolding step
         using go ylow_refl issue_invisible[OF ok(2) sys_ok_grant[OF assms(3) p] sole(2) assms(6) p t] by simp
       ultimately show ?thesis using low by (blast intro: ylow_sym ylow_trans)
     qed
@@ -792,7 +602,7 @@ qed
 
 lemma low_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g" "y_taint s p \<subseteq> L"
-  shows "ylow g L (dom_step g p a s) (dom_step g p a t)"
+  shows "ylow g L (dom_raw g p a s) (dom_raw g p a t)"
 proof -
   note low = assms(1) and same = ylow_dom[OF assms(1,7)]
   have obj: "y_mem t x = y_mem s x" "y_recv t x = y_recv s x" "y_resp t x = y_resp s x" if "g_label g x \<subseteq> L" for x
@@ -846,7 +656,7 @@ proof -
         using tell_same[OF give_consistent[OF assms c(3,1)]] by (simp add: same c split del: if_split)
     next
       case False
-      then have "dom_step g p a s = tell {p} Refused s" "dom_step g p a t = tell {p} Refused t"
+      then have "dom_raw g p a s = tell {p} Refused s" "dom_raw g p a t = tell {p} Refused t"
         unfolding DGive by (auto simp: same split: option.split)
       then show ?thesis using tell by simp
     qed
@@ -868,7 +678,7 @@ theorem revocation_no_covert_channel:
   assumes "tight_config g" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "ylow g L s t"
   shows "ylow g L (sup_step g (SRevoke k) s) (sup_step g (SRevoke k) t)"
     and "ylow g L (sup_step g (SNarrow k R) s) (sup_step g (SNarrow k R) t)"
-  by (rule revoke_consistent[OF assms(6,2-5,1)] narrow_consistent[OF assms(6,2-5,1)])+
+  by (rule sup_leave_consistent[OF assms(6,2-5,1)], rule revoke_consistent[OF assms(6,2-5,1)] narrow_consistent[OF assms(6,2-5,1)])+
 
 text \<open>
   THM-13: when a domain above L loses a capability, the observer cannot tell that anything
@@ -886,7 +696,7 @@ proof -
   have k: "k \<notin> fst ` set (k_line c)" if "y_taint s p \<subseteq> L" "y_caps s p i = Some c" for p i c
     using assms(5) that by blast
   show "ylow g L s (sup_step g (SRevoke k) s)" "ylow g L s (sup_step g (SNarrow k R) s)"
-    by (rule high_revoke_invisible[OF assms(2,3,1,4) k]; assumption)+
+    by (rule sup_leave_invisible[OF assms(2,3,1)], rule high_revoke_invisible[OF assms(2,3,1,4) k]; assumption)+
 qed
 
 text \<open>THM-14: nor can it tell when such a domain loses access because its taint rose.\<close>
@@ -894,13 +704,13 @@ text \<open>THM-14: nor can it tell when such a domain loses access because its 
 theorem high_taint_rise_invisible:
   assumes "tight_config g" "sys_ok g s" "sole_caller s" "\<not> y_taint s p \<subseteq> L"
   shows "ylow g L s (sup_step g (STaint p l) s)"
-  by (rule high_taint_invisible[OF assms(2,3,1,4)])
+  by (rule sup_leave_invisible[OF assms(2,3,1) high_taint_invisible[OF assms(2,3,1,4)]])
 
 section \<open>One step\<close>
 
 lemma sup_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
-  shows "ylow g L (sup_step g r s) (sup_step g r t)"
+  shows "ylow g L (sup_raw g r s) (sup_raw g r t)"
 proof (cases r)
   case (SGrant p x R)
   show ?thesis unfolding SGrant by (rule grant_consistent[OF assms])
@@ -933,14 +743,14 @@ lemma ystep_consistent:
   shows "ylow g L (ystep g prog e s) (ystep g prog e t)"
 proof (cases e)
   case (Ask r)
-  then show ?thesis using sup_consistent[OF low ok sole tight] by simp
+  then show ?thesis using sup_leave_consistent[OF low ok sole tight sup_consistent[OF low ok sole tight]] by simp
 next
   case (Go p)
   show ?thesis
   proof (cases "y_taint s p \<subseteq> L")
     case True
     then show ?thesis
-      using Go low_consistent[OF low ok sole tight True] ylow_dom[OF low True] by simp
+      using Go dom_leave_consistent[OF low ok sole tight low_consistent[OF low ok sole tight True]] ylow_dom[OF low True] by simp
   next
     case False
     then show ?thesis using Go high_step_consistent[OF low tight ok sole False] same by simp

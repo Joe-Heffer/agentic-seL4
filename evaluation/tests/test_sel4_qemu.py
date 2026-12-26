@@ -303,6 +303,18 @@ class OutcomeTests(unittest.TestCase):
         with self.assertRaisesRegex(StepNotRun, "stands in"):
             h.perform(mint | {"holder": "agent"}, {}, {})
 
+    def test_a_buffer_belongs_to_the_tool_with_its_server(self):
+        h = harness(objects=(WEB, SHM | {"server": "net"}, SHM | {"name": "other"}))
+        self.assertEqual(h._buffer_server("net"), sq.PD_FIRST_TOOL)
+        self.assertEqual(h._buffer_server("fs"), h.pds["fs"])
+        with self.assertRaisesRegex(StepNotRun, "tool server"):
+            h._pd("net")
+        h = harness()
+        h._pd("net")
+        self.assertEqual(h._buffer_server("net"), h.pds["net"])
+        with self.assertRaises(NotRun):
+            harness(objects=(WEB, WEB | {"name": "web2"}, SHM))._buffer_server("net")
+
     def test_malformed_answers_and_faults_in_the_image(self):
         self.assertEqual(sq.parse_reply("= 1 0 a :6869"), ([1, 0, 10], b"hi"))
         for line in ("", "= ?", "= ! fault in domain 6", "ready"):

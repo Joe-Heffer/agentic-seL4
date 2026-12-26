@@ -13,6 +13,7 @@ The executable reference model in [`sandbox/model`](../../sandbox/model) specifi
 * `Agentic_Dynamic_Flow.thy` defines transitions over an abstract view of that state and proves non-interference while permissions change (`THM-12`).
 * `Agentic_Preservation.thy` proves that I1 to I7 hold in every state the monitor can reach (`THM-01` to `THM-07`). It rests on `Agentic_Core_Invariant.thy` and `Agentic_Actions.thy`. See [Capability invariants](#capability-invariants-thm-01-to-thm-07).
 * `Agentic_Flow_System.thy` states the same rules in the form that the confidentiality theorems need, and `Agentic_Flow_Bridge.thy` proves that every run of the semantics is a run of it. See [One authority, two views](#one-authority-two-views).
+* `Agentic_Flow_Cleanup.thy` proves that an observer learns nothing from the clean-up, including the cut-off of a domain that lost a buffer. The confidentiality theorems share it.
 * `Agentic_Declassification.thy` proves that a domain above an observer can show it only what a sanitiser accepted (`THM-08`). See [Declassification](#declassification-o8).
 * `Agentic_Confidentiality.thy` proves confidentiality for whole runs, up to what the sanitisers released (`THM-09`), and that revocation is not a covert channel (`THM-10`, `THM-13`, `THM-14`). See [End-to-end confidentiality](#end-to-end-confidentiality-thm-09) and [Revocation as a covert channel](#revocation-as-a-covert-channel-thm-10-thm-13-thm-14).
 * [`skeleton/`](../../proofs/theories/skeleton/) states what is left, which is the refinement theorem (`THM-11`). See [Proof skeleton](#proof-skeleton).
@@ -28,7 +29,8 @@ flowchart LR
     Pres --> Bridge["Agentic_Flow_View.thy,<br/>Agentic_Flow_Bridge.thy<br/>(every run of the semantics<br/>is a run of the flow system)"]
     Dyn --> Flow["Agentic_Flow_System.thy"]
     Flow --> Bridge
-    Flow --> Decl["Agentic_Declassification.thy<br/>(THM-08 &amp; witness)"]
+    Flow --> Clean["Agentic_Flow_Cleanup.thy"]
+    Clean --> Decl["Agentic_Declassification.thy<br/>(THM-08 &amp; witness)"]
     Decl --> Conf["Agentic_Confidentiality.thy<br/>(THM-09, THM-10, THM-13,<br/>THM-14 &amp; witnesses)"]
     Conf --> Audit
     Conf --> Skel
@@ -103,6 +105,7 @@ Both follow the reference model on these points:
 | --- | --- |
 | Wiping a buffer | Automatic when the client loses it, or at the next grant if the client’s taint is above the buffer’s label |
 | Clients of a buffer | One besides the server. A grant takes the buffer from the client before |
+| Losing a buffer | Ends `write` and `call` on every endpoint of its server that the domain holds. This is a second stage after every step: `leave_servers` in the semantics and `leave` in the flow system. `lost_buffer_ends_access` proves that it works |
 | Clean-up of queues and calls | By badge, so a copy held elsewhere keeps a message or call alive |
 | Badges | Used up when first requested, even if the request fails |
 

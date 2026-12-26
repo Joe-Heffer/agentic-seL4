@@ -329,11 +329,14 @@ class Suspension(unittest.TestCase):
         self.assertEqual(self.suspends(pair, "mint", 0, internal, write | call, 1), 0)
         self.assertEqual(self.suspends(pair, "declassify", 0, clean, 1), 0)
         self.assertEqual(self.suspends(pair, "grant", 0, private, read | write), 0)
-        self.assertEqual(self.suspends(pair, "grant", 1, private, read), 0)  # takes it from 0
+        # Taking the buffer from 0 also takes its two endpoints of the same server.
+        self.assertEqual(self.suspends(pair, "grant", 1, private, read), 1)
+        self.assertEqual([lib.fake_rights(0, s) for s in (1, 2)], [0, 0])
         self.assertEqual(self.suspends(pair, "narrow", 1, 1, 0), 0)
         self.assertEqual(self.suspends(pair, "revoke", 1, 1), 0)
-        self.assertEqual(self.suspends(pair, "narrow", 0, 1, write), 1)
-        self.assertEqual(self.suspends(pair, "revoke", 0, 1), 1)
+        self.assertEqual(self.suspends(pair, "mint", 0, internal, write | call, 2), 0)
+        self.assertEqual(self.suspends(pair, "narrow", 0, 4, write), 1)
+        self.assertEqual(self.suspends(pair, "revoke", 0, 4), 1)
         # A taint that cuts off a tool. PDS[2] has no taint yet.
         self.assertEqual(self.suspends(pair, "mint", 2, net, call, 1), 0)
         self.assertEqual(self.suspends(pair, "taint", 2, 1), 1)
@@ -355,6 +358,60 @@ class Suspension(unittest.TestCase):
             lib.fake_fail_after(call)
             self.assertEqual(pair.core(OPS["revoke"], 0, 1)[0], CLEANUP_FAILED)
             self.assertFalse(lib.fake_running(0))
+
+
+class BufferTakenAway(unittest.TestCase):
+    """A domain that loses a buffer loses the endpoints of the buffer's server."""
+
+    def setUp(self):
+        self.pair = Pair()
+        for request in (("grant", "agent", "scratch", frozenset({"read", "write"})),
+                        ("mint", "agent", "internal", frozenset({"write", "call", "grant"}), 1),
+                        ("mint", "helper", "internal", frozenset({"write", "call"}), 2)):
+            self.assertEqual(*self.pair.request(*request))
+        internal = self.pair.names.index("internal")
+        for badge, holder in ((1, "agent"), (2, "helper")):
+            self.pair.model.objects["internal"].queue.append((badge, holder, "message"))
+            self.pair.model.objects["internal"].inflight.append((badge, holder, "call"))
+            lib.fake_queue(internal, badge)
+            lib.fake_hold(internal, badge)
+
+    def test_every_way_to_lose_it(self):
+        for request in (("revoke", "agent", 1), ("narrow", "agent", 1, frozenset()),
+                        ("grant", "helper", "scratch", frozenset({"read"}))):
+            with self.subTest(request):
+                self.setUp()
+                self.assertEqual(*self.pair.request(*request))
+                state = self.pair.core_state()
+                self.assertEqual(state, self.pair.model_state())
+                self.assertEqual(state["caps"]["agent", 2], bits({"grant"}, RIGHTS))
+                self.assertEqual(state["caps"]["helper", 1], bits({"write", "call"}, RIGHTS))
+                self.assertEqual((state["queued"], state["inflight"]), ([("internal", 2)],) * 2)
+                self.assertEqual(lib.fake_unsafe_waits(), 0)
+
+    def test_a_buffer_that_is_kept_costs_nothing(self):
+        for request in (("narrow", "agent", 1, frozenset({"read"})),
+                        ("grant", "agent", "scratch", frozenset({"read"}))):
+            self.assertEqual(*self.pair.request(*request))
+            self.assertTrue(self.pair.core_state()["caps"]["agent", 2] & bits({"call"}, RIGHTS))
+
+    def test_a_failure_in_any_step_is_reported(self):
+        # Cut off the buffer, unmap it, suspend, cut off the endpoint, ask the server,
+        # resume and wipe the buffer.
+        scratch = self.pair.names.index("scratch")
+        for call in range(1, 8):
+            self.setUp()
+            lib.fake_fail_after(call)
+            self.assertEqual(self.pair.core(OPS["grant"], 1, scratch, 1)[0], CLEANUP_FAILED, call)
+            self.assertFalse(lib.fake_live(1, 2), call)  # the next client has nothing
+            self.assertEqual(lib.fake_failed(0), call < 7, call)
+
+    def test_a_domain_that_had_failed_does_not_block_the_next_client(self):
+        scratch = self.pair.names.index("scratch")
+        lib.fake_fail_after(2)  # unmap
+        self.assertEqual(self.pair.core(OPS["narrow"], 0, 1, 0)[0], CLEANUP_FAILED)
+        self.assertEqual(self.pair.core(OPS["grant"], 1, scratch, 1)[0], OK)
+        self.assertEqual(lib.fake_rights(0, 2), bits({"grant"}, RIGHTS))
 
 
 class FailureHandling(unittest.TestCase):

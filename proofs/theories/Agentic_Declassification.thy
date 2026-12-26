@@ -4,7 +4,7 @@
  *)
 
 theory Agentic_Declassification
-  imports Agentic_Flow_System
+  imports Agentic_Flow_Cleanup
 begin
 
 section \<open>What a sanitiser releases\<close>
@@ -41,18 +41,7 @@ lemma release_filtered:
   "release g prog e s = Some (snk, d) \<Longrightarrow> \<exists>x ok. g_san g x = Some (snk, ok) \<and> ok d"
   by (auto simp: release_def split: sys_event.splits dom_action.splits option.splits if_splits) blast
 
-section \<open>What a domain above L can reach\<close>
-
-text \<open>
-  If every object is tight, a domain above L holds no right to write to or call an
-  object that the observer sees, unless the object is a sanitiser.
-\<close>
-
-lemma high_outbound:
-  assumes "tight_config g" "\<not> y_taint s p \<subseteq> L" "clears (g_clear g x) (y_taint s p)"
-    and "g_kind g x \<noteq> Some Sanitiser"
-  shows "\<not> g_label g x \<subseteq> L"
-  using assms unfolding tight_config_def clears_def by fastforce
+section \<open>What a domain above L holds up\<close>
 
 text \<open>
   What keeps the visible messages in place when a domain above L loses rights: a
@@ -204,11 +193,6 @@ lemma high_hold:
 lemma high_add: "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (add_kcap p c s)"
   by (auto simp: ylow_defs add_kcap_def fun_eq_iff)
 
-lemma tell_put_same [simp]:
-  "sole_caller (tell P a s) = sole_caller s" "sole_caller (put x d s) = sole_caller s"
-  "y_taint (tell P a s) = y_taint s" "y_taint (put x d s) = y_taint s"
-  by (simp_all add: sole_caller_def holds_def tell_def put_def)
-
 lemma high_issue:
   assumes ok: "sys_ok g s" and sole: "sole_caller s" and tight: "tight_config g" and high: "\<not> y_taint s q \<subseteq> L"
     and flow: "outbound (k_rights c) \<Longrightarrow> clears (g_clear g (k_obj c)) (y_taint s q)"
@@ -228,10 +212,10 @@ qed
 
 text \<open>A domain above L that releases nothing visible changes nothing visible.\<close>
 
-lemma high_silent:
+lemma raw_silent:
   assumes ok: "sys_ok g s" and sole: "sole_caller s" and tight: "tight_config g" and high: "\<not> y_taint s p \<subseteq> L"
     and quiet: "visible g L (release g prog (Go p) s) = None"
-  shows "ylow g L s (ystep g prog (Go p) s)"
+  shows "ylow g L s (dom_raw g p (prog p (y_seen s p) (y_taint s p) (y_caps s p)) s)"
 proof -
   have hidden: "\<not> g_label g (k_obj c) \<subseteq> L"
     if "y_caps s p k = Some c" "Write \<in> k_rights c \<or> Call \<in> k_rights c" "g_kind g (k_obj c) \<noteq> Some Sanitiser" for k c
@@ -288,17 +272,28 @@ proof -
   qed
 qed
 
+lemma high_silent:
+  assumes "sys_ok g s" "sole_caller s" "tight_config g" "\<not> y_taint s p \<subseteq> L"
+    and "visible g L (release g prog (Go p) s) = None"
+  shows "ylow g L s (ystep g prog (Go p) s)"
+  unfolding ystep.simps by (rule dom_leave_invisible[OF assms(1-3) raw_silent[OF assms]])
+
 text \<open>If it does release something, the observer learns that message and no more.\<close>
 
 lemma high_release:
-  assumes high: "\<not> y_taint s p \<subseteq> L"
+  assumes ok: "sys_ok g s" and high: "\<not> y_taint s p \<subseteq> L"
     and seen: "visible g L (release g prog (Go p) s) = Some (snk, d)"
   shows "ylow g L (put snk d s) (ystep g prog (Go p) s)"
 proof -
   have "release g prog (Go p) s = Some (snk, d)"
     using seen by (auto simp: visible_def split: option.splits if_splits)
-  then have "ystep g prog (Go p) s = tell {p} (Data [''delivered'']) (put snk d s)"
+  then have "dom_raw g p (prog p (y_seen s p) (y_taint s p) (y_caps s p)) s =
+      tell {p} (Data [''delivered'']) (put snk d s)"
     by (auto simp: release_def split: dom_action.splits option.splits if_splits)
+  moreover have "leave g s (tell {p} a (put snk d s)) = tell {p} a (put snk d s)" for a
+    by (rule leave_idle) (simp add: ok, simp add: tell_def put_def)
+  ultimately have "ystep g prog (Go p) s = tell {p} (Data [''delivered'']) (put snk d s)"
+    by (simp add: dom_step_def)
   moreover have "\<not> y_taint (put snk d s) p \<subseteq> L" using high by (simp add: put_def)
   ultimately show ?thesis using high_tell by simp
 qed
@@ -319,7 +314,7 @@ proof -
   then have r: "release g prog (Go p) s = Some (snk, d)"
     by (auto simp: visible_def split: option.splits if_splits)
   show ?thesis
-    using r release_filtered[OF r] high_release[OF assms(4) v] by blast
+    using r release_filtered[OF r] high_release[OF assms(1,4) v] by blast
 qed
 
 section \<open>Runs of domains above L\<close>
@@ -388,7 +383,7 @@ proof -
     case (Some r)
     obtain snk d where r: "r = (snk, d)" by (cases r)
     have "ylow g L (put snk d s) (ystep g prog (Go p) s)" "ylow g L (put snk d t) (ystep g prog (Go p) t)"
-      using Some r same high_release[OF high] high_release[OF t_high] by auto
+      using Some r same high_release[OF ok(1) high] high_release[OF ok(2) t_high] by auto
     then show ?thesis using ylow_put[OF low, of snk d] by (blast intro: ylow_sym ylow_trans)
   qed
 qed
@@ -477,7 +472,7 @@ definition x_state :: "string \<Rightarrow> label \<Rightarrow> (nat \<Rightarro
 
 lemmas x_step_defs = x_state_def x_net_def x_lost_def x_vault_def x_san_def x_config_def x_agent_def
   add_kcap_def issue_kcap_def mint_kcap_def use_kbadge_def unsafe_def is_mem_def raise_def settle_def client_def tell_def
-  put_def cut_kcap_def clears_def outbound_def Let_def monitor_pd_def
+  leave_defs put_def cut_kcap_def clears_def outbound_def Let_def monitor_pd_def
 
 abbreviation "x_caps1 \<equiv> [1 \<mapsto> x_net]"
 abbreviation "x_caps2 \<equiv> [1 \<mapsto> x_lost, 2 \<mapsto> x_vault]"

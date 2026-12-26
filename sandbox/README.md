@@ -132,7 +132,7 @@ Missing parts fail rather than pretend to work: a kernel call that is not writte
 
 * **Random attacks.** Two hostile clients use the four local tool servers through the access that the core gives them, and pass on everything they learn. Each step checks who reached which buffer, where the credential went, what the sanitiser sent, and that no call outlived its capability.
 * **Malformed input.** `tests/fuzz_tools.c` sends each of the seven servers random requests, texts and network answers, compiled with the address and undefined-behaviour sanitisers.
-* **A known weakness**, which three tests record: [a buffer that moves while its last client keeps the tool](../docs/spec/sandbox.md#local-tool-protection-domains).
+* **A weakness that these attacks found**, now closed: [a client that loses a buffer is cut off from its server](../docs/spec/sandbox.md#a-lost-buffer-ends-access-to-its-server). The random attacks include supervisors that forget to revoke the tool first.
 
 Python stands in for the kernel, so these say nothing about `platform_sel4.c`. For a longer search:
 

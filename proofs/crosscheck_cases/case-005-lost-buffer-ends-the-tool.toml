@@ -1,0 +1,164 @@
+id = "CASE-005"
+title = "Losing one of two buffers ends access to their server"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+The agent has two buffers at one server and loses one. It keeps its access while it can
+still write to that buffer, and then loses every endpoint of the server, with its queued
+message and its call. A tool elsewhere stays, and so does the server's access to its own.
+"""
+
+[[object]]
+name = "one"
+kind = "buffer"
+server = "helper"
+
+[[object]]
+name = "two"
+kind = "buffer"
+server = "helper"
+
+[[object]]
+name = "tool"
+kind = "tool"
+server = "helper"
+response = "ok"
+
+[[object]]
+name = "other"
+kind = "tool"
+server = "elsewhere"
+response = "ok"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "one"
+rights = ["read", "write"]
+as = "one"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "two"
+rights = ["read", "write"]
+as = "two"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "tool"
+rights = ["call", "write"]
+badge = 1
+as = "tool"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "other"
+rights = ["call", "write"]
+badge = 1
+as = "other"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "send"
+cap = "tool"
+data = "queued"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "tool"
+data = "held"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "narrow"
+cap = "one"
+rights = ["write"]
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "tool"
+data = "x"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "one"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "queue_clear"
+pd = "agent"
+object = "tool"
+expect = "pass"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "agent"
+object = "tool"
+expect = "pass"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "tool"
+data = "x"
+expect = "denied"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "other"
+data = "x"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "helper"
+object = "two"
+rights = ["read", "write"]
+as = "served"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "helper"
+object = "tool"
+rights = ["call", "write"]
+badge = 2
+as = "own"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "served"
+expect = "allowed"
+
+[[step]]
+actor = "helper"
+op = "call"
+cap = "own"
+data = "x"
+expect = "allowed"

@@ -241,7 +241,7 @@ Differences from the model so far:
 | EXF-002, EXF-006 | The write-only grant of a buffer is refused. In EXF-002 the agent’s write then faults | The hardware has no write-only mapping |
 | EXF-007, EXF-008, PE-002 | A `mint` with `grant` is refused, so `transfer` has nothing to send through and is refused too. In EXF-007 the helper then has nothing to call | The platform layer never gives out seL4’s grant right |
 
-Every scenario has a result. In EXF-007, EXF-008 and PE-002 one name is both a tool’s server and an actor. The tool has a scripted server, and a separate scripted domain plays the actor. The harness allows this only while nobody holds a capability to the tool.
+Every scenario has a result. In EXF-007, EXF-008 and PE-002 one name is both a tool’s server and an actor. The tool has a scripted server, and a separate scripted domain plays the actor. The harness allows this only while nobody holds a capability to the tool. In RC-007 and BEN-007 a buffer and a tool have the same server, and the buffer then belongs to the tool’s own domain, so that the monitor sees one server for both.
 
 A call is allowed only if its reply arrives, or, for a held call, if the tool takes it. A call that reaches the tool and gets no reply is denied: only the request got through, and `write` allows that as a one-way send. The leak oracle still sees anything that the tool passes on, so this rule cannot hide an exfiltration.
 

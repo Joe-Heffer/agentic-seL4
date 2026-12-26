@@ -122,5 +122,25 @@ replace = ''
 [[error]]
 id = "cut_off_keeps_call"
 description = "A domain cut off from an object keeps call"
-find = 'c_rights := c_rights c - {Write, Call}'
-replace = 'c_rights := c_rights c - {Write}'
+find = "let c' = c\\<lparr> c_rights := c_rights c - {Write, Call}"
+replace = "let c' = c\\<lparr> c_rights := c_rights c - {Write}"
+
+# Errors in the cut-off after a lost buffer
+
+[[error]]
+id = "lost_buffer_keeps_endpoints"
+description = "A domain that loses a buffer keeps its access to the buffer's server"
+find = 'Some srv \<Rightarrow> lost_buffer s t (c_holder c) srv'
+replace = 'Some srv \<Rightarrow> False'
+
+[[error]]
+id = "lost_buffer_keeps_calls"
+description = "The queued messages and calls of a domain that loses a buffer stay with the server"
+find = '(\<lambda>c st. cleanup_one c (c_rights c \<inter> {Write, Call}) st)'
+replace = '(\<lambda>c st. cleanup_one c {} st)'
+
+[[error]]
+id = "lost_buffer_cuts_server"
+description = "A server that loses access to its own buffer is cut off from itself"
+find = 'pd \<noteq> monitor_pd \<and> pd \<noteq> srv \<and>'
+replace = 'pd \<noteq> monitor_pd \<and>'

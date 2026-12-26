@@ -163,6 +163,33 @@ class Revoke(unittest.TestCase):
         self.assertTrue(m.check("running", pd="agent"))
         self.assertEqual(m.pds["agent"].suspensions, 1)
 
+    def test_losing_a_buffer_ends_access_to_its_server(self):
+        # A badge selects its client's buffer at the server, so it must not outlive it.
+        def lose_by_grant(m, shm):
+            m.grant("next", "shm", {"read", "write"})
+
+        def lose_by_revoke(m, shm):
+            m.revoke(shm)
+
+        for lose in (lose_by_grant, lose_by_revoke):
+            m = system()
+            m.add_object(Obj("spare", "buffer", server="fs"))
+            m.grant("agent", "spare", {"read", "write"})
+            shm = m.grant("agent", "shm", {"read", "write"})
+            fs = m.mint("agent", "fs", {"call", "write"}, badge=1)
+            web = m.mint("agent", "web", {"call"}, badge=1)
+            theirs = m.mint("colleague", "fs", {"call"}, badge=2)
+            m.call("agent", fs, "read 1", hold=True)
+            m.send("agent", fs, "sync")
+            lose(m, shm)
+            self.assertEqual(m.caps[fs].rights, frozenset())
+            self.assertEqual(m.caps[fs].issued, frozenset({"call", "write"}))
+            self.assertTrue(m.check("no_inflight", pd="agent", obj="fs"))
+            self.assertTrue(m.check("queue_clear", pd="agent", obj="fs"))
+            m.call("agent", web, "hello")
+            m.call("colleague", theirs, "list")
+            m.assert_invariants()
+
     def test_wipe_removes_contents_but_keeps_the_label(self):
         m = system()
         m.add_object(Obj("private", "buffer", label=frozenset({"credentials"})))

@@ -54,8 +54,13 @@ lemma full_look:
       use_slot_def monitor_pd_def Let_def)
 
 lemma full_step: "Agentic_Semantics.step full_state (OpTaint monitor_pd ''p'' {}) (ensure_pd ''p'' full_state)"
-  by (auto simp: step_def exec_action_def do_taint_def ensure_pd_def monitor_pd_def Let_def
-      split: option.split)
+proof -
+  have "raw_step full_state (OpTaint monitor_pd ''p'' {}) (ensure_pd ''p'' full_state)"
+    by (auto simp: raw_step_def exec_raw_def do_taint_def ensure_pd_def monitor_pd_def Let_def split: option.split)
+  moreover have "leave_servers full_state (ensure_pd ''p'' full_state) = ensure_pd ''p'' full_state"
+    by (rule leave_same_caps) simp_all
+  ultimately show ?thesis unfolding step_raw by metis
+qed
 
 lemma check_cspace_confinement:
   fixes s s' :: monitor_state and a :: action and h :: pd_id and cid :: cap_id
@@ -183,8 +188,10 @@ proof -
   have "revoke_tree 1 bad_state = bad_state"
     by (simp add: revoke_tree_def delete_caps_def delete_map_keys_def live_caps_def bad_state_def
         map_filter_simps)
+  then have "raw_step bad_state ?a bad_state"
+    using cap by (simp add: raw_step_def exec_raw_def bad_cap_def monitor_pd_def del: One_nat_def)
   then have "Agentic_Semantics.step bad_state ?a bad_state"
-    using cap by (simp add: step_def exec_action_def bad_cap_def monitor_pd_def del: One_nat_def)
+    using leave_same_caps[OF refl refl, of bad_state] unfolding step_raw by metis
   moreover have "1 \<in> revoked bad_state ?a \<inter> dom (m_caps bad_state)"
     using descends_refl[OF cap] cap by (simp add: revoked_def domI del: One_nat_def)
   ultimately show ?thesis using cap by blast
@@ -240,7 +247,8 @@ definition d_state :: "label \<Rightarrow> (nat \<Rightarrow> kcap option) \<Rig
     y_taint := \<lambda>q. if q = ''p'' then l else {}, y_caps := \<lambda>q. if q = ''p'' then caps else Map.empty,
     y_next := \<lambda>_. 3, y_calls := \<lambda>x. if x = ''tool'' then ms else []\<rparr>"
 
-lemmas d_defs = d_config_def d_cap_def d_state_def yboot_def
+lemmas d_defs = d_config_def d_cap_def d_state_def yboot_def sup_step_def dom_step_def leave_parts
+  strip_def unserved_def lost_server_def
 
 lemma d_tight: "tight_config (d_config {})"
   by (simp add: tight_config_def open_sanitisers_def d_config_def)
@@ -451,7 +459,7 @@ proof -
     by (simp add: s_def t_def d_writer_def ylow_def ydom_view_def yobj_view_def d_state_def yboot_def fun_eq_iff)
   show "calls_unshared (d_config C) prog [Go ''p''] s" "calls_unshared (d_config C) prog [Go ''p''] t"
     unfolding s_def t_def d_writer_def prog_def
-    by (rule unshared_one; rule no_calls_sole; simp add: d_defs is_mem_def tell_def Let_def)+
+    by (rule unshared_one; rule no_calls_sole; simp add: d_defs is_mem_def tell_def Let_def settle_calls fun_eq_iff)+
   show "releases (d_config C) {} prog [Go ''p''] s = releases (d_config C) {} prog [Go ''p''] t"
     by (simp add: d_silent)
   have "y_mem (ystep (d_config C) prog (Go ''p'') s) ''out'' \<noteq> y_mem (ystep (d_config C) prog (Go ''p'') t) ''out''"
@@ -531,10 +539,10 @@ proof -
       by (auto simp: t_def c_state_def d_state_def yboot_def sole_caller_def holds_def split: if_split_asm)
   qed
   have s': "y_calls (ystep g prog (Ask (SRevoke (''r'', 1))) s) ''tool'' = [(7, ''r'', ''m'')]"
-    by (auto simp: s_def c_state_def d_defs kcap_at_def settle_calls drop_below_def set_kcap_def holds_def
+    by (auto simp: s_def g_def c_state_def d_defs kcap_at_def settle_calls drop_below_def set_kcap_def holds_def
         intro!: exI[of _ "''p''"])
   have low: "y_taint (ystep g prog (Ask (SRevoke (''r'', 1))) s) ''r'' \<subseteq> {}"
-    by (simp add: s_def c_state_def d_state_def yboot_def kcap_at_def drop_below_def set_kcap_def)
+    by (simp add: s_def c_state_def d_state_def yboot_def kcap_at_def drop_below_def set_kcap_def sup_step_def leave_parts)
   show "\<not> ylow g {} (yrun g prog es s) (yrun g prog es t)"
     unfolding es_def yrun_one
   proof
@@ -613,7 +621,8 @@ definition m_state :: "bool \<Rightarrow> bool \<Rightarrow> sys" where
     y_caps := \<lambda>q. if q = ''p'' \<and> p \<or> q = ''r'' \<and> r then [1 \<mapsto> d_cap ''net'' {Write} (Some 7)] else Map.empty,
     y_next := \<lambda>_. 3, y_queue := \<lambda>x. if x = ''net'' then [(7, ''r'', ''m'')] else []\<rparr>"
 
-lemmas m_defs = m_config_def m_state_def d_cap_def yboot_def
+lemmas m_defs = m_config_def m_state_def d_cap_def yboot_def sup_step_def dom_step_def leave_parts
+  strip_def unserved_def lost_server_def
 
 lemma m_tight: "tight_config (m_config {})"
   by (simp add: tight_config_def open_sanitisers_def m_config_def)
@@ -696,7 +705,7 @@ proof -
   proof
     assume "ylow (d_config {}) {} (?r (?s ''0'')) (?r (?s ''1''))"
     from ylow_objD[OF this, of "''out''"] show False
-      by (simp add: yobj_view_def d_config_def yboot_def kcap_at_def)
+      by (simp add: yobj_view_def d_config_def yboot_def kcap_at_def sup_step_def leave_parts)
   qed
   then show ?thesis using d_tight sys_ok_boot private_sole[OF private_boot] by blast
 qed
@@ -788,7 +797,7 @@ lemma needed_tight_high_revoke:
      (ylow g L s (sup_step g (SRevoke k) s) \<and> ylow g L s (sup_step g (SNarrow k R) s)))"
   using m_revoke_seen[of "{''a''}"] m_ok[of True False "{''a''}"] m_sole m_high[of True False]
   by - (rule notI, drule spec[of _ "m_config {''a''}"], drule spec[of _ "m_state True False"], drule spec[of _ "{}"],
-    drule spec[of _ "(''p'', 1)"], auto dest!: m_no_line simp del: sup_step.simps)
+    drule spec[of _ "(''p'', 1)"], auto dest!: m_no_line)
 
 lemma needed_sys_ok_high_revoke:
   "\<not> (\<forall>g s L k R. tight_config g \<and> sole_caller s \<and> (\<not> y_taint s (fst k) \<subseteq> L) \<and>
@@ -796,7 +805,7 @@ lemma needed_sys_ok_high_revoke:
      (ylow g L s (sup_step g (SRevoke k) s) \<and> ylow g L s (sup_step g (SNarrow k R) s)))"
   using m_revoke_seen[of "{}"] m_tight m_sole m_high[of True False]
   by - (rule notI, drule spec[of _ "m_config {}"], drule spec[of _ "m_state True False"], drule spec[of _ "{}"],
-    drule spec[of _ "(''p'', 1)"], auto dest!: m_no_line simp del: sup_step.simps)
+    drule spec[of _ "(''p'', 1)"], auto dest!: m_no_line)
 
 text \<open>In d_shared, the call of r is backed by the capability of p, so it goes when p loses that.\<close>
 
@@ -823,7 +832,7 @@ proof -
     using that by (auto simp: d_shared_def d_state_def d_cap_def split: if_split_asm)
   ultimately show ?thesis using d_shared_ok d_tight
     by - (rule notI, drule spec[of _ "d_config {}"], drule spec[of _ d_shared], drule spec[of _ "{}"],
-      drule spec[of _ "(''p'', 1)"], fastforce simp del: sup_step.simps)
+      drule spec[of _ "(''p'', 1)"], fastforce)
 qed
 
 text \<open>
@@ -864,7 +873,7 @@ proof -
     using that by (auto simp: l_state_def d_cap_def split: if_split_asm)
   ultimately show ?thesis using l_ok[of "[]"] l_sole[of "[]"] d_tight
     by - (rule notI, drule spec[of _ "d_config {}"], drule spec[of _ "l_state []"], drule spec[of _ "{}"],
-      drule spec[of _ "(''r'', 1)"], fastforce simp del: sup_step.simps)
+      drule spec[of _ "(''r'', 1)"], fastforce)
 qed
 
 lemma needed_no_low_descendant:
@@ -895,7 +904,7 @@ proof (rule m_queue)
     by (auto simp: m_defs raise_def settle_queue holds_def cut_kcap_def clears_def monitor_pd_def split: if_split_asm)
   then show "y_queue (m_state True False) ''net'' \<noteq>
       y_queue (sup_step (m_config C) (STaint ''p'' {''b''}) (m_state True False)) ''net''"
-    by (simp add: m_state_def del: sup_step.simps)
+    by (simp add: m_state_def)
 qed
 
 lemma needed_tight_taint:
@@ -938,7 +947,7 @@ text \<open>
 
 ML \<open>
   val checked =
-    @{thms check_cspace_confinement needed_step_confinement needed_uses_confinement
+    @{thms lost_buffer_ends_access check_cspace_confinement needed_step_confinement needed_uses_confinement
       check_cdt_revocability needed_reachable_cdt
       check_badge_uniqueness needed_reachable_badge
       check_rights_monotonic needed_reachable_rights

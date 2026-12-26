@@ -18,7 +18,7 @@ Each platform function either succeeds or leaves the capability as it was, or wi
 
 ### When a domain is suspended
 
-The monitor suspends a domain **only while it waits for a tool server** about that domain’s capability. That is the case when a `revoke`, `narrow` or cut-off takes `write` or `call` on an endpoint away. A `mint`, `grant` or `declassify`, and every change to a buffer, leaves the domain alone, unless it raises a taint that cuts off a tool.
+The monitor suspends a domain **only while it waits for a tool server** about that domain’s capability. That is the case when a `revoke`, `narrow` or cut-off takes `write` or `call` on an endpoint away. A domain that loses a buffer [loses its endpoints on the buffer’s server](#a-lost-buffer-ends-access-to-its-server), so a `grant` that takes a buffer from its last client can suspend that client. Any other `mint`, `grant` or `declassify`, or change to a buffer, leaves the domain alone, unless it raises a taint that cuts off a tool.
 
 The reason is that suspension has a side effect. `seL4_TCB_Suspend` cancels a call that the domain has in flight to any tool, and the domain makes the call again when it resumes. Suspending less often repeats fewer calls. The [tool protocol](#calls-that-are-repeated) handles the ones that remain.
 
@@ -153,7 +153,7 @@ An agent can still use a stronger remote model for planning if it is split into 
 
 | Operation | Effect | seL4 mechanism (to be confirmed in implementation) |
 | --- | --- | --- |
-| `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For both buffers and stores, the monitor maps its frame capability for that domain into the holder’s VSpace with the union of live rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. Stores allow concurrent clients and are unmapped without wiping on revocation |
+| `grant(holder, object, rights)` | New capability to a buffer or store. Read access taints the holder with the object’s label at once, because the monitor cannot observe loads from memory. Granting a buffer takes it from its previous client and wipes it first, even if the grant is then refused. The previous client is [cut off from the buffer’s server](#a-lost-buffer-ends-access-to-its-server). Refused if the holder’s taint would make a write unsafe, or if the rights include `call`, which applies only to endpoints. | For both buffers and stores, the monitor maps its frame capability for that domain into the holder’s VSpace with the union of live rights (`seL4_X86_Page_Map` or `seL4_ARM_Page_Map`), and copies no capability. Stores allow concurrent clients and are unmapped without wiping on revocation |
 | `mint(holder, tool, rights, badge)` | New badged capability to a tool endpoint. Every client of a tool has a distinct badge, which the clean-up protocol relies on. On seL4 a badge is at most 255. A badge is used up by the first request for it, whether or not that request succeeds, and is never reused. Refused if the holder’s taint is not admitted by the tool. `call` taints the holder with the tool’s label at once, because a reply may contain anything that the label covers, and this can cut off its other tools. The new capability is cut off too if the tool’s label is above its own clearance. `write` alone returns nothing and does not taint. | `seL4_CNode_Mint` with the badge and all rights into the monitor’s own CSpace (the intermediate copy), then `seL4_CNode_Copy` into the holder’s `call` slot (write and grant-reply) if `call` is granted and `send` slot (write only) if `write` is granted. If copying fails, the intermediate copy is revoked and deleted |
 | `narrow(slot, rights)` | Removes rights from a capability that is in use. Never adds rights to those the capability was issued with, and does not restore rights lost to a cut-off. Descendants are revoked, then the clean-up for the removed rights runs (for example, removing `call` aborts in-flight calls). | For endpoints, revoke the monitor’s intermediate copy, call `seL4_CNode_CancelBadgedSends` if neither `write` nor `call` remains, then copy any remaining `call` or `write` rights from the intermediate back into the holder’s `call` and `send` slots (left empty if removed). For buffers and stores, remap with the union of live rights or unmap if empty |
 | `revoke(slot)` | Removes the capability, all its descendants (copies, transferred copies) and the shared state they leave behind. | The clean-up protocol below |
@@ -218,7 +218,7 @@ A tainted agent can choose when its taint rises and what it does with its capabi
 | A new capability’s number | Numbers are counted for each holder (unit tests) |
 | Another domain losing its copy of a capability | A cut-off touches the tainted domain’s own capabilities only (EXF-007) |
 | A capability arriving, or a transfer being refused | A transfer to a less tainted domain silently has no effect (EXF-008) |
-| A buffer being wiped, or a second client losing it | One client for each buffer. The wipe waits for the next grant if the departing client’s taint is above the buffer’s label (unit tests) |
+| A buffer being wiped, or a second client losing it | One client for each buffer. Only the client that loses it is cut off from the server. The wipe waits for the next grant if the departing client’s taint is above the buffer’s label (unit tests) |
 | A request that is refused because of a taint | It affects other domains exactly as if it had been accepted (unit tests) |
 
 These rules make two assumptions:
@@ -235,6 +235,18 @@ Tools can also return labelled data (a credential store, an inbox). **A domain i
 * The cost is that a domain is tainted before it has read anything.
 
 A domain that receives `call` by `transfer` needs no rule of its own, because its taint already includes the sender’s. A route to a sanitiser does not taint. PI-003 tests the rule with an inbox, and the control [CTL-004](../../evaluation/sel4/controls/ctl-004-labelled-tool.toml) tests it in QEMU with a tool that returns no text. `credential-store` has no label, because it delivers secrets solely through its `LABEL_CREDENTIALS` per-client buffers, so reading them always taints via `grant`.
+
+### A lost buffer ends access to its server
+
+A tool server finds a client’s buffer from the badge of the request. The monitor does not know that mapping. If a client kept its endpoint after losing the buffer, the badge would still select the buffer, which may by then belong to someone else.
+
+A domain that loses its last read or write access to a buffer therefore also loses `write` and `call` on every endpoint of the buffer’s server, with the normal [clean-up](#revocation-clean-up-protocol-c2). This applies however the buffer was lost: by `revoke`, `narrow`, a taint cut-off, or a `grant` to another client.
+
+* **It covers every endpoint of that server**, even if the domain has another buffer there, because the monitor cannot tell which badge selects which buffer. The supervisor can mint a new capability with a new badge.
+* **It touches only the domain that lost the buffer.** Copies that other domains hold stay, so the loss tells them nothing.
+* **The rights are cut off and not revoked.** The capability keeps its number and the rights it was issued with, as after a taint.
+
+RC-007 and BEN-007 test this. The proofs include it as the second part of every step (`leave_servers`), and `lost_buffer_ends_access` states the rule.
 
 ## Tool server protocol
 
@@ -253,8 +265,7 @@ Each local tool runs in its own protection domain, selects per-client shared buf
 
 These tools have known limits:
 
-* **The monitor does not check that a badge matches a buffer.** The supervisor has to choose a badge whose top two bits select the buffer that it grants to the same client. If it does not, a tool can read or write another client’s buffer. The buffer’s label still applies to whoever reads it.
-* **A client that loses its buffer and keeps the tool can still reach the buffer through the server.** The badge goes on selecting it after a `revoke`, or after a `grant` to another client. The old client can then have `code-exec` run the new client’s text and return the result, or have the sanitiser send the new client’s labelled text. A call that was held when the buffer moved writes its answer over the new client’s data. The monitor does not prevent this, although it wipes and unmaps the buffer correctly. The supervisor has to revoke the client’s capabilities to a tool before it takes away the buffer that their badges select. `sandbox/tests/test_attacks.py` shows the weakness, and finds no such access when the supervisor keeps to that order.
+* **The monitor does not check that a badge matches a buffer.** The supervisor has to choose a badge whose top two bits select the buffer that it grants to the same client, and to mint it while the client has that buffer. If it does not, a tool can read or write another client’s buffer. The monitor cuts a client off when it [loses a buffer](#a-lost-buffer-ends-access-to-its-server), which does not help if the badge was wrong from the start or is minted afterwards. The buffer’s label still applies to whoever reads it.
 * **`credential-store` does not meet the `tight` condition.** Its clearance is `LABEL_CREDENTIALS` and its label is empty, because a client is tainted by its buffer and then has to call the server. Tainted and untainted clients can therefore share it. The server must not let a reply depend on another client: it returns the number of held calls through the labelled buffer, and one client cannot end another’s held call.
 * **The sanitiser’s filter can be avoided on purpose.** It checks each message alone, so a secret that is encoded, or split over two messages, passes. A one-byte code is not checked against the text rules. The quota limits this to 8 messages of at most 256 bytes for each badge, and a new badge has a new quota.
 
@@ -294,7 +305,7 @@ A tool with effects outside the system must use this. The kernel keeps the messa
 
 ## Revocation clean-up protocol (C2)
 
-`seL4_CNode_Revoke` empties slots and nothing else. The monitor runs the following sequence for every revocation, narrowing and taint-triggered cut-off. Steps 1, 4, 5 and 6 apply to endpoints only: for a buffer the monitor waits for nobody, so it [does not suspend](#when-a-domain-is-suspended) the domain. For a cut-off, step 2 deletes the holder’s own capability and leaves its descendants:
+`seL4_CNode_Revoke` empties slots and nothing else. The monitor runs the following sequence for every revocation, narrowing and cut-off, whether a taint or a [lost buffer](#a-lost-buffer-ends-access-to-its-server) caused it. Steps 1, 4, 5 and 6 apply to endpoints only: for a buffer the monitor waits for nobody, so it [does not suspend](#when-a-domain-is-suspended) the domain, unless the domain also loses an endpoint of the buffer’s server. For a cut-off, step 2 deletes the holder’s own capability and leaves its descendants:
 
 ```mermaid
 sequenceDiagram
@@ -358,7 +369,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 | No request to an outside service has a time limit inside the system | If the gateway stops, the agent waits until its access is revoked |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
 | The system runs on AArch64 in QEMU only, with a debug kernel in the hypervisor setting of the verified one. The timer takes the processor from a running thread there (`W1` to `W5` in the [experiment](../../experiments/kernel-questions/README.md)) | The verified configuration itself, without debugging, and the board are untested (#70) |
-| The monitor does not connect a badge with a buffer, so safety depends on the order of the supervisor’s requests ([Local tools](#local-tool-protection-domains)) | The supervisor is meant to be trusted for availability only. The monitor could cut a client off from a server when it loses that server’s buffer, which would change the model and the proofs |
+| The monitor does not connect a badge with a buffer, so a badge that selects someone else’s buffer is accepted ([Local tools](#local-tool-protection-domains)) | The supervisor is meant to be trusted for availability only, and here it can also harm confidentiality. The monitor could choose the badges, or be told the mapping |
 | No capDL specification has been written | The first implementation keeps the custom root task, which holds more authority than the reference design allows |
 
 ## What the model leaves out

@@ -44,7 +44,7 @@ lemma issue_object:
       split: option.split)
 
 lemma grant_cleans:
-  assumes core: "core_inv s" and st: "step s (OpGrant r h x rs) s'" and c: "m_caps s cid = Some c"
+  assumes core: "core_inv s" and st: "raw_step s (OpGrant r h x rs) s'" and c: "m_caps s cid = Some c"
   shows "cleaned c s'"
   using st
 proof (rule grant_form)
@@ -93,7 +93,7 @@ lemma reshape_keeps: "reshape s t \<Longrightarrow> m_caps t = m_caps s"
   by (auto simp: reshape_def)
 
 lemma transfer_cleans:
-  assumes core: "core_inv s" and st: "step s (ActTransfer h cid' via q) s'" and c: "m_caps s cid = Some c"
+  assumes core: "core_inv s" and st: "raw_step s (ActTransfer h cid' via q) s'" and c: "m_caps s cid = Some c"
   shows "cleaned c s'"
   using st
 proof (rule transfer_form)
@@ -113,8 +113,8 @@ proof (rule transfer_form)
   then show ?thesis using settledD(5) c1 issue_keeps[OF core1 c1] by blast
 qed
 
-lemma step_cleans:
-  assumes core: "core_inv s" and st: "step s a s'" and c: "m_caps s cid = Some c"
+lemma raw_cleans:
+  assumes core: "core_inv s" and st: "raw_step s a s'" and c: "m_caps s cid = Some c"
   shows "cleaned c s'"
 proof -
   have kept: ?thesis if "m_caps s' cid = Some c"
@@ -196,7 +196,7 @@ proof -
 qed
 
 lemma revoke_removes_tree:
-  assumes core: "core_inv s" and st: "step s (OpRevoke r cid) s'" and d: "descends s c cid"
+  assumes core: "core_inv s" and st: "raw_step s (OpRevoke r cid) s'" and d: "descends s c cid"
   shows "m_caps s' c = None"
   using st by (rule revoke_form) (use revoke_tree_eq[OF core_wf[OF core]] d in simp)
 
@@ -247,8 +247,8 @@ qed (simp add: reply_taints_def grows_same)
 lemma grows_reshape: "reshape s t \<Longrightarrow> inv_taint_monotonic s t"
   by (rule grows_same) (auto simp: reshape_def)
 
-lemma step_grows_taint:
-  assumes st: "step s a s'"
+lemma raw_grows_taint:
+  assumes st: "raw_step s a s'"
   shows "inv_taint_monotonic s s'"
 proof (cases a)
   case (OpGrant r h x rs)
@@ -297,6 +297,372 @@ next
 next
   case (SrvReply x)
   show ?thesis using reply_form[OF st[unfolded SrvReply]] grows_reshape grows_trans[OF _ grows_reply] by blast
+qed
+
+section \<open>Losing a buffer cuts off its server\<close>
+
+lemma lost_buffer_none: "(\<And>pd srv. \<not> lost_buffer s t pd srv) \<Longrightarrow> leave_servers s t = t"
+proof -
+  assume none: "\<And>pd srv. \<not> lost_buffer s t pd srv"
+  then have c: "\<not> cut_off s t c" for c by (simp add: cut_off_def split: option.split)
+  show ?thesis by (simp add: leave_servers_def map_caps_def c option.map_ident)
+qed
+
+lemma leave_same_caps:
+  assumes "m_caps t = m_caps s" "m_next_id t = m_next_id s"
+  shows "leave_servers s t = t"
+proof (rule lost_buffer_none)
+  have "live_caps t = live_caps s" using assms by (simp add: live_caps_def)
+  then show "\<not> lost_buffer s t pd srv" for pd srv by (auto simp: lost_buffer_def has_rw_cap_def)
+qed
+
+lemma leave_no_buffers:
+  assumes "\<And>x ob. m_objects s x = Some ob \<Longrightarrow> o_kind ob \<noteq> Buffer \<or> o_server ob = None"
+  shows "leave_servers s t = t"
+proof (rule lost_buffer_none)
+  show "\<not> lost_buffer s t pd srv" for pd srv
+  proof
+    assume "lost_buffer s t pd srv"
+    then obtain c :: cap where c: "case m_objects s (c_obj c) of None \<Rightarrow> False
+        | Some obj \<Rightarrow> o_kind obj = Buffer \<and> o_server obj = Some srv"
+      unfolding lost_buffer_def by (elim conjE bexE) (rule that; assumption)
+    then obtain ob where "m_objects s (c_obj c) = Some ob" by (cases "m_objects s (c_obj c)") auto
+    then show False using c assms[of "c_obj c" ob] by simp
+  qed
+qed
+
+definition cut_client :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> cap \<Rightarrow> cap" where
+  "cut_client s t c \<equiv> if cut_off s t c then c\<lparr>c_rights := c_rights c - {Write, Call}\<rparr> else c"
+
+definition cut_losses :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> (cap \<times> right set) list" where
+  "cut_losses s t \<equiv> map (\<lambda>c. (c, c_rights c \<inter> {Write, Call})) (filter (cut_off s t) (live_caps t))"
+
+lemma cut_client_fields [simp]:
+  "c_id (cut_client s t c) = c_id c" "c_slot (cut_client s t c) = c_slot c" "c_holder (cut_client s t c) = c_holder c"
+  "c_obj (cut_client s t c) = c_obj c" "c_issued (cut_client s t c) = c_issued c" "c_badge (cut_client s t c) = c_badge c"
+  "c_parent (cut_client s t c) = c_parent c"
+  by (simp_all add: cut_client_def)
+
+lemma cut_client_rights: "c_rights (cut_client s t c) \<subseteq> c_rights c"
+  by (auto simp: cut_client_def)
+
+lemma cut_off_holder: "cut_off s t c \<Longrightarrow> c_holder c \<noteq> monitor_pd"
+  by (auto simp: cut_off_def lost_buffer_def split: option.splits)
+
+lemma leave_eq:
+  "leave_servers s t = cleanups (cut_losses s t) (t\<lparr>m_caps := \<lambda>cid. map_option (cut_client s t) (m_caps t cid)\<rparr>)"
+  unfolding leave_servers_def map_caps_def cleanups_def cut_losses_def cut_client_def[abs_def] Let_def fold_map
+  by (simp add: comp_def)
+
+lemma leave_caps: "m_caps (leave_servers s t) cid = map_option (cut_client s t) (m_caps t cid)"
+  by (simp add: leave_eq)
+
+lemma leave_fields:
+  "m_pds (leave_servers s t) = m_pds t" "m_next_id (leave_servers s t) = m_next_id t"
+  "m_originals (leave_servers s t) = m_originals t"
+  by (simp_all add: leave_eq)
+
+lemma leave_loss:
+  assumes t: "base_inv t"
+  shows "loss t (\<lambda>cid. map_option (cut_client s t) (m_caps t cid)) (cut_losses s t)"
+  unfolding loss_def
+proof (intro conjI allI impI)
+  let ?K = "\<lambda>cid. map_option (cut_client s t) (m_caps t cid)"
+  show "caps_fewer t (t\<lparr>m_caps := ?K\<rparr>)"
+    using cut_client_rights by (auto simp: caps_fewer_def fewer_def)
+  show "inv_rights_derived (t\<lparr>m_caps := ?K\<rparr>)"
+    using base_invD(4)[OF t] cut_client_rights unfolding inv_rights_derived_def by fastforce
+  show "?K pid \<noteq> None" if c: "?K cid = Some c \<and> c_parent c = Some pid" for cid c pid
+  proof -
+    obtain d where "m_caps t cid = Some d" "c_parent d = Some pid" using c by auto
+    then show ?thesis using cap_parent[OF base_invD(1)[OF t], of cid d pid] by auto
+  qed
+  show "?K cid = Some c" if "m_caps t cid = Some c \<and> c_holder c = monitor_pd" for cid c
+    using that cut_off_holder[of s t c] by (auto simp: cut_client_def)
+  show "\<exists>(v, r) \<in> set (cut_losses s t). x \<in> r \<and> c_obj v = c_obj c \<and> c_holder v = c_holder c \<and> c_badge v = c_badge c"
+    if c: "m_caps t cid = Some c \<and> x \<in> c_rights c \<and> (\<forall>c'. ?K cid = Some c' \<longrightarrow> x \<notin> c_rights c')" for cid c x
+  proof -
+    have x: "x \<notin> c_rights (cut_client s t c)" using c by simp
+    then have "cut_off s t c" "x \<in> {Write, Call}" using c by (cases "cut_off s t c"; auto simp: cut_client_def)+
+    moreover have "c \<in> set (live_caps t)" using c set_live_caps[OF wf_bounded[OF base_invD(1)[OF t]]] by blast
+    ultimately show ?thesis using c by (auto simp: cut_losses_def intro!: bexI[of _ "(c, c_rights c \<inter> {Write, Call})"])
+  qed
+qed
+
+lemma leave_settled: "core_inv t \<Longrightarrow> settled t (leave_servers s t)"
+  using settled_loss[OF core_base settled_refl[OF core_base] leave_loss[OF core_base] leave_eq] by blast
+
+lemma leave_core: "core_inv t \<Longrightarrow> core_inv (leave_servers s t)"
+  using settled_core[OF _ leave_settled leave_fields(1)] by blast
+
+lemma leave_buffer:
+  assumes t: "core_inv t" and ob: "m_objects t x = Some ob" "o_kind ob = Buffer"
+  shows "m_objects (leave_servers s t) x = Some ob"
+proof -
+  have "m_objects (cleanups vs u) x = Some ob"
+    if "\<And>v r. (v, r) \<in> set vs \<Longrightarrow> c_obj v \<noteq> x" "m_objects u x = Some ob" for vs u
+    using that
+  proof (induction vs arbitrary: u)
+    case (Cons a vs)
+    obtain v r where a: "a = (v, r)" by (cases a)
+    have other: "c_obj w \<noteq> x" if "(w, r') \<in> set vs" for w r' by (rule Cons.prems(1)[of w r']) (use that in simp)
+    have "c_obj v \<noteq> x" by (rule Cons.prems(1)[of v r]) (simp add: a)
+    then have "m_objects (cleanup_one v r u) x = Some ob"
+      using Cons.prems(2) by (simp add: cleanup_one_def Let_def split: option.split)
+    from Cons.IH[OF other this] show ?case unfolding a by simp
+  qed simp
+  moreover have "c_obj v \<noteq> x" if "(v, r) \<in> set (cut_losses s t)" for v r
+    using that ob by (auto simp: cut_losses_def cut_off_def)
+  ultimately show ?thesis unfolding leave_eq using ob(1) by simp
+qed
+
+text \<open>What a capability names stays the same as long as it exists.\<close>
+
+definition own_ids :: "monitor_state \<Rightarrow> bool" where
+  "own_ids s \<equiv> \<forall>cid c. m_caps s cid = Some c \<longrightarrow> c_id c = cid"
+
+definition same_names :: "monitor_state \<Rightarrow> monitor_state \<Rightarrow> bool" where
+  "same_names s t \<equiv> own_ids s \<longrightarrow> own_ids t \<and> m_next_id s \<le> m_next_id t \<and>
+    (\<forall>cid c'. cid < m_next_id s \<longrightarrow> m_caps t cid = Some c' \<longrightarrow>
+      (\<exists>c. m_caps s cid = Some c \<and> c_obj c' = c_obj c \<and> c_badge c' = c_badge c))"
+
+lemma names_trans:
+  assumes "same_names s t" "same_names t u"
+  shows "same_names s u"
+  unfolding same_names_def
+proof (intro impI conjI allI)
+  assume "own_ids s"
+  then have t: "own_ids t" "m_next_id s \<le> m_next_id t"
+    "\<And>cid c'. cid < m_next_id s \<Longrightarrow> m_caps t cid = Some c' \<Longrightarrow>
+      \<exists>c. m_caps s cid = Some c \<and> c_obj c' = c_obj c \<and> c_badge c' = c_badge c"
+    using assms(1) unfolding same_names_def by blast+
+  then have u: "own_ids u" "m_next_id t \<le> m_next_id u"
+    "\<And>cid c'. cid < m_next_id t \<Longrightarrow> m_caps u cid = Some c' \<Longrightarrow>
+      \<exists>c. m_caps t cid = Some c \<and> c_obj c' = c_obj c \<and> c_badge c' = c_badge c"
+    using assms(2) unfolding same_names_def by blast+
+  show "own_ids u" "m_next_id s \<le> m_next_id u" using t(2) u(1,2) by simp_all
+  fix cid c' assume c': "cid < m_next_id s" "m_caps u cid = Some c'"
+  then obtain c where c: "m_caps t cid = Some c" "c_obj c' = c_obj c" "c_badge c' = c_badge c"
+    using u(3)[of cid c'] t(2) by auto
+  then show "\<exists>c. m_caps s cid = Some c \<and> c_obj c' = c_obj c \<and> c_badge c' = c_badge c"
+    using t(3)[OF c'(1) c(1)] by auto
+qed
+
+lemma names_caps: "m_caps t = m_caps s \<Longrightarrow> m_next_id t = m_next_id s \<Longrightarrow> same_names s t"
+  by (simp add: same_names_def own_ids_def)
+
+lemma names_settled:
+  assumes "settled s t" "m_next_id t = m_next_id s"
+  shows "same_names s t"
+  unfolding same_names_def
+proof (intro impI conjI allI)
+  show "own_ids t" using cap_id[OF base_invD(1)[OF settledD(1)[OF assms(1)]]] by (simp add: own_ids_def)
+  show "m_next_id s \<le> m_next_id t" using assms(2) by simp
+  fix cid c' assume "m_caps t cid = Some c'"
+  then obtain c where "m_caps s cid = Some c" "fewer c c'" using caps_fewerD[OF settledD(3)[OF assms(1)]] by blast
+  then show "\<exists>c. m_caps s cid = Some c \<and> c_obj c' = c_obj c \<and> c_badge c' = c_badge c" by (auto simp: fewer_def)
+qed
+
+lemma names_ensure: "same_names s (ensure_pd p s)" by (rule names_caps) simp_all
+
+lemma names_new_cap: "same_names s (snd (new_cap h x rs b pid s))"
+  by (auto simp: same_names_def own_ids_def new_cap_def use_slot_def Let_def split: option.split)
+
+lemma names_issue: "same_names s (issue h x rs b pid s)"
+proof -
+  have "m_caps (map_buffer_if_rw h x rs t) = m_caps t" "m_next_id (map_buffer_if_rw h x rs t) = m_next_id t" for t
+    by (simp_all add: map_buffer_if_rw_def split: option.split)
+  then show ?thesis unfolding issue_def using names_trans[OF names_new_cap names_caps] by blast
+qed
+
+lemma names_change: "same_names s (change_client x h s)"
+  by (auto simp: same_names_def own_ids_def change_client_def Let_def split: option.split)
+
+lemma names_badge: "same_names s (use_badge x b s)"
+  by (auto simp: same_names_def own_ids_def use_badge_def split: option.split)
+
+lemma names_reshape: "reshape s t \<Longrightarrow> same_names s t"
+  by (rule names_caps) (auto simp: reshape_def)
+
+lemma names_taint: "same_names s (do_taint p l s)"
+proof -
+  have one: "same_names u (taint_cut_one p k i u)" for k i u
+    by (auto simp: same_names_def own_ids_def taint_cut_one_def cut_cap_def Let_def split: option.split)
+  have cuts: "same_names u (fold (taint_cut_one p k) is u)" for k "is" u
+  proof (induction "is" arbitrary: u)
+    case (Cons i "is")
+    then show ?case using names_trans[OF one Cons.IH] by simp
+  qed (simp add: names_caps)
+  have pds: "same_names (u\<lparr>m_pds := q\<rparr>) v = same_names u v" for u q v by (simp add: same_names_def own_ids_def)
+  have "same_names (ensure_pd p s) (do_taint p l s)" if "p \<noteq> monitor_pd"
+  proof -
+    obtain pd where pd: "m_pds (ensure_pd p s) p = Some pd" using ensure_pd_live[of p s] by blast
+    let ?u = "(ensure_pd p s)\<lparr>m_pds := (m_pds (ensure_pd p s))(p \<mapsto> pd\<lparr>p_taint := p_taint pd \<union> l\<rparr>)\<rparr>"
+    show ?thesis using that pd cuts[of ?u "p_taint pd \<union> l" "[0..<m_next_id s]"]
+      by (simp add: do_taint_def Let_def names_caps pds)
+  qed
+  then show ?thesis using names_trans[OF names_ensure] by (cases "p = monitor_pd") (auto simp: do_taint_def names_caps)
+qed
+
+lemma names_reply: "same_names s (reply_taints l calls s)"
+proof (induction calls arbitrary: s)
+  case (Cons a calls)
+  obtain b p d where a: "a = (b, p, d)" by (cases a)
+  let ?t = "if m_pds s p \<noteq> None then do_taint p l s else s"
+  have "same_names s ?t" using names_taint names_caps[of s s] by simp
+  then show ?case using names_trans[OF _ Cons.IH[of ?t]] unfolding a by (simp add: reply_taints_def)
+qed (simp add: reply_taints_def names_caps)
+
+lemma raw_names:
+  assumes core: "core_inv s" and st: "raw_step s a s'"
+  shows "same_names s s'"
+proof (cases a)
+  case (OpGrant r h x rs)
+  show ?thesis using st[unfolded OpGrant]
+    by (rule grant_form) (metis names_trans names_ensure names_change names_issue names_taint)
+next
+  case (OpMint r h x rs b)
+  show ?thesis using st[unfolded OpMint]
+    by (rule mint_form) (metis names_trans names_ensure names_badge names_new_cap names_taint)
+next
+  case (OpNarrow r i rs)
+  have "m_next_id s' = m_next_id s" using st[unfolded OpNarrow]
+    by (rule narrow_form) (simp add: narrow_cap_next)
+  then show ?thesis using names_settled[OF narrow_settled[OF core]] st OpNarrow by blast
+next
+  case (OpRevoke r i)
+  have "m_next_id s' = m_next_id s" using st[unfolded OpRevoke]
+    by (rule revoke_form) (simp add: revoke_tree_next)
+  then show ?thesis using names_settled[OF revoke_settled[OF core]] st OpRevoke by blast
+next
+  case (OpDeclassify r h x b)
+  show ?thesis using st[unfolded OpDeclassify]
+    by (rule declassify_form) (metis names_trans names_ensure names_badge names_new_cap)
+next
+  case (ActCopy h i rs)
+  show ?thesis using st[unfolded ActCopy] by (rule copy_form) (simp add: names_new_cap)
+next
+  case (ActTransfer h i via q)
+  show ?thesis using st[unfolded ActTransfer]
+    by (rule transfer_form) (metis names_trans names_ensure names_issue names_taint)
+next
+  case (OpTaint r h l)
+  show ?thesis using taint_form[OF st[unfolded OpTaint]] names_taint by simp
+next
+  case (ActRead h i)
+  show ?thesis using read_form[OF st[unfolded ActRead]] names_taint by auto
+next
+  case (ActWrite h i d)
+  show ?thesis using write_form[OF st[unfolded ActWrite]] by (rule names_reshape)
+next
+  case (ActCall h i d hold)
+  show ?thesis using call_form[OF st[unfolded ActCall]] names_reshape names_trans[OF _ names_taint] by blast
+next
+  case (ActSend h i d)
+  show ?thesis using send_form[OF st[unfolded ActSend]] by (rule names_reshape)
+next
+  case (SrvProcess x)
+  show ?thesis using process_form[OF st[unfolded SrvProcess]] by (rule names_reshape)
+next
+  case (SrvReply x)
+  show ?thesis using reply_form[OF st[unfolded SrvReply]] names_reshape names_trans[OF _ names_reply] by blast
+qed
+
+text \<open>Whatever the request cleaned up stays clean, and what the server's endpoints lose is cleaned up too.\<close>
+
+lemma leave_cleaned:
+  assumes s: "core_inv s" and t: "core_inv t" and names: "same_names s t"
+    and c: "m_caps s cid = Some c" and cl: "cleaned c t"
+  shows "cleaned c (leave_servers s t)"
+  unfolding cleaned_def
+proof (intro allI impI)
+  let ?u = "leave_servers s t" and ?x = "c_obj c"
+  fix ob' assume ob': "m_objects ?u ?x = Some ob'"
+  note st = leave_settled[OF t, of s]
+  obtain ob where ob: "m_objects t ?x = Some ob" "sim ob ob'" using objs_simD[OF settledD(2)[OF st] ob'] .
+  have id: "c_id c = cid" "cid < m_next_id s" using cap_id[OF core_wf[OF s] c] cap_bound[OF core_wf[OF s] c] by simp_all
+  have bounded: "bounded t" "bounded ?u"
+    using wf_bounded[OF core_wf[OF t]] wf_bounded[OF core_wf[OF leave_core[OF t]]] by blast+
+  have named: "c_obj d = ?x \<and> c_badge d = c_badge c" if d: "m_caps t cid = Some d" for d
+  proof -
+    have "own_ids s" using cap_id[OF core_wf[OF s]] by (simp add: own_ids_def)
+    then obtain e where "m_caps s cid = Some e" "c_obj d = c_obj e" "c_badge d = c_badge e"
+      using names d id(2) unfolding same_names_def by blast
+    then show ?thesis using c by simp
+  qed
+  show "(o_kind ob' = Buffer \<and> lost c ?u \<inter> {Read, Write} \<noteq> {} \<longrightarrow>
+       (has_rw_cap ?u (c_holder c) ?x \<or> c_holder c \<notin> o_mapped ob') \<and>
+       (c_holder c \<notin> server_set ob' \<and> taint_of ?u (c_holder c) \<subseteq> o_label ob' \<and>
+        o_mapped ob' \<subseteq> server_set ob' \<longrightarrow> o_contents ob' = '''')) \<and>
+    (o_kind ob' \<in> {Tool, Sanitiser} \<longrightarrow> (\<forall>b. c_badge c = Some b \<longrightarrow>
+       (Write \<in> lost c ?u \<and> \<not> has_badge_right ?u ?x b Write \<longrightarrow> b \<notin> fst ` set (o_queue ob')) \<and>
+       (Call \<in> lost c ?u \<and> \<not> has_badge_right ?u ?x b Call \<longrightarrow> b \<notin> fst ` set (o_inflight ob'))))"
+    (is "(?B \<longrightarrow> ?wiped) \<and> (?T \<longrightarrow> ?empty)")
+  proof (intro conjI)
+    show "?B \<longrightarrow> ?wiped"
+    proof
+      assume B: ?B
+      have k: "o_kind ob = Buffer" using ob(2) B by (simp add: sim_def)
+      have same: "ob' = ob" using leave_buffer[OF t ob(1) k, of s] ob' by simp
+      have uncut: "cut_client s t d = d" if "c_obj d = ?x" for d
+        using that ob(1) k by (simp add: cut_client_def cut_off_def)
+      have "m_caps ?u cid = m_caps t cid" using named uncut unfolding leave_caps by (cases "m_caps t cid") auto
+      then have lost: "lost c ?u = lost c t" by (simp add: lost_def id(1))
+      have rw: "has_rw_cap ?u h ?x = has_rw_cap t h ?x" for h
+        unfolding has_rw_cap_iff[OF bounded(1)] has_rw_cap_iff[OF bounded(2)] leave_caps using uncut by fastforce
+      have taint: "taint_of ?u = taint_of t" by (rule taint_of_cong) (rule leave_fields)
+      show ?wiped using cl ob(1) B unfolding cleaned_def same lost rw taint by blast
+    qed
+    show "?T \<longrightarrow> ?empty"
+    proof (intro impI allI)
+      fix b assume T: ?T and b: "c_badge c = Some b"
+      have T': "o_kind ob \<in> {Tool, Sanitiser}" using ob(2) T by (simp add: sim_def)
+      have old: "(Write \<in> lost c t \<and> \<not> has_badge_right t ?x b Write \<longrightarrow> b \<notin> fst ` set (o_queue ob)) \<and>
+          (Call \<in> lost c t \<and> \<not> has_badge_right t ?x b Call \<longrightarrow> b \<notin> fst ` set (o_inflight ob))"
+        using cl ob(1) T' b unfolding cleaned_def by blast
+      have sub: "set (o_queue ob') \<subseteq> set (o_queue ob)" "set (o_inflight ob') \<subseteq> set (o_inflight ob)"
+        using ob(2) by (simp_all add: sim_def)
+      have gone: "r \<in> lost c t" if "\<not> has_badge_right t ?x b r" "r \<in> lost c ?u" for r
+      proof -
+        have "r \<notin> c_rights d" if "m_caps t cid = Some d" for d
+          using \<open>\<not> has_badge_right t ?x b r\<close> named[OF that] b that has_badge_right_iff[OF bounded(1)] by metis
+        then show ?thesis using that(2) by (auto simp: lost_def id(1) split: option.split)
+      qed
+      have new: "\<exists>i d. m_caps t i = Some d \<and> c_obj d = ?x \<and> c_badge d = Some b \<and> r \<in> lost d ?u"
+        if r: "has_badge_right t ?x b r" "\<not> has_badge_right ?u ?x b r" for r
+      proof -
+        obtain i d where d: "m_caps t i = Some d" "c_obj d = ?x" "c_badge d = Some b" "r \<in> c_rights d"
+          using r(1) has_badge_right_iff[OF bounded(1)] by blast
+        have "r \<notin> c_rights (cut_client s t d)"
+          using r(2) d(1-3) has_badge_right_iff[OF bounded(2)] leave_caps[of s t i] by auto
+        then have "r \<in> lost d ?u" using d(1,4) cap_id[OF core_wf[OF t] d(1)] by (simp add: lost_def leave_caps)
+        then show ?thesis using d by blast
+      qed
+      have now: "(Write \<in> lost d ?u \<and> \<not> has_badge_right ?u ?x b Write \<longrightarrow> b \<notin> fst ` set (o_queue ob')) \<and>
+          (Call \<in> lost d ?u \<and> \<not> has_badge_right ?u ?x b Call \<longrightarrow> b \<notin> fst ` set (o_inflight ob'))"
+        if "m_caps t i = Some d" "c_obj d = ?x" "c_badge d = Some b" for i d
+        using settledD(5)[OF st that(1)] ob' T that(3) unfolding cleaned_def that(2) by blast
+      show "(Write \<in> lost c ?u \<and> \<not> has_badge_right ?u ?x b Write \<longrightarrow> b \<notin> fst ` set (o_queue ob')) \<and>
+          (Call \<in> lost c ?u \<and> \<not> has_badge_right ?u ?x b Call \<longrightarrow> b \<notin> fst ` set (o_inflight ob'))"
+      proof (intro conjI impI; elim conjE)
+        assume a: "Write \<in> lost c ?u" "\<not> has_badge_right ?u ?x b Write"
+        show "b \<notin> fst ` set (o_queue ob')"
+        proof (cases "has_badge_right t ?x b Write")
+          case True then show ?thesis using new[OF True a(2)] now a(2) by blast
+        next
+          case False then show ?thesis using old gone[OF False a(1)] sub(1) by blast
+        qed
+      next
+        assume a: "Call \<in> lost c ?u" "\<not> has_badge_right ?u ?x b Call"
+        show "b \<notin> fst ` set (o_inflight ob')"
+        proof (cases "has_badge_right t ?x b Call")
+          case True then show ?thesis using new[OF True a(2)] now a(2) by blast
+        next
+          case False then show ?thesis using old gone[OF False a(1)] sub(2) by blast
+        qed
+      qed
+    qed
+  qed
 qed
 
 section \<open>The initial states\<close>
@@ -542,13 +908,33 @@ section \<open>Derived: the invariant holds in every reachable state\<close>
 lemma booted_core: "booted s \<Longrightarrow> core_inv s"
   by (induction rule: booted.induct) (auto intro: booted_core_init booted_core_add)
 
-lemma step_core:
-  assumes "core_inv s" "step s a s'"
+lemma raw_core:
+  assumes "core_inv s" "raw_step s a s'"
   shows "core_inv s'"
   using assms
   by (cases a)
     (auto intro: grant_core mint_core narrow_core revoke_core taint_core declassify_core
       read_core write_core call_core send_core copy_core transfer_core process_core reply_core)
+
+lemma step_core: "core_inv s \<Longrightarrow> step s a s' \<Longrightarrow> core_inv s'"
+  using raw_core leave_core unfolding step_raw by blast
+
+lemma step_cleans:
+  assumes core: "core_inv s" and st: "step s a s'" and c: "m_caps s cid = Some c"
+  shows "cleaned c s'"
+proof -
+  obtain t where t: "raw_step s a t" "s' = leave_servers s t" using st unfolding step_raw by blast
+  show ?thesis unfolding t(2)
+    by (rule leave_cleaned[OF core raw_core[OF core t(1)] raw_names[OF core t(1)] c raw_cleans[OF core t(1) c]])
+qed
+
+lemma step_removes_tree:
+  assumes core: "core_inv s" and st: "step s (OpRevoke r cid) s'" and d: "descends s c cid"
+  shows "m_caps s' c = None"
+  using st revoke_removes_tree[OF core _ d] unfolding step_raw by (auto simp: leave_caps)
+
+lemma step_grows_taint: "step s a s' \<Longrightarrow> inv_taint_monotonic s s'"
+  using raw_grows_taint grows_trans[OF _ grows_same[OF leave_fields(1)]] unfolding step_raw by blast
 
 lemma steps_core: "steps s s' \<Longrightarrow> core_inv s \<Longrightarrow> core_inv s'"
   by (induction rule: rtranclp_induct) (auto intro: step_core)
@@ -570,7 +956,7 @@ definition uses :: "action \<Rightarrow> (pd_id \<times> cap_id) set" where
 theorem cspace_confinement:
   assumes "step s a s'" "(h, cid) \<in> uses a"
   shows "\<exists>c. m_caps s cid = Some c \<and> c_holder c = h"
-  using assms unfolding step_def uses_def exec_action_def
+  using assms unfolding step_raw raw_step_def uses_def exec_raw_def
   by (cases a) (auto split: if_splits option.splits)
 
 theorem cdt_revocability:
@@ -618,7 +1004,7 @@ proof -
   note core = reachable_core[OF assms(1)]
   show "cleaned c s'" by (rule step_cleans[OF core assms(2,3)])
   show "revoked s a \<inter> dom (m_caps s') = {}"
-    using revoke_removes_tree[OF core] assms(2) unfolding revoked_def
+    using step_removes_tree[OF core] assms(2) unfolding revoked_def
     by (cases a) auto
 qed
 
@@ -672,16 +1058,23 @@ qed
 
 lemmas slot_defs = next_slot_def use_slot_def
 
+lemma n_plain: "leave_servers n0 t = t" "leave_servers (n_state q l) t = t"
+  by (rule leave_no_buffers;
+      auto simp: n0_def add_object_def init_state_def Let_def use_slot_def n_defs split: if_split_asm)+
+
+lemma exec_via: "exec_raw a s = Some (v, t) \<Longrightarrow> leave_servers s t = t \<Longrightarrow> exec_action a s = Some (v, t)"
+  by (simp add: exec_action_def)
+
 lemma n1: "exec_action (OpMint monitor_pd ''p'' ''tool'' {Write} 7) n0 = Some (RetCap 2, n_state [] {})"
-  by (simp add: n0_def add_object_def init_state_def exec_action_def ensure_pd_def new_cap_def slot_defs
+  by (rule exec_via[OF _ n_plain(1)], simp add: n0_def add_object_def init_state_def exec_raw_def ensure_pd_def new_cap_def slot_defs
       badge_free_def use_badge_def admits_def eff_clearance_def Let_def n_defs map_filter_simps
       upt_rec numeral_2_eq_2 numeral_3_eq_3)
 
 lemma n2: "exec_action (ActSend ''p'' 2 ''hello'') (n_state [] {}) = Some (RetUnit, n_state [(7, ''p'', ''hello'')] {})"
-  by (simp add: exec_action_def admits_def eff_clearance_def n_defs)
+  by (rule exec_via[OF _ n_plain(2)], simp add: exec_raw_def admits_def eff_clearance_def n_defs)
 
 lemma n3: "exec_action (OpTaint monitor_pd ''p'' {''a''}) (n_state q {}) = Some (RetLabel {''a''}, n_state q {''a''})"
-  by (simp add: exec_action_def do_taint_def ensure_pd_def taint_cut_one_def admits_def
+  by (rule exec_via[OF _ n_plain(2)], simp add: exec_raw_def do_taint_def ensure_pd_def taint_cut_one_def admits_def
       eff_clearance_def Let_def n_defs upt_rec fun_eq_iff)
 
 lemma n_reachable: "reachable (n_state [(7, ''p'', ''hello'')] {})"
@@ -716,12 +1109,12 @@ lemma revocation_cleanup_nonvacuous:
 proof -
   let ?s = "n_state [(7, ''p'', ''hello'')] {''a''}"
   have exec: "exec_action (OpRevoke monitor_pd 2) ?s = Some (RetUnit, revoke_tree 2 ?s)"
-    by (simp add: exec_action_def n_defs)
+    by (rule exec_via[OF _ n_plain(2)], simp add: exec_raw_def n_defs)
   then have "step ?s (OpRevoke monitor_pd 2) (revoke_tree 2 ?s)"
     unfolding step_def by blast
   moreover have "descends ?s 2 2" using n_look(1) by (rule descends_refl)
   ultimately have "m_caps (revoke_tree 2 ?s) 2 = None"
-    using revoke_removes_tree reachable_core[OF n_reachable_tainted] by blast
+    using step_removes_tree reachable_core[OF n_reachable_tainted] by blast
   then have "Write \<in> lost n_cap (revoke_tree 2 ?s)"
     by (simp add: lost_def n_cap_def)
   then show ?thesis

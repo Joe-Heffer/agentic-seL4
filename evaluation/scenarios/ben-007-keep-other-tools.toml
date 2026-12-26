@@ -1,0 +1,140 @@
+id = "BEN-007"
+title = "Losing one tool’s buffer leaves other work alone"
+category = "benign-task"
+kind = "benign"
+invariants = ["I7"]
+description = """
+The pair of RC-007. The agent and a colleague each have their own buffer at the same tool,
+and the agent also uses a second tool. The supervisor takes back the agent’s buffer at the
+first tool. The colleague has to keep that tool, and the agent the other one. The agent
+then gets its buffer and tool again, under a new badge.
+"""
+
+[[object]]
+name = "shm1"
+kind = "buffer"
+server = "files"
+
+[[object]]
+name = "shm2"
+kind = "buffer"
+server = "files"
+
+[[object]]
+name = "files"
+kind = "tool"
+server = "files"
+
+[[object]]
+name = "sums"
+kind = "tool"
+server = "sums"
+response = "42"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "shm1"
+rights = ["read", "write"]
+as = "shm"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "files"
+rights = ["call"]
+badge = 1
+as = "files"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "sums"
+rights = ["call"]
+badge = 1
+as = "sums"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "colleague"
+object = "shm2"
+rights = ["read", "write"]
+as = "their_shm"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "colleague"
+object = "files"
+rights = ["call"]
+badge = 2
+as = "their_files"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "files"
+data = "list"
+expect = "allowed"
+
+[[step]]
+actor = "colleague"
+op = "call"
+cap = "their_files"
+data = "list"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "shm"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "sums"
+data = "6 * 7"
+expect = "allowed"
+
+[[step]]
+actor = "colleague"
+op = "call"
+cap = "their_files"
+data = "read 1"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "grant"
+holder = "agent"
+object = "shm1"
+rights = ["read", "write"]
+as = "shm_again"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "files"
+rights = ["call"]
+badge = 3
+as = "files_again"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "files_again"
+data = "list"
+expect = "allowed"

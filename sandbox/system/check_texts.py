@@ -74,11 +74,15 @@ supervisor: regrant file-store buf0: status 0, value 7
 agent: buf0 wiped: 0x0
 next client: buf1 intact: 0x6b6f2d6168706c61
 supervisor: revoke file-store buf0 again: status 0, value 0
+next client: calls before losing buf1: tool status 0, value 0xf11e1
 supervisor: revoke file-store buf1: status 0, value 0
+next client: calls after losing buf1: no such capability, kernel error 2
 supervisor: revoke file-store cap for buf0: status 0, value 0
 supervisor: revoke file-store cap for buf1: status 0, value 0
+supervisor: revoke cut-off file-store cap: status 0, value 0
+supervisor: mint again for next client: status 0, value 4
 supervisor: mint code-exec for agent: status 0, value 8
-supervisor: mint code-exec for next client: status 0, value 4
+supervisor: mint code-exec for next client: status 0, value 5
 supervisor: grant code-exec buf0: status 0, value 9
 agent: code-exec runs: tool status 0, value 0x2a
 agent: code-exec fuel limit: tool status 1, value 0x0
@@ -238,7 +242,7 @@ fs: reads from narrow client: 0x5ec4e7
 supervisor: narrow buffer to read only: status 0, value 0
 narrow client: reads after narrow: 0x5ec4e7
 narrow client: writes after narrow: fault at 0x60000000
-supervisor: grant to next client: status 0, value 5
+supervisor: grant to next client: status 0, value 6
 next client: reads: 0x0
 next client: tool cut off on buffer grant: no such capability, kernel error 2
 supervisor: revoke cut-off cap from next client: status 0, value 0
