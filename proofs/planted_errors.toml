@@ -426,7 +426,7 @@ description = "Any domain may hold the capability behind a call"
 file = "Agentic_Flow_System.thy"
 find = 'holds s q x b Call \<longrightarrow> q = p"'
 replace = 'holds s q x b Call \<longrightarrow> q = q"'
-caught_by = "sys_ok_backed"
+caught_by = "sole_backs_own"
 
 [[theory]]
 id = "observer_ignores_objects"
@@ -434,7 +434,7 @@ description = "The observer sees no object"
 file = "Agentic_Flow_System.thy"
 find = '"yobj_view g L s x \<equiv> if g_label g x \<subseteq> L'
 replace = '"yobj_view g L s x \<equiv> if False'
-caught_by = "sanitised_declassification_nonvacuous"
+caught_by = "settle_consistent"
 
 [[theory]]
 id = "release_skips_filter"
