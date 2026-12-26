@@ -67,11 +67,29 @@ The SessionStart hook in `.claude/settings.json` runs `scripts/setup-env.sh`, wh
 
 ## The sandbox image
 
-`make sandbox-check` builds the project’s own system from [`sandbox/`](../sandbox/README.md#the-sandbox-image) with the same container and pinned sources, boots it in QEMU and checks its output against `sandbox/system/check_texts.py`. `make sandbox-simulate` boots it interactively. Build output is in `workspace/sandbox_build/`, and only `pc99` is supported.
+`make sandbox-check` builds the project’s own system from [`sandbox/`](../sandbox/README.md#the-sandbox-image) with the same container and pinned sources, boots it in QEMU and checks its output against `sandbox/system/check_texts.py`. `make sandbox-simulate` boots it interactively. Build output is in `workspace/sandbox_build/`.
 
 `make sandbox-scenarios` builds a second image in `workspace/sandbox-scenarios_build/`, with the same monitor, and runs the [escape scenarios](../evaluation/README.md#results-on-sel4) on it. Once built, all of them take about 4 s with 4 CPUs.
 
 `make sandbox-agent` builds a third image in `workspace/sandbox-agent_build/` and lets a [language model drive the agent](../sandbox/README.md#the-agent-image). With a fixed script as the model it takes about 15 s, including the first build after the sources are fetched. With a hosted model in a cloud session, set `SEL4_CA_BUNDLE` as above, so that the container can reach the proxy.
+
+### On AArch64
+
+`SEL4_PLAT=bcm2711` builds the same three images for the board of the [reference design](spec/sandbox.md#kernel-configuration), a Raspberry Pi 4, and boots them on QEMU’s `raspi4b` machine:
+
+```sh
+SEL4_PLAT=bcm2711 make sandbox-check
+SEL4_PLAT=bcm2711 make sandbox-scenarios
+SEL4_PLAT=bcm2711 make sandbox-agent
+```
+
+The expected output and the recorded scenario results are the same files as for `pc99`. Build output is in `workspace/sandbox-bcm2711_build/` and so on. CI runs both platforms.
+
+* **Kernel.** It has the board and hypervisor setting of `AARCH64_bcm2711_verified.cmake`. It is a debug kernel for 2 GB of memory, which is what QEMU’s machine has, so the seL4 proofs do not cover it.
+* **Interrupts.** QEMU needs `-global arm_gic.has-security-extensions=on`. With hypervisor support, seL4 puts every interrupt in group 1 of the interrupt controller and sets the lowest enable bit. For a non-secure kernel on a controller with security extensions, that bit enables group 1. QEMU’s `raspi4b` has no such extensions, so the bit enables group 0 and no interrupt arrives, not even the timer’s.
+* **Serial ports.** The kernel’s console is the board’s second UART. The line out of the system is the first, a PL011.
+
+Nothing here has run on a board.
 
 ## Pinning the image
 

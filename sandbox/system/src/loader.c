@@ -18,11 +18,13 @@
 #include <vka/object.h>
 #include <vspace/vspace.h>
 
+#include <agentic/arch.h>
 #include <agentic/loader.h>
 #include <agentic/platform.h>
 #include <agentic/serve.h>
 #include <agentic/system.h>
 #include <agentic/tool.h>
+#include <agentic/uart.h>
 
 #define POOL_SIZE (BIT(seL4_PageBits) * 64)
 #define VIRTUAL_POOL_SIZE (BIT(seL4_PageBits) * 512)
@@ -116,6 +118,14 @@ static seL4_CPtr new_frame(void)
     return frame.cptr;
 }
 
+seL4_CPtr agentic_load_memory_at(seL4_Word paddr)
+{
+    vka_object_t frame;
+    int error = vka_alloc_frame_at(&vka, seL4_PageBits, paddr, &frame);
+    ZF_LOGF_IFERR(error, "cannot get the page at 0x%lx", (unsigned long)paddr);
+    return frame.cptr;
+}
+
 static seL4_CPtr copy_frame(seL4_CPtr original)
 {
     seL4_CPtr copy = agentic_load_slot();
@@ -132,17 +142,28 @@ static void *map_for_monitor(seL4_CPtr frame)
     return view;
 }
 
-/* Give a domain a page for good. The monitor cannot take it away. */
-static void map_for_good(agentic_pd_id_t pd, seL4_CPtr original, seL4_Word vaddr,
-                         seL4_CapRights_t rights)
+static void map_page(agentic_pd_id_t pd, seL4_CPtr original, seL4_Word vaddr,
+                     seL4_CapRights_t rights, bool cacheable)
 {
     seL4_CPtr copy = copy_frame(original);
     reservation_t r = vspace_reserve_range_at(&processes[pd].vspace, (void *)vaddr,
-                                              BIT(seL4_PageBits), rights, 1);
+                                              BIT(seL4_PageBits), rights, cacheable);
     ZF_LOGF_IF(r.res == NULL, "address 0x%lx of domain %u is in use", vaddr, pd);
     int error = vspace_map_pages_at_vaddr(&processes[pd].vspace, &copy, NULL, (void *)vaddr, 1,
                                           seL4_PageBits, r);
     ZF_LOGF_IFERR(error, "cannot map a page for domain %u", pd);
+}
+
+/* Give a domain a page for good. The monitor cannot take it away. */
+static void map_for_good(agentic_pd_id_t pd, seL4_CPtr original, seL4_Word vaddr,
+                         seL4_CapRights_t rights)
+{
+    map_page(pd, original, vaddr, rights, true);
+}
+
+void agentic_load_give_memory(agentic_pd_id_t pd, seL4_CPtr frame, seL4_Word vaddr)
+{
+    map_for_good(pd, frame, vaddr, seL4_AllRights);
 }
 
 /* A page that the monitor and a tool server both see. Returns the monitor's view. */
@@ -211,7 +232,7 @@ static void add_frame(agentic_object_id_t object, seL4_CPtr original, agentic_pd
     /* Mapping it once creates the page tables, which stay. */
     int error = sel4utils_map_page_leaky(&vka, vspace_root, frame, (void *)vaddr, seL4_CanRead, 1);
     ZF_LOGF_IFERR(error, "cannot create page tables for a frame");
-    error = seL4_X86_Page_Unmap(frame);
+    error = agentic_arch_unmap(frame);
     ZF_LOGF_IFERR(error, "cannot unmap a frame");
     agentic_plat_set_frame(object, pd, frame, vspace_root, vaddr);
 }
@@ -265,20 +286,64 @@ void agentic_load_sink(agentic_pd_id_t server, agentic_pd_id_t reader)
     tool_pages[server].sink = true;
 }
 
+/* On pc99 the port is a capability to I/O ports, and on Arm a page of device memory. */
+seL4_CPtr agentic_load_uart(void)
+{
+#ifdef CONFIG_ARCH_ARM
+    return agentic_load_memory_at(UART_PADDR);
+#else
+    seL4_CPtr port = agentic_load_slot();
+    int error =
+        seL4_X86_IOPortControl_Issue(seL4_CapIOPortControl, UART_FIRST_PORT, UART_FIRST_PORT + 7,
+                                     seL4_CapInitThreadCNode, port, seL4_WordBits);
+    ZF_LOGF_IFERR(error, "cannot get the serial port");
+    return port;
+#endif
+}
+
+void agentic_load_give_uart(agentic_pd_id_t pd, seL4_Word slot, seL4_CPtr port)
+{
+#ifdef CONFIG_ARCH_ARM
+    (void)slot;
+    map_page(pd, port, UART_VADDR, seL4_AllRights, false);
+#else
+    agentic_load_give(pd, slot, port, seL4_AllRights, 0);
+#endif
+}
+
+seL4_Word agentic_load_view_uart(seL4_CPtr port)
+{
+#ifdef CONFIG_ARCH_ARM
+    seL4_CPtr copy = copy_frame(port);
+    void *view = vspace_map_pages(&vspace, &copy, NULL, seL4_AllRights, 1, seL4_PageBits, 0);
+    ZF_LOGF_IF(view == NULL, "cannot map the serial port for the root task");
+    return (seL4_Word)view;
+#else
+    return port;
+#endif
+}
+
+static seL4_CPtr uart_interrupt(void)
+{
+    seL4_CPtr irq = agentic_load_slot();
+#ifdef CONFIG_ARCH_ARM
+    int error = seL4_IRQControl_GetTrigger(seL4_CapIRQControl, UART_IRQ, 0 /* level */,
+                                           seL4_CapInitThreadCNode, irq, seL4_WordBits);
+#else
+    /* An ISA interrupt: edge triggered and active high. Any free vector will do. */
+    int error = seL4_IRQControl_GetIOAPIC(seL4_CapIRQControl, seL4_CapInitThreadCNode, irq,
+                                          seL4_WordBits, 0, UART_IRQ_PIN, 0, 0, 0);
+#endif
+    ZF_LOGF_IFERR(error, "cannot get the serial port's interrupt");
+    return irq;
+}
+
 void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *image,
                           seL4_CPtr reports)
 {
     vka_object_t events;
-    seL4_CPtr uart = agentic_load_slot(), irq = agentic_load_slot(), signal = agentic_load_slot();
-    int error =
-        seL4_X86_IOPortControl_Issue(seL4_CapIOPortControl, UART_FIRST_PORT, UART_FIRST_PORT + 7,
-                                     seL4_CapInitThreadCNode, uart, seL4_WordBits);
-    ZF_LOGF_IFERR(error, "cannot get the serial port");
-    /* An ISA interrupt: edge triggered and active high. Any free vector will do. */
-    error = seL4_IRQControl_GetIOAPIC(seL4_CapIRQControl, seL4_CapInitThreadCNode, irq,
-                                      seL4_WordBits, 0, UART_IRQ_PIN, 0, 0, 0);
-    ZF_LOGF_IFERR(error, "cannot get the serial port's interrupt");
-    error = vka_alloc_notification(&vka, &events);
+    seL4_CPtr irq = uart_interrupt(), signal = agentic_load_slot();
+    int error = vka_alloc_notification(&vka, &events);
     ZF_LOGF_IFERR(error, "cannot create a notification");
     error = seL4_CNode_Mint(seL4_CapInitThreadCNode, signal, seL4_WordBits, seL4_CapInitThreadCNode,
                             events.cptr, seL4_WordBits, seL4_CanWrite, NETWORK_EVENT_IRQ);
@@ -289,7 +354,7 @@ void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *imag
 
     agentic_load_domain(pd, name, image, AGENTIC_PRIORITY_TOOL, reports, 0);
     agentic_load_give(pd, SLOT_FAULT, reports, seL4_CapRights_new(1, 0, 0, 1), BADGE_FAULT(pd));
-    agentic_load_give(pd, NETWORK_SLOT_UART, uart, seL4_AllRights, 0);
+    agentic_load_give_uart(pd, NETWORK_SLOT_UART, agentic_load_uart());
     agentic_load_give(pd, NETWORK_SLOT_IRQ, irq, seL4_AllRights, 0);
     agentic_load_give(pd, NETWORK_SLOT_EVENTS, events.cptr, seL4_CanRead, 0);
 }

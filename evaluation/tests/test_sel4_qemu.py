@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -41,12 +42,16 @@ class HeaderTests(unittest.TestCase):
     def test_limits_and_addresses(self):
         for text, name in ((SCENARIO_H, "SCENARIO_DOMAINS"), (SCENARIO_H, "SCENARIO_TOOLS"),
                            (SCENARIO_H, "SCENARIO_BUFFERS"), (SCENARIO_H, "SCENARIO_STORES"),
-                           (SCENARIO_H, "SINK_PORT"),
+                           (SCENARIO_H, "SINK_PORT"), (SCENARIO_H, "SINK_PADDR"),
                            (SYSTEM_H, "BUFFER_VADDR"), (SYSTEM_H, "CALL_REFUSED_BY_KERNEL"),
                            (SYSTEM_H, "SLOT_GRANT"), (SYSTEM_H, "SLOT_SEND")):
             self.assertEqual(int(define(text, name), 0), getattr(sq, name), name)
         self.assertEqual(int(define(CORE_H, "AGENTIC_MAX_SLOTS")), sq.MAX_SLOTS)
         self.assertEqual(int(define(SCENARIO_H, "PAYLOAD_WORDS")) * 8, sq.PAYLOAD_BYTES)
+
+    def test_the_oracle_pages(self):
+        self.assertEqual(int(re.search(r"#define SINK_PADDR\(tool\) .*\+ (0x[0-9a-f]+)ul \* \(tool\)", SCENARIO_H)[1], 0),
+                         sq.SINK_SPACING)
 
     def test_programs_and_the_sanitiser(self):
         programs = re.findall(r"^    (PROGRAM_[A-Z_]+),", SCENARIO_H, re.M)
@@ -273,6 +278,22 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(h._clearance({"external": True}), 0)
         self.assertEqual(h._clearance({}), sq.LABEL_ALL)
         self.assertEqual(h._clearance({"clearance": frozenset({"a", "b"})}), 3)
+
+    def test_the_oracle_on_arm_is_a_page_of_guest_memory(self):
+        machine = sq.Machine.__new__(sq.Machine)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sq, "ARM", True):
+            machine.dir = Path(tmp)
+            with open(machine.dir / "ram", "wb") as ram:
+                ram.truncate(sq.SINK_PADDR + 2 * sq.SINK_SPACING)
+                ram.seek(sq.SINK_PADDR + sq.SINK_SPACING)
+                ram.write((3).to_bytes(8, "little") + b"hi\0stale")
+            self.assertEqual(machine.received(0), b"")
+            self.assertEqual(machine.received(1), b"hi\0")
+            with open(machine.dir / "ram", "r+b") as ram:
+                ram.seek(sq.SINK_PADDR)
+                ram.write((sq.PAGE).to_bytes(8, "little"))
+            with self.assertRaises(NotRun):
+                machine.received(0)
 
     def test_every_scenario_that_cannot_run_says_why(self):
         with mock.patch.object(sq, "IMAGES", Path("/nonexistent")):

@@ -78,6 +78,9 @@ enum {
 #define LINK_VADDR 0x60400000ul
 #define NETWORK_LINK_VADDR(n) (LINK_VADDR + 0x2000ul * (n))
 
+/* Where a domain that drives the serial port sees its registers, if they are in memory. */
+#define UART_VADDR 0x60500000ul
+
 /* CSpaces. No domain gets a capability to its own CNode, VSpace or thread. */
 #define CSPACE_BITS 8
 #define SLOT_FAULT 2      /* fixed by sel4utils on kernels without MCS */
@@ -90,16 +93,13 @@ enum {
 #define SLOT_SEND(n) (128 + (n)) /* agent: monitor grants for one-way send, from 1 up */
 
 /* The network domain's CSpace, besides SLOT_FAULT. */
-#define NETWORK_SLOT_UART 8
+#define NETWORK_SLOT_UART 8 /* only where the port is reached through I/O ports */
 #define NETWORK_SLOT_IRQ 9
 #define NETWORK_SLOT_EVENTS 10
 #define NETWORK_SLOT_WAKE(service) (12 + (service))
 /* Badges on its notification. */
 #define NETWORK_EVENT_IRQ 1u
 #define NETWORK_EVENT_LINK(service) (2u << (service))
-/* The second serial port of a PC, and its interrupt line. */
-#define UART_FIRST_PORT 0x2f8
-#define UART_IRQ_PIN 3
 
 /* A tool server's addresses have more bits, which select a slot in its reply
  * CNode. Slot 0 of the root answers to every address below 2^8, which includes

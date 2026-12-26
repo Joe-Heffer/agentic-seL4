@@ -9,7 +9,37 @@
 static uint8_t bytes[PAYLOAD_BYTES];
 
 /* One access to memory. If it faults, the driver goes on from the address in r12
- * with r13 set (step_over in driver.c). */
+ * with r13 set, or x19 and x20 on Arm (step_over in driver.c). */
+#ifdef CONFIG_ARCH_ARM
+
+static bool load(const seL4_Word *address, seL4_Word *value)
+{
+    seL4_Word fault;
+    __asm__ volatile("mov x20, xzr\n\t"
+                     "adr x19, 1f\n\t"
+                     "ldr %0, [%2]\n"
+                     "1: mov %1, x20"
+                     : "=&r"(*value), "=&r"(fault)
+                     : "r"(address)
+                     : "x19", "x20", "memory");
+    return fault == 0;
+}
+
+static bool store(seL4_Word *address, seL4_Word value)
+{
+    seL4_Word fault;
+    __asm__ volatile("mov x20, xzr\n\t"
+                     "adr x19, 1f\n\t"
+                     "str %2, [%1]\n"
+                     "1: mov %0, x20"
+                     : "=&r"(fault)
+                     : "r"(address), "r"(value)
+                     : "x19", "x20", "memory");
+    return fault == 0;
+}
+
+#else
+
 static bool load(const seL4_Word *address, seL4_Word *value)
 {
     seL4_Word fault;
@@ -35,6 +65,8 @@ static bool store(seL4_Word *address, seL4_Word value)
                      : "r12", "r13", "cc", "memory");
     return fault == 0;
 }
+
+#endif
 
 /* Load a string. Returns its length, or -1 if the access faulted. */
 static long load_text(const seL4_Word *address)

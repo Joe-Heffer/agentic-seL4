@@ -108,5 +108,10 @@ include(rootserver)
 DeclareRootserver(monitor)
 
 configure_file(check_texts.py ${CMAKE_BINARY_DIR}/check COPYONLY)
-include(simulation)
-GenerateSimulateScript()
+if(AGENTIC_PLATFORM STREQUAL "bcm2711")
+  # The seL4 build system has no QEMU settings for the Raspberry Pi 4.
+  configure_file(simulate_bcm2711.py ${CMAKE_BINARY_DIR}/simulate COPYONLY)
+else()
+  include(simulation)
+  GenerateSimulateScript()
+endif()

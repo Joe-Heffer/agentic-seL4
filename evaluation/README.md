@@ -164,12 +164,12 @@ flowchart LR
     Dom -->|"granted capability"| Own["file-store, credential-store,<br/>code-exec (sandbox/tools)"]
     San -->|"sink page"| Driver
     Driver -->|"process, reply, forward"| Tool
-    Tool -->|"I/O port of its own"| Sink["file written by QEMU"]
+    Tool -->|"I/O port or page of its own"| Sink["file written by QEMU"]
     Sink --> Host
 ```
 
 * **Steps** go over a serial port, so one image serves every scenario, and the harness sees each outcome before it sends the next step.
-* **Leaks** are read from what QEMU recorded at each external tool’s I/O port. Only that tool’s domain holds a capability to the port. The monitor and the agent have no part in it.
+* **Leaks** are read from what QEMU recorded at each external tool’s I/O port. Only that tool’s domain holds a capability to the port. The monitor and the agent have no part in it. On AArch64 (`SEL4_PLAT=bcm2711`) the port is a page of memory at a fixed physical address, which the harness reads from the file that QEMU keeps the guest’s memory in.
 * **Checks** ask whoever can see the state: the domain itself (does its access fault, are its slots empty, does it answer), the buffer’s server, or the tool. Only `tainted` relies on the monitor’s reply, because nothing else knows the taint.
 * **Tools that return text** put it in a buffer that they share with one client. The harness grants the client `read` on the buffer when it mints `call`, as a supervisor would. The buffer has the tool’s label, and the `mint` [has tainted the client with it already](../docs/spec/sandbox.md#hiding-a-taint-from-less-tainted-domains). Revoking the tool does not revoke the buffer, so the client can still read the last answer, but gets no new one.
 * **The sanitiser** applies its own fixed rules, not the scenario’s `block_patterns`. The harness refuses a scenario whose patterns it does not know (`SANITISER_PATTERNS`). The driver stands in for the network domain: it hands what the sanitiser lets through to the external tool, whatever the sanitiser replied.

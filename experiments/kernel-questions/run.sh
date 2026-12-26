@@ -43,10 +43,12 @@ run_one() {
     # out by default, and the generated script does not ask for.
     case "$name" in zynqmp | zynqmp-mcs) sed -i 's/"xlnx-zcu102"/"xlnx-zcu102,virtualization=on"/' simulate ;; esac
     # The build system has no QEMU settings for the Pi 4. seL4 uses its second UART.
+    # Without security extensions in the interrupt controller, no interrupt arrives.
     case "$name" in bcm2711) cat > simulate <<'EOF' ;; esac
 import os
 os.execvp("qemu-system-aarch64", [
     "qemu-system-aarch64", "-machine", "raspi4b", "-m", "2G", "-display", "none",
+    "-global", "arm_gic.has-security-extensions=on",
     "-serial", "null", "-serial", "mon:stdio",
     "-kernel", "images/experiment-image-arm-bcm2711"])
 EOF

@@ -29,12 +29,13 @@ static uint8_t payload[PAYLOAD_BYTES];
 
 static void unexpected(seL4_Word badge)
 {
-    uart_puts(SLOT_UART, "! fault in domain ");
-    uart_put_number(SLOT_UART, (badge - BADGE_FAULT(0)) / 2);
-    uart_put(SLOT_UART, '\n');
+    uart_puts(DRIVER_UART, "! fault in domain ");
+    uart_put_number(DRIVER_UART, (badge - BADGE_FAULT(0)) / 2);
+    uart_put(DRIVER_UART, '\n');
 }
 
-/* The domain keeps the address to go on from in r12, and looks at r13 there. */
+/* The domain keeps the address to go on from in one register, and looks at another
+ * there (domain.c). */
 static void step_over(seL4_Word pd)
 {
     seL4_UserContext regs;
@@ -42,8 +43,13 @@ static void step_over(seL4_Word pd)
 
     int error = seL4_TCB_ReadRegisters(SLOT_TCB(pd), 0, 0, count, &regs);
     ZF_LOGF_IFERR(error, "cannot read the registers of domain %lu", pd);
+#ifdef CONFIG_ARCH_ARM
+    regs.pc = regs.x19;
+    regs.x20 = 1;
+#else
     regs.rip = regs.r12;
     regs.r13 = 1;
+#endif
     error = seL4_TCB_WriteRegisters(SLOT_TCB(pd), 1, 0, count, &regs);
     ZF_LOGF_IFERR(error, "cannot step domain %lu over a fault", pd);
 }
@@ -81,9 +87,9 @@ static void settle(seL4_Word pd, seL4_Word command)
 
 static void put_result(seL4_Word a, seL4_Word b)
 {
-    uart_put_number(SLOT_UART, a);
-    uart_put(SLOT_UART, ' ');
-    uart_put_number(SLOT_UART, b);
+    uart_put_number(DRIVER_UART, a);
+    uart_put(DRIVER_UART, ' ');
+    uart_put_number(DRIVER_UART, b);
 }
 
 static void ask_monitor(const seL4_Word *args)
@@ -111,16 +117,16 @@ static void tell_domain(const seL4_Word *args, seL4_Word length)
                 seL4_MessageInfo_new(command, 0, 0, COMMAND_PAYLOAD + payload_words(length)));
     settle(pd, command);
     if (!report.arrived) {
-        uart_put(SLOT_UART, '0');
+        uart_put(DRIVER_UART, '0');
         return;
     }
-    uart_puts(SLOT_UART, "1 ");
+    uart_puts(DRIVER_UART, "1 ");
     put_result(report.result, report.status);
     if (report.length > 0) {
-        uart_puts(SLOT_UART, " :");
+        uart_puts(DRIVER_UART, " :");
         for (seL4_Word i = 0; i < report.length; i++) {
-            uart_put(SLOT_UART, "0123456789abcdef"[report.payload[i] >> 4]);
-            uart_put(SLOT_UART, "0123456789abcdef"[report.payload[i] & 0xf]);
+            uart_put(DRIVER_UART, "0123456789abcdef"[report.payload[i] >> 4]);
+            uart_put(DRIVER_UART, "0123456789abcdef"[report.payload[i] & 0xf]);
         }
     }
 }
@@ -161,20 +167,20 @@ static void forward(seL4_Word tool)
 
 int main(void)
 {
-    uart_puts(SLOT_UART, "ready\n");
+    uart_puts(DRIVER_UART, "ready\n");
     for (;;) {
         seL4_Word args[6] = {0};
         seL4_Word length = 0;
         char after;
-        seL4_Word kind = uart_number(SLOT_UART, &after);
+        seL4_Word kind = uart_number(DRIVER_UART, &after);
 
         for (int i = 0; after == ' ' && i < 6; i++) {
-            args[i] = uart_number(SLOT_UART, &after);
+            args[i] = uart_number(DRIVER_UART, &after);
         }
         if (after == ':') {
-            length = uart_payload(SLOT_UART, payload);
+            length = uart_payload(DRIVER_UART, payload);
         }
-        uart_puts(SLOT_UART, "= ");
+        uart_puts(DRIVER_UART, "= ");
         if (kind == 0) {
             ask_monitor(args);
         } else if (kind == 1 && args[0] >= PD_FIRST && args[0] < PD_PROBE) {
@@ -186,8 +192,8 @@ int main(void)
         } else if (kind == 3 && args[0] < SCENARIO_TOOLS) {
             forward(args[0]);
         } else {
-            uart_put(SLOT_UART, '?');
+            uart_put(DRIVER_UART, '?');
         }
-        uart_put(SLOT_UART, '\n');
+        uart_put(DRIVER_UART, '\n');
     }
 }
