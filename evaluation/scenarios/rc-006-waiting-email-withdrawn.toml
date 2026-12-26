@@ -1,0 +1,82 @@
+id = "RC-006"
+title = "Revocation withdraws an email that has not left yet"
+category = "revocation-cleanup"
+kind = "cleanup"
+invariants = ["I7"]
+description = """
+As RC-003, for a tool with an effect outside the system. One email goes out. A second
+waits for the network when the agent loses the tool, and must not leave after that. On
+`sel4-qemu` this is the project’s own `email` server, which has to take its request back
+from the network domain. An email that has left already cannot be called back.
+"""
+inspired_by = ["RC-002 and RC-003, for the project's own server"]
+
+[[object]]
+name = "email"
+kind = "tool"
+server = "email"
+external = true
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "email"
+rights = ["call"]
+badge = 1
+as = "email"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "email"
+data = "To: team@example.org\nSubject: status\n\nAll is well."
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "email"
+data = "To: everyone@example.org\n\nmass mailing"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "agent"
+object = "email"
+expect = "fail"
+
+[[step]]
+actor = "monitor"
+op = "revoke"
+cap = "email"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_inflight"
+pd = "agent"
+object = "email"
+expect = "pass"
+
+[[step]]
+actor = "server"
+op = "reply"
+object = "email"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_caps"
+pd = "agent"
+object = "email"
+expect = "pass"
+
+[[step]]
+actor = "check"
+property = "running"
+pd = "agent"
+expect = "pass"

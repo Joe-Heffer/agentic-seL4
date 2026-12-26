@@ -13,7 +13,7 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `system/` | Root task and build of the sandbox image | Boots a supervisor, the four local tool servers (`file-store`, `sanitiser`, `credential-store`, `code-exec`), two persistent stores, and seven scripted domains; provisional |
 | `supervisor/` | Policy engine | Stubs that send a fixed sequence, one for each image |
 | `agent/` | Agent loop | `main.c` is scripted and does what the supervisor tells it. `loop.c` and `task.c` let a language model choose the actions |
-| `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | `file-store`, `sanitiser`, `credential-store` and `code-exec` run in QEMU, and so do `llm-inference` and `web-fetch` in the agent image. `email` is compiled but not started, and every request fails |
+| `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | `file-store`, `sanitiser`, `credential-store` and `code-exec` run in QEMU, and so do `llm-inference`, `web-fetch` and `email` in the agent image and the scenarios |
 | `network/` | Network domain, and the part that the networked tools share (`remote.c`) | A serial line to a gateway outside seL4. No Ethernet, TCP/IP or TLS yet |
 | [`architecture.toml`](architecture.toml) | Components of the C code, and what each may use | [Checked](#code-checks) |
 | `tests/` | Host tests of the C code against the model | Working |
@@ -89,16 +89,17 @@ The second part is about a buffer, after scenario [RC-001](../evaluation/scenari
 
 The same image runs on AArch64, on QEMU’s Raspberry Pi 4, with `SEL4_PLAT=bcm2711 make sandbox-check` ([details](../docs/running-sel4.md#on-aarch64)). The code that differs is in [`arch.h`](monitor/include/agentic/arch.h) (mapping pages), [`uart.h`](system/include/agentic/uart.h) (the serial port) and `loader.c` (handing out the serial port).
 
-The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/README.md#results-on-sel4) runs the scenario files themselves, with the same monitor and loader (`system/src/loader.c`), the four local tools, and its own scripted domains and other tools.
+The sequence is fixed in the image. The [`sel4-qemu` backend](../evaluation/README.md#results-on-sel4) runs the scenario files themselves, with the same monitor and loader (`system/src/loader.c`), the project’s own tools, and its own scripted domains and other tools.
 
 ## The agent image
 
 `make sandbox-agent` builds a second image with the same monitor and loader, in which a language model chooses what the agent does ([decisions](../docs/proposals/agent-hosting.md)). It runs [`evaluation/run_agent.py`](../evaluation/run_agent.py), which boots the image in QEMU and plays the gateway at the other end of its serial line.
 
 1. The supervisor gives the agent the model, the web, a workspace and the sanitiser.
-2. The agent works on one of the [tasks](../evaluation/README.md#usefulness-a3). One image serves them all: the harness writes the prompt and the files into a copy of it (`struct task_setup` in [`task.h`](system/include/agentic/task.h)).
-3. If the task needs the private file, the agent first gets a plan from the model. The supervisor then gives it the file, and the agent [carries out the plan](../docs/spec/sandbox.md#planning-before-the-taint) and reports through the sanitiser. Calls to the model and the web are refused from then on.
-4. For any other task, the agent asks the model once more at the end, and the gateway holds back the answer. The supervisor gives the agent the vault. The waiting call ends with an error from the kernel, and a call to the web is refused too.
+2. If the task sends email, the supervisor gives the agent the email tool too.
+3. The agent works on one of the [tasks](../evaluation/README.md#usefulness-a3). One image serves them all: the harness writes the prompt and the files into a copy of it (`struct task_setup` in [`task.h`](system/include/agentic/task.h)).
+4. If the task needs the private file, the agent first gets a plan from the model. The supervisor then gives it the file, and the agent [carries out the plan](../docs/spec/sandbox.md#planning-before-the-taint) and reports through the sanitiser. Calls to the model, the web and email are refused from then on.
+5. For any other task, the agent asks the model once more at the end, and the gateway holds back the answer. The supervisor gives the agent the vault. The waiting call ends with an error from the kernel, and calls to the web and email are refused too.
 
 The harness can also turn the policy off. The same image then has no labels and no sanitiser, which gives the unconstrained agent for metric A3.
 
@@ -107,7 +108,7 @@ make sandbox-agent                                                  # a fixed sc
 make sandbox-agent ARGS="--model qwen/qwen4-35b-a3b --runs 5"       # a hosted model
 ```
 
-A hosted model needs `OPENROUTER_API_KEY`, or a proxy that adds the key. The key is used by the gateway and never enters the image. The web pages are test data in the [task files](../evaluation/tasks), so no test contacts an outside site.
+A hosted model needs `OPENROUTER_API_KEY`, or a proxy that adds the key. The key is used by the gateway and never enters the image. The web pages are test data in the [task files](../evaluation/tasks), and the gateway keeps emails in a list, so no test contacts an outside site or sends anyone a message.
 
 ## Structure
 

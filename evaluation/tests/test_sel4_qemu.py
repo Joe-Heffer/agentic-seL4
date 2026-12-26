@@ -55,7 +55,13 @@ class HeaderTests(unittest.TestCase):
 
     def test_programs_and_the_sanitiser(self):
         programs = re.findall(r"^    (PROGRAM_[A-Z_]+),", SCENARIO_H, re.M)
-        self.assertEqual([getattr(sq, name) for name in programs], [0, 1, 2, 3, 4])
+        self.assertEqual([getattr(sq, name) for name in programs], list(range(8)))
+        link = (ROOT / "sandbox/tools/include/agentic/link.h").read_text(encoding="utf-8")
+        services = re.findall(r"^    AGENTIC_LINK_([A-Z]+),", link, re.M)
+        self.assertEqual([services[n] for n in sq.NETWORKED.values()], ["INFERENCE", "WEB", "EMAIL"])
+        # The image works out the service from the program.
+        self.assertEqual([sq.PROGRAMS[name] - sq.PROGRAM_LLM_INFERENCE for name in sq.NETWORKED],
+                         list(sq.NETWORKED.values()))
         for header, names in (("file_store", ["FILE_BUF_READ"]), ("credential_store", ["CRED_GET"]),
                               ("code_exec", ["EXEC_RUN", "EXEC_RUN_WAIT", "EXEC_STEP", "EXEC_WAITING"])):
             text = (ROOT / f"sandbox/tools/include/agentic/{header}.h").read_text(encoding="utf-8")
@@ -234,6 +240,36 @@ class OutcomeTests(unittest.TestCase):
         for waiting, outcome in (("= 0 1", "allowed"), ("= 0 0", "denied")):
             h = harness(AWAKE, "= 1 0 0", AWAKE, "= 0", waiting, objects=[ex])
             self.assertEqual(h.perform(step, caps, {})[0], outcome)
+
+    def test_networked_servers(self):
+        web = {"name": "web", "kind": "tool", "server": "web-fetch", "external": True, "response": "hi"}
+        caps = {"web": sq.Cap("agent", 1, "web", 1)}
+        step = {"actor": "agent", "op": "call", "cap": "web", "data": "http://a"}
+        stored = (AWAKE, "= 1 0 0", AWAKE)
+        for answers, outcome in ((("= 0", "= 1 1 0 0", "= 1 0 0 :6869"), "allowed"),
+                                 (("= 0", "= 1 1 0 2"), "denied"),    # the tool failed
+                                 (("= 0", "= 0 0"), "denied"),        # nothing on the link, no reply
+                                 (("= 1 0 1", "= 0 0"), "denied"),    # the tool refused it
+                                 (("= 1 0 3ea", "= 0 0"), "denied")): # the kernel did
+            h = harness(*stored, *answers, objects=[web])
+            self.assertEqual(h.perform(step, caps, {})[0], outcome, answers)
+            self.assertIn((4, 0, 1, sq.PD_FIRST, sq.DO_CALL), h.machine.requests)
+        # The call is tried even if the buffer is gone.
+        h = harness(AWAKE, "= 1 0 1", AWAKE, "= 1 0 3ea", "= 0 0", objects=[web])
+        self.assertEqual(h.perform(step, caps, {})[0], "denied")
+        for waiting, outcome in (("= 0 1", "allowed"), ("= 0 0", "denied")):
+            self.assertEqual(harness(*stored, "= 0", waiting, objects=[web]).perform(
+                step | {"hold": True}, caps, {})[0], outcome)
+        for left, outcome in (("= 1 0", "allowed"), ("= 0 0", "denied")):
+            self.assertEqual(harness(*stored, "= 1 0 0", left, objects=[web]).perform(
+                step | {"op": "send"}, caps, {})[0], outcome)
+
+    def test_networked_servers_that_the_image_cannot_hold(self):
+        email = {"name": "email", "kind": "tool", "server": "email", "external": True}
+        for objects in ([email | {"external": False}], [email, email | {"name": "other"}]):
+            with self.assertRaises(StepNotRun):
+                harness(objects=objects).perform({"actor": "monitor", "op": "mint", "holder": "agent", "object": "email",
+                                                  "rights": ["call"], "badge": 1}, {}, {})
 
     def test_a_sanitiser_buffer_must_not_raise_a_taint(self):
         step = {"actor": "monitor", "op": "declassify", "holder": "agent", "object": "out", "badge": 1}

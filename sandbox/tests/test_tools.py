@@ -48,7 +48,7 @@ class Server:
 
     def __init__(self, source, out):
         source = Path(source)
-        extra = [str(REMOTE)] if source.parent.name in ("llm-inference", "web-fetch") else []
+        extra = [str(REMOTE)] if source.parent.name in ("llm-inference", "web-fetch", "email") else []
         subprocess.run([CC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
                         f"-I{TOOLS / 'include'}", f"-I{ROOT / 'sandbox/monitor/include'}",
                         str(source), str(TOOLS / "common" / "dispatch.c"), *extra, "-o", str(out)], check=True)

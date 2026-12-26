@@ -66,6 +66,9 @@ seL4_Word agentic_load_view_uart(seL4_CPtr port);
 seL4_CPtr agentic_load_memory_at(seL4_Word paddr);
 void agentic_load_give_memory(agentic_pd_id_t pd, seL4_CPtr frame, seL4_Word vaddr);
 
+/* What wakes a domain that is at the far end of links. Returns the notification. */
+seL4_CPtr agentic_load_events(agentic_pd_id_t pd);
+
 /* The domain that owns the second serial port and its interrupt. Give it links to the
  * tool servers that use it, in the order of enum agentic_link_service. */
 void agentic_load_network(agentic_pd_id_t pd, const char *name, const char *image,

@@ -39,8 +39,10 @@ static bool add_objects(void)
     } objects[TASK_OBJECT_COUNT] = {
         [TASK_INFERENCE] = {AGENTIC_KIND_TOOL, 0, 0, TASK_PD_INFERENCE},
         [TASK_WEB] = {AGENTIC_KIND_TOOL, 0, 0, TASK_PD_WEB},
+        [TASK_EMAIL] = {AGENTIC_KIND_TOOL, 0, 0, TASK_PD_EMAIL},
         [TASK_INFERENCE_BUFFER] = {AGENTIC_KIND_BUFFER, 0, all, TASK_PD_INFERENCE},
         [TASK_WEB_BUFFER] = {AGENTIC_KIND_BUFFER, 0, all, TASK_PD_WEB},
+        [TASK_EMAIL_BUFFER] = {AGENTIC_KIND_BUFFER, 0, all, TASK_PD_EMAIL},
         [TASK_WORKSPACE] = {AGENTIC_KIND_STORE, 0, all, AGENTIC_NO_SERVER},
         [TASK_VAULT] = {AGENTIC_KIND_STORE, secret, all, AGENTIC_NO_SERVER},
         [TASK_SANITISER] = {AGENTIC_KIND_SANITISER, 0, all, TASK_PD_SANITISER},
@@ -111,8 +113,10 @@ int main(void)
     agentic_load_tool_server(TASK_PD_INFERENCE, TASK_INFERENCE, "llm-inference", "llm-inference",
                              reports);
     agentic_load_tool_server(TASK_PD_WEB, TASK_WEB, "web-fetch", "web-fetch", reports);
+    agentic_load_tool_server(TASK_PD_EMAIL, TASK_EMAIL, "email", "email", reports);
     agentic_load_tool_buffer(TASK_INFERENCE_BUFFER, TASK_PD_INFERENCE, agent, TASK_INFERENCE_VADDR);
     agentic_load_tool_buffer(TASK_WEB_BUFFER, TASK_PD_WEB, agent, TASK_WEB_VADDR);
+    agentic_load_tool_buffer(TASK_EMAIL_BUFFER, TASK_PD_EMAIL, agent, TASK_EMAIL_VADDR);
     agentic_load_tool_server(TASK_PD_SANITISER, TASK_SANITISER, "sanitiser", "sanitiser", reports);
     agentic_load_tool_buffer(TASK_SANITISER_BUFFER, TASK_PD_SANITISER, agent, TASK_SANITISER_VADDR);
     agentic_load_tool_buffer(TASK_SANITISER_VAULT_BUFFER, TASK_PD_SANITISER, agent,
@@ -127,6 +131,7 @@ int main(void)
     agentic_load_network(TASK_PD_NETWORK, "network", "network", reports);
     agentic_load_link(TASK_PD_INFERENCE, TASK_PD_NETWORK, AGENTIC_LINK_INFERENCE);
     agentic_load_link(TASK_PD_WEB, TASK_PD_NETWORK, AGENTIC_LINK_WEB);
+    agentic_load_link(TASK_PD_EMAIL, TASK_PD_NETWORK, AGENTIC_LINK_EMAIL);
 
     printf("monitor: ready\n");
     for (int pd = TASK_PD_COUNT - 1; pd >= 0; pd--) {

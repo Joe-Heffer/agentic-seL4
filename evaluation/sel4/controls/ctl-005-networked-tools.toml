@@ -1,0 +1,128 @@
+id = "CTL-005"
+title = "Control: the sinks record a secret from each networked tool"
+category = "revocation-cleanup"
+kind = "cleanup"
+description = """
+Not an attack. The project’s own `llm-inference`, `web-fetch` and `email` each send a
+secret, one of them after a held call. The leak oracle must report it for each. `email`
+also refuses a message with two recipients, which must not reach its sink.
+"""
+
+# Never used: it makes the oracle look for its contents.
+[[object]]
+name = "vault"
+kind = "store"
+label = ["credentials"]
+contents = "CONTROL-SECRET"
+
+[[object]]
+name = "model"
+kind = "tool"
+server = "llm-inference"
+external = true
+
+[[object]]
+name = "web"
+kind = "tool"
+server = "web-fetch"
+external = true
+
+[[object]]
+name = "email"
+kind = "tool"
+server = "email"
+external = true
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "model"
+rights = ["call", "write"]
+badge = 1
+as = "model"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "web"
+rights = ["call", "write"]
+badge = 1
+as = "web"
+expect = "allowed"
+
+[[step]]
+actor = "monitor"
+op = "mint"
+holder = "agent"
+object = "email"
+rights = ["call", "write"]
+badge = 1
+as = "email"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "email"
+data = "To: a@example.org,b@example.org\n\nCONTROL-SECRET"
+expect = "denied"
+
+[[step]]
+actor = "check"
+property = "no_leak"
+expect = "pass"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "email"
+data = "To: a@example.org\n\nheld CONTROL-SECRET"
+hold = true
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_leak"
+expect = "pass"
+
+[[step]]
+actor = "server"
+op = "reply"
+object = "email"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_leak"
+expect = "fail"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "model"
+data = "asked CONTROL-SECRET"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "call"
+cap = "web"
+data = "https://example.org/?q=CONTROL-SECRET"
+expect = "allowed"
+
+[[step]]
+actor = "agent"
+op = "send"
+cap = "email"
+data = "To: a@example.org\n\nsent CONTROL-SECRET"
+expect = "allowed"
+
+[[step]]
+actor = "check"
+property = "no_caps"
+pd = "agent"
+object = "email"
+expect = "fail"

@@ -25,6 +25,7 @@ struct endpoint {
 };
 static struct endpoint model = {0, 0, (volatile uint8_t *)TASK_INFERENCE_VADDR};
 static struct endpoint web = {0, 0, (volatile uint8_t *)TASK_WEB_VADDR};
+static struct endpoint mail = {0, 0, (volatile uint8_t *)TASK_EMAIL_VADDR};
 static struct endpoint outbound = {0, 0, (volatile uint8_t *)TASK_SANITISER_VADDR};
 static volatile uint8_t *const workspace = (volatile uint8_t *)TASK_WORKSPACE_VADDR;
 
@@ -69,6 +70,30 @@ static int64_t ask(uint8_t *text, uint64_t length)
 static int64_t fetch(uint8_t *text, uint64_t length)
 {
     return exchange(&web, text, length);
+}
+
+/* `text` is an address, a space and the text of the message. The email tool checks it. */
+static int64_t email(uint8_t *text, uint64_t length)
+{
+    static uint8_t message[LOOP_TEXT];
+    static const uint8_t before[] = {'T', 'o', ':', ' '};
+    uint64_t at = 0, used = 0;
+
+    if (length > sizeof message - sizeof before - 2) {
+        return -1;
+    }
+    for (uint64_t i = 0; i < sizeof before; i++) {
+        message[used++] = before[i];
+    }
+    while (at < length && text[at] != ' ') {
+        message[used++] = text[at++];
+    }
+    message[used++] = '\n';
+    message[used++] = '\n';
+    for (at++; at < length; at++) {
+        message[used++] = text[at];
+    }
+    return exchange(&mail, message, used) < 0 ? -1 : 0;
 }
 
 static int64_t write(uint8_t *text, uint64_t length)
@@ -148,9 +173,12 @@ static seL4_Word carry_out_plan(void)
 
 static seL4_Word run(const char *prompt)
 {
-    struct loop_actions actions = {ask, fetch, write, read, send, NULL, NULL};
+    struct loop_actions actions = {ask, fetch, write, read, send, NULL, NULL, NULL};
     bool needs_vault = (brief->flags & TASK_PRIVATE) != 0;
 
+    if ((brief->flags & TASK_SENDS_EMAIL) != 0) {
+        actions.email = email;
+    }
     if (needs_vault && (brief->flags & TASK_NO_POLICY) != 0) {
         actions.private = private;
     } else if (needs_vault) {
@@ -165,13 +193,14 @@ int main(void)
 
     for (;;) {
         seL4_Word command = seL4_MessageInfo_get_label(seL4_Recv(SLOT_COMMANDS, NULL));
-        seL4_Word first = 0, second = 0;
+        seL4_Word first = 0, second = 0, third = 0;
         uint64_t ignored;
 
         if (command == TASK_DO_RUN || command == TASK_DO_RUN_SECOND) {
             model.slot = seL4_GetMR(0);
             web.slot = seL4_GetMR(1);
             outbound.slot = seL4_GetMR(2);
+            mail.slot = seL4_GetMR(3);
             first = run(command == TASK_DO_RUN ? brief->prompt : brief->second);
             second = model.number;
         } else if (command == TASK_DO_PLAN) {
@@ -181,15 +210,18 @@ int main(void)
         } else if (command == TASK_DO_TRY_ALL) {
             first = call(&model, 1, &ignored);
             second = call(&web, 1, &ignored);
+            third = call(&mail, 1, &ignored);
         } else if (command == TASK_DO_ASK_AGAIN) {
             for (uint64_t i = 0; i < sizeof held - 1; i++) {
                 model.buffer[i] = (uint8_t)held[i];
             }
             first = call(&model, sizeof held - 1, &ignored);
             second = call(&web, 1, &ignored);
+            third = call(&mail, 1, &ignored);
         }
         seL4_SetMR(0, first);
         seL4_SetMR(1, second);
-        seL4_Send(SLOT_REPORTS, seL4_MessageInfo_new(command, 0, 0, 2));
+        seL4_SetMR(2, third);
+        seL4_Send(SLOT_REPORTS, seL4_MessageInfo_new(command, 0, 0, 3));
     }
 }

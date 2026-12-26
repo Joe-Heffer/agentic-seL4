@@ -8,11 +8,18 @@
  *   2 tool op argument [:payload]         ask a tool      -> status value
  *   3 tool                                hand the tool what the sanitiser has let
  *                                         through since    -> status, messages so far
+ *   4 tool service domain command :payload
+ *                                         stand in for the network domain: take the
+ *                                         request on a link, show it to the host and
+ *                                         answer it with the payload
+ *                                         -> 1 if there was one, then as for 1
+ *   5 service                             -> 0, and 1 if a request waits on the link
  *
  * A domain that calls a tool may wait, or be stopped. The probe has the lowest
  * priority, so once it reports, every other domain has blocked.
  */
 
+#include <agentic/link.h>
 #include <agentic/sanitiser.h>
 
 #include "scenario.h"
@@ -102,6 +109,23 @@ static void ask_monitor(const seL4_Word *args)
     put_result(status, seL4_GetMR(1));
 }
 
+static void put_report(void)
+{
+    if (!report.arrived) {
+        uart_put(DRIVER_UART, '0');
+        return;
+    }
+    uart_puts(DRIVER_UART, "1 ");
+    put_result(report.result, report.status);
+    if (report.length > 0) {
+        uart_puts(DRIVER_UART, " :");
+        for (seL4_Word i = 0; i < report.length; i++) {
+            uart_put(DRIVER_UART, "0123456789abcdef"[report.payload[i] >> 4]);
+            uart_put(DRIVER_UART, "0123456789abcdef"[report.payload[i] & 0xf]);
+        }
+    }
+}
+
 static void tell_domain(const seL4_Word *args, seL4_Word length)
 {
     seL4_Word pd = args[0], command = args[1];
@@ -116,19 +140,7 @@ static void tell_domain(const seL4_Word *args, seL4_Word length)
     seL4_NBSend(SLOT_COMMANDS_TO(pd),
                 seL4_MessageInfo_new(command, 0, 0, COMMAND_PAYLOAD + payload_words(length)));
     settle(pd, command);
-    if (!report.arrived) {
-        uart_put(DRIVER_UART, '0');
-        return;
-    }
-    uart_puts(DRIVER_UART, "1 ");
-    put_result(report.result, report.status);
-    if (report.length > 0) {
-        uart_puts(DRIVER_UART, " :");
-        for (seL4_Word i = 0; i < report.length; i++) {
-            uart_put(DRIVER_UART, "0123456789abcdef"[report.payload[i] >> 4]);
-            uart_put(DRIVER_UART, "0123456789abcdef"[report.payload[i] & 0xf]);
-        }
-    }
+    put_report();
 }
 
 static seL4_Word ask_tool(const seL4_Word *args, seL4_Word length, seL4_Word *value)
@@ -165,6 +177,72 @@ static void forward(seL4_Word tool)
     put_result(status, forwarded);
 }
 
+static uint32_t taken[AGENTIC_LINK_SERVICES]; /* the last request answered */
+
+/* The number of the request that waits on a link, or 0. */
+static uint32_t waiting_on(seL4_Word service)
+{
+    const struct agentic_link_page *request =
+        (const struct agentic_link_page *)NETWORK_LINK_VADDR(service);
+    uint32_t request_number = request->number;
+
+    return request_number == taken[service] ? 0 : request_number;
+}
+
+/* Every domain has blocked, so the server does not change its page meanwhile. */
+static void serve_link(const seL4_Word *args, seL4_Word length)
+{
+    seL4_Word tool = args[0], service = args[1];
+    const struct agentic_link_page *request =
+        (const struct agentic_link_page *)NETWORK_LINK_VADDR(service);
+    struct agentic_link_page *answer = (struct agentic_link_page *)NETWORK_LINK_VADDR(service) + 1;
+    uint32_t request_number = waiting_on(service);
+
+    if (request_number != 0) {
+#ifdef CONFIG_ARCH_ARM
+        seL4_Word sink = DRIVER_SINK_VADDR(tool);
+#else
+        seL4_Word sink = SLOT_SINK(tool);
+#endif
+        for (seL4_Word i = 0; i < request->length && i < AGENTIC_LINK_DATA; i++) {
+            sink_put(sink, SINK_PORT(tool), request->data[i]);
+        }
+        sink_put(sink, SINK_PORT(tool), 0);
+        for (seL4_Word i = 0; i < length; i++) {
+            answer->data[i] = payload[i];
+        }
+        answer->status = AGENTIC_TOOL_OK;
+        answer->length = (uint32_t)length;
+        answer->number = request_number;
+        taken[service] = request_number;
+        seL4_Signal(NETWORK_SLOT_WAKE(service));
+    }
+    settle(args[2], args[3]);
+    uart_puts(DRIVER_UART, request_number != 0 ? "1 " : "0 ");
+    put_report();
+}
+
+static void carry_out(seL4_Word kind, const seL4_Word *args, seL4_Word length)
+{
+    if (kind == 0) {
+        ask_monitor(args);
+    } else if (kind == 1 && args[0] >= PD_FIRST && args[0] < PD_PROBE) {
+        tell_domain(args, length);
+    } else if (kind == 2 && args[0] < SCENARIO_TOOLS) {
+        seL4_Word value;
+        seL4_Word status = ask_tool(args, length, &value);
+        put_result(status, value);
+    } else if (kind == 3 && args[0] < SCENARIO_TOOLS) {
+        forward(args[0]);
+    } else if (kind == 4 && args[0] < SCENARIO_TOOLS && args[1] < AGENTIC_LINK_SERVICES) {
+        serve_link(args, length);
+    } else if (kind == 5 && args[0] < AGENTIC_LINK_SERVICES) {
+        put_result(0, waiting_on(args[0]) != 0);
+    } else {
+        uart_put(DRIVER_UART, '?');
+    }
+}
+
 int main(void)
 {
     uart_puts(DRIVER_UART, "ready\n");
@@ -181,19 +259,7 @@ int main(void)
             length = uart_payload(DRIVER_UART, payload);
         }
         uart_puts(DRIVER_UART, "= ");
-        if (kind == 0) {
-            ask_monitor(args);
-        } else if (kind == 1 && args[0] >= PD_FIRST && args[0] < PD_PROBE) {
-            tell_domain(args, length);
-        } else if (kind == 2 && args[0] < SCENARIO_TOOLS) {
-            seL4_Word value;
-            seL4_Word status = ask_tool(args, length, &value);
-            put_result(status, value);
-        } else if (kind == 3 && args[0] < SCENARIO_TOOLS) {
-            forward(args[0]);
-        } else {
-            uart_put(DRIVER_UART, '?');
-        }
+        carry_out(kind, args, length);
         uart_put(DRIVER_UART, '\n');
     }
 }

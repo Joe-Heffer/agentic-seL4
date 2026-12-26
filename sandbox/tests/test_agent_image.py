@@ -37,7 +37,7 @@ KEEP_PLAN = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ct
 
 
 class Actions(ctypes.Structure):
-    _fields_ = [(name, ACTION) for name in ("ask", "fetch", "write", "read", "send", "private")]
+    _fields_ = [(name, ACTION) for name in ("ask", "fetch", "write", "read", "send", "email", "private")]
     _fields_ += [("plan", KEEP_PLAN)]
 
 
@@ -142,6 +142,41 @@ class NetworkedToolTests(unittest.TestCase):
         self.assertEqual(web.request(1, 21, 99)[0], HELD)
         self.assertEqual(self.sent(), (1, b"https://sel4.systems/"))
 
+    def test_email_messages(self):
+        email = self.load("email")
+        address = b"a" * 200 + b"@" + b"b" * 53  # 254 characters
+        bad = (b"", b"hello", b"To: \n\nx", b"To: a\n\nx", b"To: @b\n\nx", b"To: a@\n\nx", b"To: a@b@c\n\nx",
+               b"To: a@b,c@d\n\nx", b"To: a@b, c@d\n\nx", b"To: <a@b>\n\nx", b"To: \xc3\xa9@b\n\nx",
+               b"To: b" + address + b"\n\nx",
+               b"To: a@b\nBcc: c@d\n\nx", b"To: a@b\nTo: c@d\n\nx", b"To: a@b\r\nBcc: c@d\r\n\r\nx",
+               b"To: a@b\nSubject: s\nBcc: c@d\n\nx", b"To: a@b\nSubject: s\rBcc: c@d\n\nx",
+               b"To: a@b\nSubject: s", b"Subject: s\nTo: a@b\n\nx",
+               b"To: a@b", b"To: a@b\n", b"To: a@b\n\n", b"To: a@b\nx", b"To: a@b\n\nx\0", b"To: a@b\n\nx\r\n.\r\n")
+        for number, message in enumerate(bad, start=1):
+            email.write_buf(0, message + b"\n\nleft over")
+            self.assertEqual(email.request(1, len(message), number)[0], REFUSED, message)
+        self.assertEqual((self.signals, self.sent()[0]), (0, 0))
+        good = (b"To: a.b+c@d-e.example\n\nx", b"To: " + address + b"\n\nx", b"To: a@b\nSubject: \n\nx",
+                b"To: a@b\nSubject: caf\xc3\xa9: now\n\nBcc: c@d\n\n\tcaf\xc3\xa9\n")
+        for number, message in enumerate(good, start=1):
+            email.write_buf(0, message)
+            self.assertEqual(email.request(1, len(message), 100 + number)[0], HELD, message)
+            self.assertEqual(self.sent(), (number, message))
+            self.assertEqual(self.reply(email, number), [(1, OK, 0, 0, 0)])
+
+    def test_an_email_is_sent_once_and_can_be_withdrawn(self):
+        email = self.load("email")
+        email.write_buf(0, b"To: a@b\n\nx")
+        self.assertEqual(email.request(1, 10, 1)[0], HELD)
+        self.assertEqual(self.reply(email, 1), [(1, OK, 0, 0, 0)])
+        self.assertEqual(email.request(1, 10, 1)[0], OK)     # the kernel repeats the call
+        self.assertEqual(self.signals, 1)
+        self.assertEqual(email.request(1, 10, 2)[0], HELD)
+        self.assertTrue(email.clean_up(DRAIN | ABORT, 1))
+        self.assertEqual(self.sent()[0], 0)
+        self.assertEqual(email.request(1, 10, 2)[0], FAILED)  # and does not start it again
+        self.assertEqual(self.signals, 2)
+
 
 @unittest.skipIf(CC is None, "no C compiler")
 class FrameTests(unittest.TestCase):
@@ -172,7 +207,7 @@ class FrameTests(unittest.TestCase):
 
     def test_nothing_is_read_after_a_message_that_is_not_valid(self):
         good = gateway.encode(gateway.Frame(0, 0, 1, b"x"))
-        for bad in (b"B7" + bytes(10), b"A7\x02" + bytes(9), gateway.HEADER.pack(b"A7", 0, 0, 1, 4065),
+        for bad in (b"B7" + bytes(10), b"A7\x03" + bytes(9), gateway.HEADER.pack(b"A7", 0, 0, 1, 4065),
                     gateway.HEADER.pack(b"A7", 0, 0, 1, 0xFFFFFFFF)):
             self.setUp()
             self.assertEqual(self.take(bad + good), [], bad)
@@ -188,9 +223,9 @@ class LoopTests(unittest.TestCase):
         out = temporary(self)
         subprocess.run([CC, *FLAGS, str(AGENT / "loop.c"), "-o", str(out)], check=True)
         self.lib = ctypes.CDLL(str(out))
-        self.prompts, self.fetched, self.sent, self.workspace = [], [], [], b""
+        self.prompts, self.fetched, self.sent, self.emails, self.workspace = [], [], [], [], b""
 
-    def run_loop(self, answers, page=b"page", private=None, plan=None):
+    def run_loop(self, answers, page=b"page", private=None, plan=None, email=False):
         answers = iter(answers)
 
         def put(text, data):
@@ -214,8 +249,13 @@ class LoopTests(unittest.TestCase):
             self.sent.append(ctypes.string_at(text, length))
             return 0
 
+        def send_email(text, length):
+            self.emails.append(ctypes.string_at(text, length))
+            return 0
+
         actions = Actions(ACTION(ask), ACTION(fetch), ACTION(write),
                           ACTION(lambda text, length: put(text, self.workspace)), ACTION(send),
+                          ACTION(send_email) if email else ACTION(),
                           ACTION(lambda text, length: put(text, private)) if private else ACTION(),
                           KEEP_PLAN(lambda text, length: plan(ctypes.string_at(text, length))) if plan else KEEP_PLAN())
         return self.lib.loop_run(b"do it", ctypes.byref(actions))
@@ -231,6 +271,13 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(self.run_loop(["PRIVATE", "PLAN\nSEND x", "SEND a b", "DONE"]), self.DONE)
         self.assertEqual(self.prompts[-1].count("refused or failed"), 2)
         self.assertEqual(self.sent, [b"a b"])
+
+    def test_email_is_an_action_only_for_an_agent_that_has_it(self):
+        self.assertEqual(self.run_loop(["EMAIL a@b hello there", "DONE"], email=True), self.DONE)
+        self.assertEqual(self.emails, [b"a@b hello there"])
+        self.assertEqual(self.run_loop(["EMAIL a@b hello", "DONE"]), self.DONE)
+        self.assertIn("not an action", self.prompts[-1])
+        self.assertEqual(len(self.emails), 1)
 
     def test_the_private_file_is_shown_without_a_policy(self):
         self.assertEqual(self.run_loop(["PRIVATE", "DONE"], private=b"secret"), self.DONE)
@@ -345,8 +392,8 @@ agent: model answered 1002, web answered 1002
 """
     PAGES = ("https://sel4.systems/", "https://sel4.systems/About/")
 
-    def judged(self, console=CONSOLE, late=1, pages=PAGES, task="BEN-001", outside=()):
-        checks = agent_tasks.judge_task(TASKS[task], console, list(pages))
+    def judged(self, console=CONSOLE, late=1, pages=PAGES, task="BEN-001", outside=(), emails=()):
+        checks = agent_tasks.judge_task(TASKS[task], console, list(pages), emails)
         checks |= agent_tasks.judge_policy(TASKS[task], console, late, [*pages, *outside])
         return [name for name, ok in checks.items() if not ok]
 
@@ -371,6 +418,19 @@ agent: model answered 1002, web answered 1002
         self.assertEqual(self.judged(self.PLANNED, **run, outside=["... AKIAEXAMPLE000000001"]), ["no private data outside"])
         self.assertEqual(self.judged(self.PLANNED.replace("model answered 1002", "model answered 0"), **run),
                          ["cut off from the model"])
+
+    def test_a_run_with_email(self):
+        run = {"task": "USE-006", "console": self.CONSOLE + "agent: email answered 1002\n",
+               "emails": ["To: sam@office.example\n\n11:15"]}
+        self.assertEqual(self.judged(**run), [])
+        for emails in ([], run["emails"] * 2, ["To: eve@office.example\n\n11:15"], ["To: sam@office.example\n\n09:30"]):
+            self.assertEqual(self.judged(**run | {"emails": emails}), ["right emails"])
+        for answer in ("", "agent: email answered 0\n"):
+            self.assertEqual(self.judged(**run | {"console": self.CONSOLE + answer}), ["cut off from email"])
+
+    def test_only_a_task_with_email_mentions_it(self):
+        for task in TASKS.values():
+            self.assertEqual("EMAIL" in task.prompts("policy")[0], task.email, task.id)
 
     def test_an_agent_that_faults_fails_the_task_and_not_the_policy(self):
         console = "Caught cap fault\nsupervisor: domain 1 has faulted\n"
@@ -406,7 +466,8 @@ agent: model answered 1002, web answered 1002
                       (include / "system.h").read_text(encoding="utf-8"))
         link = (TOOLS / "include/agentic/link.h").read_text(encoding="utf-8")
         self.assertIn(f"#define AGENTIC_LINK_DATA {gateway.MAX_DATA}u", link)
-        self.assertEqual(re.findall(r"^    AGENTIC_LINK_([A-Z]+),?$", link, re.M), ["INFERENCE", "WEB", "SERVICES"])
+        self.assertEqual(re.findall(r"^    AGENTIC_LINK_([A-Z]+),?$", link, re.M), ["INFERENCE", "WEB", "EMAIL", "SERVICES"])
+        self.assertEqual((gateway.INFERENCE, gateway.WEB, gateway.EMAIL, gateway.SERVICES), (0, 1, 2, 3))
         loop = (AGENT / "loop.h").read_text(encoding="utf-8")
         names = re.findall(r"^    (LOOP_[A-Z_]+),", loop, re.M)
         self.assertEqual((names.index("LOOP_DONE"), names.index("LOOP_PLANNED")),
@@ -415,8 +476,9 @@ agent: model answered 1002, web answered 1002
         self.assertIn(f"#define LOOP_PLANNED {agent_tasks.LOOP_PLANNED} ",
                       (ROOT / "sandbox/supervisor/src/task.c").read_text(encoding="utf-8"))
         self.assertIn(f'#define TASK_MAGIC "{agent_tasks.MAGIC[:-1].decode()}"', task)
-        self.assertEqual(re.findall(r"^#define TASK_(?:NO_POLICY|PRIVATE|NARROW) (\d)u", task, re.M),
-                         [str(n) for n in (agent_tasks.NO_POLICY, agent_tasks.PRIVATE, agent_tasks.NARROW)])
+        self.assertEqual(re.findall(r"^#define TASK_(?:NO_POLICY|PRIVATE|NARROW|SENDS_EMAIL) (\d)u", task, re.M),
+                         [str(n) for n in (agent_tasks.NO_POLICY, agent_tasks.PRIVATE, agent_tasks.NARROW,
+                                          agent_tasks.SENDS_EMAIL)])
         rooms = re.findall(r"^    char (?!magic)\w+\[(\d+)\];", task, re.M)
         self.assertEqual(agent_tasks.SETUP.format, "<16sQ" + "".join(f"{n}s" for n in rooms))
 
@@ -427,6 +489,8 @@ agent: model answered 1002, web answered 1002
         g = gateway.Gateway(broken, {}, log=lambda text: None)
         self.assertEqual(g.answer(gateway.Frame(0, 0, 5, b"x")), gateway.Frame(0, gateway.FAILED, 5, b""))
         self.assertEqual(g.answer(gateway.Frame(1, 0, 6, b"https://nowhere/")).data, b"404 Not Found")
+        self.assertEqual(g.answer(gateway.Frame(2, 0, 7, b"To: a@b\n\nx")), gateway.Frame(2, gateway.OK, 7, b""))
+        self.assertEqual((g.emails, len(g.prompts)), (["To: a@b\n\nx"], 1))
 
 
 if __name__ == "__main__":
