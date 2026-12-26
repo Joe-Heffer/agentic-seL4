@@ -277,11 +277,24 @@ qed
 
 section \<open>What domains do\<close>
 
+text \<open>
+  An action by a domain and a request to the monitor each follow the flow system: they are
+  refused in both, or they lead to matching states.
+\<close>
+
+abbreviation dom_ok :: "monitor_state \<Rightarrow> seen \<Rightarrow> pd_id \<Rightarrow> dom_action \<Rightarrow> bool" where
+  "dom_ok s h p a \<equiv> case attempt s (dom_act s p a) of
+      None \<Rightarrow> dom_step (cfg s) p a (see s h) = tell {p} Refused (see s h)
+    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p a (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+
+abbreviation sup_ok :: "monitor_state \<Rightarrow> seen \<Rightarrow> sup_request \<Rightarrow> bool" where
+  "sup_ok s h r \<equiv> case attempt s (sup_action s r) of
+      None \<Rightarrow> sup_step (cfg s) r (see s h) = see s h
+    | Some (v, s') \<Rightarrow> see s' (answered s r h) = sup_step (cfg s) r (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+
 lemma see_read:
   assumes L: "linked s h"
-  shows "case attempt s (dom_act s p (DRead k)) of
-      None \<Rightarrow> dom_step (cfg s) p (DRead k) (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p (DRead k) (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+  shows "dom_ok s h p (DRead k)"
 proof (rule lookup[OF linkedD(1)[OF L], of p k])
   assume "cap_at (m_caps s) (p, k) = None" "see_caps (m_caps s) p k = None"
   then show ?thesis by (simp add: attempt_def)
@@ -312,9 +325,7 @@ qed
 
 lemma see_write:
   assumes L: "linked s h"
-  shows "case attempt s (dom_act s p (DWrite k d)) of
-      None \<Rightarrow> dom_step (cfg s) p (DWrite k d) (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p (DWrite k d) (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+  shows "dom_ok s h p (DWrite k d)"
 proof (rule lookup[OF linkedD(1)[OF L], of p k])
   assume "cap_at (m_caps s) (p, k) = None" "see_caps (m_caps s) p k = None"
   then show ?thesis by (simp add: attempt_def)
@@ -371,10 +382,7 @@ qed
 
 lemma see_call:
   assumes L: "linked s h"
-  shows "case attempt s (dom_act s p (DCall k d hold)) of
-      None \<Rightarrow> dom_step (cfg s) p (DCall k d hold) (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p (DCall k d hold) (see s h) \<and> plain s' \<and> cfg s' = cfg s"
-    (is "?goal")
+  shows "dom_ok s h p (DCall k d hold)"
 proof (rule lookup[OF linkedD(1)[OF L], of p k])
   assume "cap_at (m_caps s) (p, k) = None" "see_caps (m_caps s) p k = None"
   then show ?thesis by (simp add: attempt_def)
@@ -393,7 +401,7 @@ next
     | (tool) b where "Call \<in> c_rights c" "o_kind ob = Tool" "c_badge c = Some b"
     | (other) "Call \<in> c_rights c" "o_kind ob \<noteq> Sanitiser" "o_kind ob \<noteq> Tool \<or> c_badge c = None"
     by (cases "c_badge c") auto
-  then show ?goal
+  then show ?thesis
   proof cases
     case no
     then have "?a = None" using c by (simp add: attempt_def exec_action_def)
@@ -465,9 +473,7 @@ qed
 
 lemma see_copy:
   assumes L: "linked s h"
-  shows "case attempt s (dom_act s p (DCopy k R)) of
-      None \<Rightarrow> dom_step (cfg s) p (DCopy k R) (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p (DCopy k R) (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+  shows "dom_ok s h p (DCopy k R)"
 proof (rule lookup[OF linkedD(1)[OF L], of p k])
   assume "cap_at (m_caps s) (p, k) = None" "see_caps (m_caps s) p k = None"
   then show ?thesis by (simp add: attempt_def)
@@ -498,10 +504,7 @@ qed
 
 lemma see_give:
   assumes L: "linked s h"
-  shows "case attempt s (dom_act s p (DGive k via q)) of
-      None \<Rightarrow> dom_step (cfg s) p (DGive k via q) (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p (DGive k via q) (see s h) \<and> plain s' \<and> cfg s' = cfg s"
-    (is "?goal")
+  shows "dom_ok s h p (DGive k via q)"
 proof (rule lookup[OF linkedD(1)[OF L], of p k])
   assume "cap_at (m_caps s) (p, k) = None" "see_caps (m_caps s) p k = None"
   then show ?thesis by (simp add: attempt_def)
@@ -510,7 +513,7 @@ next
   assume c: "cap_at (m_caps s) (p, k) = Some cid" "see_caps (m_caps s) p k = Some (kcap_of (m_caps s) cid c)"
     "m_caps s cid = Some c" "slot_of c = (p, k)" "c_holder c = p" "p \<noteq> monitor_pd"
     "m_objects s (c_obj c) = Some ob" "m_pds s p = Some pd" "taint_of s p = p_taint pd"
-  show ?goal
+  show ?thesis
   proof (rule lookup[OF linkedD(1)[OF L], of p via])
     assume "cap_at (m_caps s) (p, via) = None" "see_caps (m_caps s) p via = None"
     then show ?thesis using c by (simp add: attempt_def)
@@ -624,11 +627,6 @@ proof (cases "m_objects s x")
     by (rule cfg_cong) (simp add: change_client_def Let_def Some)
   then show ?thesis using cfg_set_obj[OF Some, of ?ob] by simp
 qed (simp add: change_client_def)
-
-abbreviation sup_ok :: "monitor_state \<Rightarrow> seen \<Rightarrow> sup_request \<Rightarrow> bool" where
-  "sup_ok s h r \<equiv> case attempt s (sup_action s r) of
-      None \<Rightarrow> sup_step (cfg s) r (see s h) = see s h
-    | Some (v, s') \<Rightarrow> see s' (answered s r h) = sup_step (cfg s) r (see s h) \<and> plain s' \<and> cfg s' = cfg s"
 
 lemma see_grant:
   assumes L: "linked s h"
@@ -987,9 +985,7 @@ lemma see_sup: "linked s h \<Longrightarrow> sup_ok s h r"
 
 lemma see_dom:
   assumes "linked s h" "a \<noteq> DIdle"
-  shows "case attempt s (dom_act s p a) of
-      None \<Rightarrow> dom_step (cfg s) p a (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p a (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+  shows "dom_ok s h p a"
   using assms see_read see_write see_call see_copy see_give by (cases a) (simp_all only: simp_thms)
 
 lemma rstep_see:
