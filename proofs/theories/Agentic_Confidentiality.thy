@@ -538,31 +538,6 @@ lemma tell_same: "ylow g L s t \<Longrightarrow> ylow g L (tell P a s) (tell P a
 lemma tell_high: "(\<And>p. p \<in> P \<Longrightarrow> \<not> y_taint s p \<subseteq> L) \<Longrightarrow> ylow g L s (tell P a s)"
   by (auto simp: ylow_def ydom_view_def yobj_view_def tell_def fun_eq_iff)
 
-lemma settle_tell: "settle g (tell P a s) (tell P a t) = tell P a (settle g s t)"
-proof -
-  have same: "holds (tell P a u) = holds u" "client g (tell P a u) = client g u" for u
-    by (simp_all add: holds_def client_def tell_def fun_eq_iff)
-  have fields: "y_caps (tell P a u) = y_caps u" "y_next (tell P a u) = y_next u" "y_mem (tell P a u) = y_mem u"
-    "y_recv (tell P a u) = y_recv u" "y_resp (tell P a u) = y_resp u" "y_badges (tell P a u) = y_badges u"
-    "y_queue (tell P a u) = y_queue u" "y_calls (tell P a u) = y_calls u"
-    "y_seen (tell P a u) p = (if p \<in> P then y_seen u p @ [a] else y_seen u p)" for u p
-    by (simp_all add: tell_def)
-  show ?thesis
-    by (intro sys.equality ext) (auto simp: settle_mem settle_queue settle_calls same fields)
-qed
-
-lemma raise_tell: "raise g p l (tell P a s) = tell P a (raise g p l s)"
-proof (cases "p = monitor_pd \<or> l \<subseteq> y_taint s p")
-  case False
-  have "(tell P a s)\<lparr>y_taint := T, y_caps := C\<rparr> = tell P a (s\<lparr>y_taint := T, y_caps := C\<rparr>)" for T C
-    by (intro sys.equality) (simp_all add: tell_def fun_eq_iff)
-  moreover have "y_caps (tell P a s) = y_caps s" by (simp add: tell_def)
-  ultimately show ?thesis using False by (simp add: raise_def settle_tell)
-qed (auto simp: raise_def)
-
-lemma raises_tell: "fold (\<lambda>p. raise g p l) ps (tell P a s) = tell P a (fold (\<lambda>p. raise g p l) ps s)"
-  by (induction ps arbitrary: s) (simp_all add: raise_tell)
-
 text \<open>
   Whoever is told something with label l is raised by l. If l is within L, both runs
   say the same. If not, the domains that were told are above L afterwards.

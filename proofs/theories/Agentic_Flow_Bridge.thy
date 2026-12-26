@@ -277,25 +277,6 @@ qed
 
 section \<open>What domains do\<close>
 
-lemma tell_settle: "settle g (tell P a s) (tell P a t) = tell P a (settle g s t)"
-  by (simp add: settle_def tell_def holds_def client_def cong: if_cong)
-
-lemma tell_raise: "raise g p l (tell P a s) = tell P a (raise g p l s)"
-proof -
-  let ?u = "\<lambda>s. s\<lparr>y_taint := (y_taint s)(p := y_taint s p \<union> l),
-      y_caps := (y_caps s)(p := \<lambda>k. map_option (cut_kcap g (y_taint s p \<union> l)) (y_caps s p k))\<rparr>"
-  have "?u (tell P a s) = tell P a (?u s)" by (simp add: tell_def cong: if_cong)
-  then have "settle g (tell P a s) (?u (tell P a s)) = tell P a (settle g s (?u s))" by (simp only: tell_settle)
-  moreover have "y_taint (tell P a s) = y_taint s" by (simp add: tell_def cong: if_cong)
-  ultimately show ?thesis unfolding raise_def by simp
-qed
-
-lemma tell_issue: "issue_kcap g p c (tell P a s) = tell P a (issue_kcap g p c s)"
-proof -
-  have "add_kcap p c (tell P a s) = tell P a (add_kcap p c s)" by (simp add: add_kcap_def tell_def cong: if_cong)
-  then show ?thesis by (simp add: issue_kcap_def tell_raise)
-qed
-
 lemma see_read:
   assumes L: "linked s h"
   shows "case attempt s (dom_act s p (DRead k)) of
@@ -477,7 +458,7 @@ next
       note T = see_taint[OF u(1,2) m, of p "o_label ob"]
       show ?thesis
         using a c tool False kind T
-        by (simp add: Let_def told_def u(3) recv[OF c(7)] cfg_some(2,6)[OF c(7)] see_log tell_raise see_field[OF c(7), simplified])
+        by (simp add: Let_def told_def u(3) recv[OF c(7)] cfg_some(2,6)[OF c(7)] see_log raise_tell see_field[OF c(7), simplified])
     qed
   qed
 qed
@@ -605,7 +586,7 @@ next
         have r: "\<not> refused_quietly (cfg s) (see s h) p q (kcap_of (m_caps s) cid c)" using False quiet by blast
         have "see ?t (log {p} (told RetUnit) h) = tell {p} Done
             (issue_kcap (cfg s) q (derive (p, k) (kcap_of (m_caps s) cid c) (c_rights c)) (see s h))"
-          unfolding S see_log tell_issue by (simp add: told_def)
+          unfolding S see_log issue_tell by (simp add: told_def)
         then show ?thesis
           unfolding a if_not_P[OF False] flow if_P[OF go] if_not_P[OF r]
           using P by (simp only: option.case prod.case simp_thms)

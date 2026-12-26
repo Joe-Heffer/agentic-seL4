@@ -716,6 +716,26 @@ lemma sys_ok_tell [simp]: "sys_ok g (tell P a s) = sys_ok g s"
   by (simp add: tell_def sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def holds_def
       client_def kcap_at_def)
 
+lemma settle_tell: "settle g (tell P a s) (tell P a t) = tell P a (settle g s t)"
+  by (simp add: settle_def tell_def holds_def client_def cong: if_cong)
+
+lemma raise_tell: "raise g p l (tell P a s) = tell P a (raise g p l s)"
+proof -
+  have "raised g {p} l (tell P a s) = tell P a (raised g {p} l s)" "y_taint (tell P a s) = y_taint s"
+    by (simp_all add: raised_def tell_def cong: if_cong)
+  then show ?thesis by (simp add: raise_raised settle_tell)
+qed
+
+lemma raises_tell: "fold (\<lambda>p. raise g p l) ps (tell P a s) = tell P a (fold (\<lambda>p. raise g p l) ps s)"
+  by (induction ps arbitrary: s) (simp_all add: raise_tell)
+
+lemma issue_tell: "issue_kcap g p c (tell P a s) = tell P a (issue_kcap g p c s)"
+proof -
+  have "add_kcap p c (tell P a s) = tell P a (add_kcap p c s)"
+    by (simp add: add_kcap_def tell_def cong: if_cong)
+  then show ?thesis by (simp add: issue_kcap_def raise_tell)
+qed
+
 lemma sys_ok_put [simp]: "sys_ok g (put x d s) = sys_ok g s"
   by (simp add: put_def sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def holds_def
       client_def kcap_at_def)
