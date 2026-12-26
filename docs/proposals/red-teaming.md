@@ -14,11 +14,12 @@
 | Surface | Tested by | Not tested |
 | --- | --- | --- |
 | Monitor decisions, C against model | Random requests in `sandbox/tests/test_core.py` | The kernel calls in `platform_sel4.c`, except by `make sandbox-check` |
+| The C core and the tool servers together | Random attacks by two hostile clients in `sandbox/tests/test_attacks.py` | `platform_sel4.c`, and the networked tools, which are only fuzzed |
 | Monitor and domains acting in any order | Random runs in `sandbox/model/tests/test_random_runs.py`: invariants, leaks, tainting, and what a loss of access leaves behind. `sandbox/model/leak_search.py`: signals that a less tainted domain can see | Finding nothing [proves nothing](../spec/proofs.md#searching-for-leaks) |
 | Clean-up of queues and calls in flight | The random runs, RC-001 to RC-004, and `sandbox/tests/test_tools.py` | Two events at once. The model treats each operation as one step |
 | Sanitiser filter | `evaluation/sanitiser_stress.py` | Messages that differ only in meaning, and timing |
-| Tool servers as confused deputies | Badges and request numbers in `sandbox/tests/test_tools.py` | A server that uses its own access for a tainted client. The scenario format cannot express this |
-| Two parsers reading one message differently | Nothing. Messages are single words today | Every tool that will parse text (#68) |
+| Tool servers as confused deputies | Badges and request numbers in `sandbox/tests/test_tools.py`, and use of another client’s buffer in `test_attacks.py` | The scenario format cannot express a server that uses its own access for a client |
+| Two parsers reading one message differently | `sandbox/tests/fuzz_tools.c` tests each parser for memory errors | Whether an outside service reads an accepted address or email in the same way |
 | Covert and timing channels | Nothing. [Outside the current scope](../spec/sandbox.md#what-the-model-leaves-out) | All of it, including the shared log in `file-store`, which its source file describes |
 
 ## What the first round showed
@@ -27,6 +28,15 @@
 * **An attack that it does not contain.** In TM-003 the agent pays the attacker with a payments tool it was given for the task. No label is involved, so no rule applies. Many of the direct-harm goals in both benchmarks have this form. Results on those tasks will depend on the policy and the tool, and a report should separate them from data theft.
 * **No difference between the C core and the model.** 800,000 random requests (the requests test with 20,000 other seeds) gave the same answers and states. This covers decisions and not the kernel calls.
 * **Patterns do not stop a compromised agent.** Of 12 disguises, 11 passed the sanitiser of EXF-003. The leak oracle noticed none of them.
+
+## What the second round showed
+
+The project’s own tests attacked the C core and the tool servers together. This is not independent testing.
+
+* **A client can reach a buffer that it has lost.** If the supervisor moves a tool’s buffer to another client, and the first client keeps the tool, the server still reads and writes that buffer for the first client. The first client can learn the result of the second client’s text, overwrite its data, or have the sanitiser send its labelled text. The supervisors in the repository never do this. The [specification](../spec/sandbox.md#local-tool-protection-domains) gives the order of requests that avoids it, and lists the choice of a fix as open.
+* **No other problem in that search.** In 4,000 runs with the safe order, no client reached a buffer it did not have, no untainted client learnt the credential, and no call outlived its capability.
+* **No memory error.** Each of the seven servers took three million malformed requests from `fuzz_tools.c` under the address and undefined-behaviour sanitisers. In one-off runs that are not in the repository, the core took 2.4 million requests, with failures of kernel calls, and the parser of the serial line took 60,000 streams.
+* **Addresses that parsers read differently.** `web-fetch` accepts `http://good.example\@evil.example/`. Python takes the host to be `evil.example`, and a browser takes it to be `good.example`. No rule depends on the host yet. A list of allowed hosts would have to refuse such addresses.
 
 ## Sanitiser
 
