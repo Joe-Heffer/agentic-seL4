@@ -123,9 +123,8 @@ Run the tests with `make test`, or on their own with `python3 -m unittest discov
 [`leak_search.py`](model/leak_search.py) looks for leaks by comparing pairs of random runs that differ only in their secrets. The [specification](../docs/spec/proofs.md#searching-for-leaks) says what it covers. 20,000 pairs take about 10 seconds on four cores:
 
 ```sh
-python3 sandbox/model/leak_search.py                                    # exit status 1 if there is a leak
-python3 sandbox/model/leak_search.py --shared-calls                     # include the states with a known leak
-python3 sandbox/model/leak_search.py --shared-calls --replay 1202       # show one pair of runs
+python3 sandbox/model/leak_search.py                  # exit status 1 if there is a leak
+python3 sandbox/model/leak_search.py --replay 7       # show one pair of runs
 ```
 
 Run it after a change to `monitor.py`, and before trying to prove a statement about confidentiality.

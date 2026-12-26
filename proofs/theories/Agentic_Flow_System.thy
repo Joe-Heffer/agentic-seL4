@@ -152,6 +152,12 @@ definition issue_kcap :: "config \<Rightarrow> pd_id \<Rightarrow> kcap \<Righta
   "issue_kcap g p c s \<equiv>
     if Read \<in> k_rights c then raise g p (g_label g (k_obj c)) (add_kcap p c s) else add_kcap p c s"
 
+text \<open>Issue a capability to a tool. The right to call taints the holder with the tool's label at once.\<close>
+
+definition mint_kcap :: "config \<Rightarrow> pd_id \<Rightarrow> kcap \<Rightarrow> sys \<Rightarrow> sys" where
+  "mint_kcap g p c s \<equiv>
+    if Call \<in> k_rights c then raise g p (g_label g (k_obj c)) (add_kcap p c s) else add_kcap p c s"
+
 text \<open>A right that would be an unsafe route out is not issued.\<close>
 
 definition unsafe :: "config \<Rightarrow> sys \<Rightarrow> pd_id \<Rightarrow> obj_id \<Rightarrow> right set \<Rightarrow> bool" where
@@ -191,7 +197,7 @@ fun sup_step :: "config \<Rightarrow> sup_request \<Rightarrow> sys \<Rightarrow
 | "sup_step g (SMint p x R b) s =
     (if p = monitor_pd \<or> R = {} \<or> b = 0 \<or> g_kind g x \<noteq> Some Tool \<or> b \<in> y_badges s x then s
      else if unsafe g s p x R then use_kbadge x b s
-     else add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>
+     else mint_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>
        (use_kbadge x b s))"
 | "sup_step g (SDeclassify p x b) s =
     (if p = monitor_pd \<or> b = 0 \<or> g_kind g x \<noteq> Some Sanitiser \<or> b \<in> y_badges s x then s
@@ -294,11 +300,11 @@ definition yboot :: "(obj_id \<Rightarrow> string) \<Rightarrow> (obj_id \<Right
 section \<open>Invariant\<close>
 
 text \<open>
-  Slots are numbered from 1 and unused slots are empty, and an outbound right is one that the holder's taint permits
-  (I5). The monitor's own capabilities are not
-  part of the picture. A message has a live capability with its badge behind it, and
-  whoever made a call was once given a capability. Ancestors are live, with the rights that their descendants
-  record. A buffer has one client.
+  Slots are numbered from 1 and unused slots are empty, and an outbound right is one that
+  the holder's taint permits (I5). The monitor's own capabilities are not part of the
+  picture. A message has a live capability with its badge behind it, and whoever made a
+  call was once given a capability. Ancestors are live, with the rights that their
+  descendants record. A buffer has one client.
 \<close>
 
 definition caps_ok :: "config \<Rightarrow> sys \<Rightarrow> bool" where
@@ -321,10 +327,12 @@ definition one_client :: "config \<Rightarrow> sys \<Rightarrow> bool" where
 definition sys_ok :: "config \<Rightarrow> sys \<Rightarrow> bool" where
   "sys_ok g s \<equiv> caps_ok g s \<and> messages_ok g s \<and> lines_ok s \<and> one_client g s"
 
+lemmas sys_ok_defs = sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def
+
 section \<open>Every transition keeps the invariant\<close>
 
 lemma sys_ok_boot: "sys_ok g (yboot d r)"
-  by (simp add: sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def client_def yboot_def)
+  by (simp add: sys_ok_defs client_def yboot_def)
 
 lemma sys_okD:
   assumes "sys_ok g s"
@@ -370,6 +378,16 @@ proof -
   then have "k_obj d = x" "k_rights c \<subseteq> k_rights d" using c(4) unfolding kfewer_def by simp_all
   moreover have "k_rights d \<inter> {Read, Write} \<noteq> {}" using c(5) calculation(2) by blast
   ultimately show ?thesis using c(1,2) d(1) unfolding client_def by blast
+qed
+
+lemma shrinks_holds:
+  assumes "shrinks s t" "holds t p x b r"
+  shows "holds s p x b r"
+proof -
+  obtain k c where c: "y_caps t p k = Some c" "k_obj c = x" "k_badge c = Some b" "r \<in> k_rights c"
+    using assms(2) unfolding holds_def by blast
+  obtain c0 where "y_caps s p k = Some c0" "kfewer c0 c" using shrinksE[OF assms(1) c(1)] .
+  then show ?thesis using c(2-4) unfolding holds_def kfewer_def by (metis subsetD)
 qed
 
 lemma holds_settle [simp]: "holds (settle g s t) = holds t"
@@ -425,56 +443,96 @@ proof (intro allI impI, elim conjE)
   then show "\<exists>a. kcap_at t k = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line c)" using a by auto
 qed
 
-lemma sys_ok_raise:
-  assumes ok: "sys_ok g s"
-  shows "sys_ok g (raise g p l s)"
-proof (cases "p = monitor_pd \<or> l \<subseteq> y_taint s p")
-  case True then show ?thesis using ok by (simp add: raise_def)
-next
-  case False
-  let ?l = "y_taint s p \<union> l"
-  let ?t = "s\<lparr>y_taint := (y_taint s)(p := ?l),
-      y_caps := (y_caps s)(p := \<lambda>k. map_option (cut_kcap g ?l) (y_caps s p k))\<rparr>"
-  have "shrinks s ?t"
-    unfolding shrinks_def kfewer_def using cut_kcap_rights(1) by auto
-  moreover have "lines_ok ?t"
-    by (rule lines_ok_same[OF sys_okD(3)[OF ok]]) (simp add: option.rel_map option.rel_refl)
-  moreover have "clears (g_clear g (k_obj c)) (y_taint ?t q)"
-    if c: "y_caps ?t q k = Some c" "outbound (k_rights c)" for q k c
-  proof (cases "q = p")
-    case True then show ?thesis using c cut_kcap_rights(2) by auto
-  next
-    case False then show ?thesis using c sys_ok_cap(4)[OF ok] by simp
-  qed
-  ultimately have "sys_ok g (settle g s ?t)" by (intro sys_ok_settle[OF ok]) simp_all
-  then show ?thesis using False by (simp add: raise_def)
+text \<open>Raise several domains at once and leave the clean-up to one settle.\<close>
+
+definition raised :: "config \<Rightarrow> pd_id set \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> sys" where
+  "raised g P l s \<equiv> s\<lparr>
+    y_taint := \<lambda>p. if p \<in> P then y_taint s p \<union> l else y_taint s p,
+    y_caps := \<lambda>p k. if p \<in> P then map_option (cut_kcap g (y_taint s p \<union> l)) (y_caps s p k) else y_caps s p k\<rparr>"
+
+lemma raised_fields [simp]:
+  "y_taint (raised g P l s) p = (if p \<in> P then y_taint s p \<union> l else y_taint s p)"
+  "p \<notin> P \<Longrightarrow> y_caps (raised g P l s) p = y_caps s p"
+  "y_next (raised g P l s) = y_next s" "y_seen (raised g P l s) = y_seen s"
+  "y_mem (raised g P l s) = y_mem s" "y_recv (raised g P l s) = y_recv s" "y_resp (raised g P l s) = y_resp s"
+  "y_badges (raised g P l s) = y_badges s" "y_queue (raised g P l s) = y_queue s" "y_calls (raised g P l s) = y_calls s"
+  by (simp_all add: raised_def)
+
+lemma raised_shrinks: "shrinks s (raised g P l s)"
+  unfolding shrinks_def kfewer_def raised_def using cut_kcap_rights(1) by (auto split: if_split_asm)
+
+lemma raise_raised:
+  "raise g p l s =
+    (if p = monitor_pd \<or> l \<subseteq> y_taint s p then s else settle g s (raised g {p} l s))"
+proof -
+  have "s\<lparr>y_taint := (y_taint s)(p := y_taint s p \<union> l),
+      y_caps := (y_caps s)(p := \<lambda>k. map_option (cut_kcap g (y_taint s p \<union> l)) (y_caps s p k))\<rparr> =
+    raised g {p} l s"
+    by (intro sys.equality) (auto simp: raised_def fun_eq_iff)
+  then show ?thesis unfolding raise_def by (simp only:)
 qed
 
-lemma drop_below_at: "y_caps (drop_below k (set_kcap k e s)) p i =
+lemma sys_ok_raised:
+  assumes ok: "sys_ok g s"
+  shows "sys_ok g (settle g s (raised g P l s))"
+proof (rule sys_ok_settle[OF ok raised_shrinks])
+  show "lines_ok (raised g P l s)"
+    by (rule lines_ok_same[OF sys_okD(3)[OF ok]]) (simp add: raised_def option.rel_map option.rel_refl)
+  show "clears (g_clear g (k_obj c)) (y_taint (raised g P l s) p)"
+    if c: "y_caps (raised g P l s) p k = Some c" "outbound (k_rights c)" for p k c
+  proof (cases "p \<in> P")
+    case True
+    then show ?thesis using c cut_kcap_rights(2) by (auto simp: raised_def)
+  next
+    case False
+    then show ?thesis using c sys_ok_cap(4)[OF ok] by simp
+  qed
+qed simp_all
+
+lemma sys_ok_raise: "sys_ok g s \<Longrightarrow> sys_ok g (raise g p l s)"
+  by (simp add: raise_raised sys_ok_raised)
+
+text \<open>
+  Take a capability away, or replace it by a weaker one, and remove everything derived
+  from it. Revoking and narrowing both do this and then settle.
+\<close>
+
+definition without :: "slot \<Rightarrow> kcap option \<Rightarrow> sys \<Rightarrow> sys" where
+  "without k e s \<equiv> drop_below k (set_kcap k e s)"
+
+lemma without_fields [simp]:
+  "y_taint (without k e s) = y_taint s" "y_next (without k e s) = y_next s" "y_seen (without k e s) = y_seen s"
+  "y_mem (without k e s) = y_mem s" "y_recv (without k e s) = y_recv s" "y_resp (without k e s) = y_resp s"
+  "y_badges (without k e s) = y_badges s" "y_queue (without k e s) = y_queue s" "y_calls (without k e s) = y_calls s"
+  by (simp_all add: without_def drop_below_def set_kcap_def)
+
+abbreviation weakened :: "sys \<Rightarrow> slot \<Rightarrow> kcap option \<Rightarrow> bool" where
+  "weakened s k e \<equiv> e = None \<or> (\<exists>c c'. kcap_at s k = Some c \<and> e = Some c' \<and> kfewer c c')"
+
+lemma without_at: "y_caps (without k e s) p i =
     (case (if (p, i) = k then e else y_caps s p i) of None \<Rightarrow> None
       | Some c \<Rightarrow> if k \<in> fst ` set (k_line c) then None else Some c)"
-  unfolding drop_below_def set_kcap_def by (cases k) auto
+  unfolding without_def drop_below_def set_kcap_def by (cases k) auto
 
-lemma drop_shrinks:
-  assumes c: "kcap_at s k = Some c" and e: "e = None \<or> (\<exists>c'. e = Some c' \<and> kfewer c c')"
-  shows "shrinks s (drop_below k (set_kcap k e s))"
+lemma without_shrinks:
+  assumes e: "weakened s k e"
+  shows "shrinks s (without k e s)"
   unfolding shrinks_def
 proof (intro allI impI)
-  fix p i c' assume "y_caps (drop_below k (set_kcap k e s)) p i = Some c'"
+  fix p i c' assume "y_caps (without k e s) p i = Some c'"
   then have "(if (p, i) = k then e else y_caps s p i) = Some c'"
-    unfolding drop_below_at by (auto split: option.splits if_split_asm)
+    unfolding without_at by (auto split: option.splits if_split_asm)
   then show "\<exists>c. y_caps s p i = Some c \<and> kfewer c c'"
-    using c e by (cases "(p, i) = k") (auto simp: kcap_at_def kfewer_def)
+    using e by (cases "(p, i) = k") (auto simp: kcap_at_def kfewer_def)
 qed
 
-lemma sys_ok_drop:
-  assumes ok: "sys_ok g s" and c: "kcap_at s k = Some c"
-    and e: "e = None \<or> (\<exists>c'. e = Some c' \<and> kfewer c c')"
-  shows "sys_ok g (settle g s (drop_below k (set_kcap k e s)))"
+lemma sys_ok_without:
+  assumes ok: "sys_ok g s" and e: "weakened s k e"
+  shows "sys_ok g (settle g s (without k e s))"
 proof -
-  let ?t = "drop_below k (set_kcap k e s)"
-  note at = drop_below_at[of k e s]
-  have less: "shrinks s ?t" by (rule drop_shrinks[OF c e])
+  let ?t = "without k e s"
+  note at = without_at[of k e s]
+  have less: "shrinks s ?t" by (rule without_shrinks[OF e])
   moreover have "lines_ok ?t"
     unfolding lines_ok_def
   proof (intro allI impI, elim conjE)
@@ -493,10 +551,10 @@ proof -
   proof -
     obtain c0 where "y_caps s q i = Some c0" "kfewer c0 c'" using shrinksE[OF less c'(1)] .
     then show ?thesis using sys_ok_cap(4)[OF ok, of q i c0] outbound_mono[OF c'(2), of "k_rights c0"]
-      by (simp add: kfewer_def drop_below_def set_kcap_def)
+      by (simp add: kfewer_def)
   qed
   ultimately show ?thesis
-    by (intro sys_ok_settle[OF ok]) (simp_all add: drop_below_def set_kcap_def)
+    by (intro sys_ok_settle[OF ok]) simp_all
 qed
 
 lemma add_kcap_fields [simp]:
@@ -504,6 +562,27 @@ lemma add_kcap_fields [simp]:
   "y_recv (add_kcap p c s) = y_recv s" "y_resp (add_kcap p c s) = y_resp s" "y_badges (add_kcap p c s) = y_badges s"
   "y_queue (add_kcap p c s) = y_queue s" "y_calls (add_kcap p c s) = y_calls s"
   by (simp_all add: add_kcap_def)
+
+lemma add_kcap_at: "y_caps (add_kcap p c s) q k = (if q = p \<and> k = y_next s p then Some c else y_caps s q k)"
+  by (simp add: add_kcap_def)
+
+lemma add_keeps_cap:
+  assumes "sys_ok g s" "y_caps s q k = Some e"
+  shows "y_caps (add_kcap p c s) q k = Some e"
+  using sys_ok_cap(3)[OF assms] assms(2) by (auto simp: add_kcap_at)
+
+lemma add_keeps_holds: "sys_ok g s \<Longrightarrow> holds s q x b r \<Longrightarrow> holds (add_kcap p c s) q x b r"
+  unfolding holds_def using add_keeps_cap by blast
+
+lemma messages_ok_add:
+  assumes "sys_ok g s"
+  shows "messages_ok g (add_kcap p c s)"
+proof -
+  have "y_next s q \<le> y_next (add_kcap p c s) q" for q by (simp add: add_kcap_def)
+  then show ?thesis
+    using sys_okD(2)[OF assms] add_keeps_holds[OF assms] unfolding messages_ok_def add_kcap_fields
+    by (blast intro: less_le_trans)
+qed
 
 lemma sys_ok_add:
   assumes ok: "sys_ok g s" and p: "p \<noteq> monitor_pd"
@@ -515,14 +594,8 @@ lemma sys_ok_add:
   shows "sys_ok g (add_kcap p c s)"
 proof -
   let ?t = "add_kcap p c s"
-  have fresh: "y_caps s p (y_next s p) = None"
-    using sys_ok_cap(3)[OF ok] by (metis less_irrefl not_None_eq)
-  have caps: "y_caps ?t q k = (if q = p \<and> k = y_next s p then Some c else y_caps s q k)" for q k
-    by (simp add: add_kcap_def)
-  have keep: "y_caps s q k = Some e \<Longrightarrow> y_caps ?t q k = Some e" for q k e using fresh caps by auto
+  note caps = add_kcap_at[of p c s]
   have nxt: "y_next ?t q = (if q = p then Suc (y_next s p) else y_next s q)" for q by (simp add: add_kcap_def)
-  have holds: "holds s q x b r \<Longrightarrow> holds ?t q x b r" for q x b r
-    unfolding holds_def using keep by blast
   have cl: "client g ?t x q \<Longrightarrow> client g s x q \<or> q = p \<and> x = k_obj c \<and> g_kind g x = Some Buffer \<and>
       k_rights c \<inter> {Read, Write} \<noteq> {} \<and> g_server g x \<noteq> Some p" for x q
     unfolding client_def caps by (auto split: if_split_asm)
@@ -535,10 +608,7 @@ proof -
     show "clears (g_clear g (k_obj e)) (y_taint ?t q)" if "y_caps ?t q k = Some e" "outbound (k_rights e)" for q k e
       using that sys_ok_cap(4)[OF ok, of q k e] flow unfolding caps by (auto split: if_split_asm)
   qed
-  moreover have "y_next s q \<le> y_next ?t q" for q unfolding nxt by simp
-  then have "messages_ok g ?t"
-    using sys_okD(2)[OF ok] holds unfolding messages_ok_def add_kcap_fields
-    by (blast intro: less_le_trans)
+  moreover have "messages_ok g ?t" by (rule messages_ok_add[OF ok])
   moreover have "lines_ok ?t"
     unfolding lines_ok_def
   proof (intro allI impI, elim conjE)
@@ -552,7 +622,7 @@ proof -
       then show ?thesis using e(2) sys_okD(3)[OF ok] unfolding lines_ok_def by blast
     qed
     then show "\<exists>a. kcap_at ?t k = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line e)"
-      unfolding kcap_at_def using keep by blast
+      unfolding kcap_at_def using add_keeps_cap[OF ok] by blast
   qed
   moreover have "one_client g ?t"
     unfolding one_client_def
@@ -563,14 +633,8 @@ proof -
   ultimately show ?thesis by (simp add: sys_ok_def)
 qed
 
-lemma sys_ok_issue:
-  assumes "sys_ok g s" "p \<noteq> monitor_pd" "outbound (k_rights c) \<Longrightarrow> clears (g_clear g (k_obj c)) (y_taint s p)"
-    "\<And>k I. (k, I) \<in> set (k_line c) \<Longrightarrow>
-      \<exists>a. kcap_at s k = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line c)"
-    "\<And>q. \<lbrakk> g_kind g (k_obj c) = Some Buffer; k_rights c \<inter> {Read, Write} \<noteq> {};
-      g_server g (k_obj c) \<noteq> Some p; client g s (k_obj c) q \<rbrakk> \<Longrightarrow> q = p"
-  shows "sys_ok g (issue_kcap g p c s)"
-  using sys_ok_add[OF assms] sys_ok_raise by (simp add: issue_kcap_def)
+lemma sys_ok_issue: "sys_ok g (add_kcap p c s) \<Longrightarrow> sys_ok g (issue_kcap g p c s)"
+  by (simp add: issue_kcap_def sys_ok_raise)
 
 lemma take_back_fields [simp]:
   "y_taint (take_back g x p s) = y_taint s" "y_next (take_back g x p s) = y_next s"
@@ -663,33 +727,36 @@ proof -
 qed
 
 lemma sys_ok_tell [simp]: "sys_ok g (tell P a s) = sys_ok g s"
-  by (simp add: tell_def sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def holds_def
-      client_def kcap_at_def)
+  by (simp add: tell_def sys_ok_defs holds_def client_def kcap_at_def)
+
+lemma settle_tell: "settle g (tell P a s) (tell P a t) = tell P a (settle g s t)"
+  by (simp add: settle_def tell_def holds_def client_def cong: if_cong)
+
+lemma raise_tell: "raise g p l (tell P a s) = tell P a (raise g p l s)"
+proof -
+  have "raised g {p} l (tell P a s) = tell P a (raised g {p} l s)" "y_taint (tell P a s) = y_taint s"
+    by (simp_all add: raised_def tell_def cong: if_cong)
+  then show ?thesis by (simp add: raise_raised settle_tell)
+qed
+
+lemma raises_tell: "fold (\<lambda>p. raise g p l) ps (tell P a s) = tell P a (fold (\<lambda>p. raise g p l) ps s)"
+  by (induction ps arbitrary: s) (simp_all add: raise_tell)
+
+lemma issue_tell: "issue_kcap g p c (tell P a s) = tell P a (issue_kcap g p c s)"
+proof -
+  have "add_kcap p c (tell P a s) = tell P a (add_kcap p c s)"
+    by (simp add: add_kcap_def tell_def cong: if_cong)
+  then show ?thesis by (simp add: issue_kcap_def raise_tell)
+qed
 
 lemma sys_ok_put [simp]: "sys_ok g (put x d s) = sys_ok g s"
-  by (simp add: put_def sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def holds_def
-      client_def kcap_at_def)
+  by (simp add: put_def sys_ok_defs holds_def client_def kcap_at_def)
 
 lemma sys_ok_use_badge [simp]: "sys_ok g (use_kbadge x b s) = sys_ok g s"
-  by (simp add: use_kbadge_def sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def holds_def
-      client_def kcap_at_def)
+  by (simp add: use_kbadge_def sys_ok_defs holds_def client_def kcap_at_def)
 
 lemma use_kbadge_taint [simp]: "y_taint (use_kbadge x b s) = y_taint s"
   by (simp add: use_kbadge_def)
-
-lemma messages_ok_add:
-  assumes "sys_ok g s"
-  shows "messages_ok g (add_kcap p c s)"
-proof -
-  have "y_caps s p (y_next s p) = None" using sys_ok_cap(3)[OF assms] by (metis less_irrefl not_None_eq)
-  then have keep: "y_caps s q k = Some e \<Longrightarrow> y_caps (add_kcap p c s) q k = Some e" for q k e
-    by (auto simp: add_kcap_def)
-  have "holds s q x b r \<Longrightarrow> holds (add_kcap p c s) q x b r" for q x b r
-    unfolding holds_def using keep by blast
-  moreover have "y_next s q \<le> y_next (add_kcap p c s) q" for q by (simp add: add_kcap_def)
-  ultimately show ?thesis
-    using sys_okD(2)[OF assms] unfolding messages_ok_def add_kcap_fields by (blast intro: less_le_trans)
-qed
 
 lemma sys_ok_raises: "sys_ok g s \<Longrightarrow> sys_ok g (fold (\<lambda>p. raise g p l) ps s)"
   by (induction ps arbitrary: s) (simp_all add: sys_ok_raise)
@@ -703,32 +770,40 @@ definition grant_from :: "config \<Rightarrow> obj_id \<Rightarrow> pd_id \<Righ
 lemma sys_ok_grant_from: "sys_ok g s \<Longrightarrow> sys_ok g (grant_from g x p R s)"
   by (simp add: grant_from_def sys_ok_take_back)
 
+lemma sup_step_grant:
+  "sup_step g (SGrant p x R) s =
+    (if p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem g x then s
+     else if unsafe g (grant_from g x p R s) p x R then grant_from g x p R s
+     else issue_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>
+       (grant_from g x p R s))"
+  unfolding sup_step.simps Let_def grant_from_def[symmetric] ..
+
+lemma sys_ok_grant:
+  assumes "sys_ok g s" "p \<noteq> monitor_pd" "\<not> unsafe g (grant_from g x p R s) p x R"
+  shows "sys_ok g (add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>
+    (grant_from g x p R s))"
+proof (rule sys_ok_add[OF sys_ok_grant_from[OF assms(1)] assms(2)])
+  let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>"
+  show "clears (g_clear g (k_obj ?c)) (y_taint (grant_from g x p R s) p)" if "outbound (k_rights ?c)"
+    using that assms(3) by (simp add: unsafe_def)
+  show "q = p" if "g_kind g (k_obj ?c) = Some Buffer" "k_rights ?c \<inter> {Read, Write} \<noteq> {}"
+    "g_server g (k_obj ?c) \<noteq> Some p" "client g (grant_from g x p R s) (k_obj ?c) q" for q
+    using that take_back_client[of g x p s q] by (simp add: grant_from_def)
+qed simp
+
 lemma sys_ok_sup:
   assumes ok: "sys_ok g s" and san: "open_sanitisers g"
   shows "sys_ok g (sup_step g r s)"
 proof (cases r)
   case (SGrant p x R)
-  let ?t = "grant_from g x p R s"
-  let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>"
-  have t: "sys_ok g ?t" using sys_ok_grant_from[OF ok] .
-  have "sys_ok g (issue_kcap g p ?c ?t)" if "\<not> unsafe g ?t p x R" "p \<noteq> monitor_pd"
-  proof (rule sys_ok_issue[OF t that(2)])
-    show "clears (g_clear g (k_obj ?c)) (y_taint ?t p)" if "outbound (k_rights ?c)"
-      using that \<open>\<not> unsafe g ?t p x R\<close> by (simp add: unsafe_def)
-    show "q = p" if "g_kind g (k_obj ?c) = Some Buffer" "k_rights ?c \<inter> {Read, Write} \<noteq> {}"
-      "g_server g (k_obj ?c) \<noteq> Some p" "client g ?t (k_obj ?c) q" for q
-      using that take_back_client[of g x p s q] by (simp add: grant_from_def)
-  qed simp
-  moreover have "sup_step g (SGrant p x R) s = (if p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem g x then s
-      else if unsafe g ?t p x R then ?t else issue_kcap g p ?c ?t)"
-    unfolding sup_step.simps Let_def grant_from_def[symmetric] ..
-  ultimately show ?thesis unfolding SGrant using ok t by simp
+  show ?thesis unfolding SGrant sup_step_grant
+    using ok sys_ok_grant_from[OF ok] sys_ok_issue[OF sys_ok_grant[OF ok]] by simp
 next
   case (SMint p x R b)
   have "sys_ok g (add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr> (use_kbadge x b s))"
     if "\<not> unsafe g s p x R" "g_kind g x = Some Tool" "p \<noteq> monitor_pd"
     by (rule sys_ok_add) (use ok that in \<open>simp_all add: unsafe_def\<close>)
-  then show ?thesis unfolding SMint using ok by simp
+  then show ?thesis unfolding SMint using ok by (simp add: mint_kcap_def sys_ok_raise)
 next
   case (SDeclassify p x b)
   have "sys_ok g (add_kcap p \<lparr>k_obj = x, k_rights = {Call}, k_issued = {Call}, k_badge = Some b, k_line = []\<rparr>
@@ -738,10 +813,10 @@ next
 next
   case (SNarrow k R)
   then show ?thesis using ok
-    by (auto split: option.split intro!: sys_ok_drop simp: kfewer_def)
+    by (auto split: option.split intro!: sys_ok_without[unfolded without_def] simp: kfewer_def)
 next
   case (SRevoke k)
-  then show ?thesis using ok by (auto split: option.split intro!: sys_ok_drop)
+  then show ?thesis using ok by (auto split: option.split intro!: sys_ok_without[unfolded without_def])
 next
   case (STaint p l)
   then show ?thesis using sys_ok_raise[OF ok] by simp
@@ -773,6 +848,24 @@ qed
 lemma derive_fields [simp]:
   "k_obj (derive k c R) = k_obj c" "k_rights (derive k c R) = R" "k_badge (derive k c R) = k_badge c"
   by (simp_all add: derive_def)
+
+lemma sys_ok_give:
+  assumes ok: "sys_ok g s" and c: "y_caps s p k = Some c" and quiet: "\<not> refused_quietly g s p q c"
+    and q: "q \<noteq> monitor_pd"
+  shows "sys_ok g (add_kcap q (derive (p, k) c (k_rights c)) s)"
+proof (rule sys_ok_add[OF ok q])
+  let ?d = "derive (p, k) c (k_rights c)"
+  show "clears (g_clear g (k_obj ?d)) (y_taint s q)" if "outbound (k_rights ?d)"
+    using that quiet by (simp add: refused_quietly_def unsafe_def)
+  show "\<exists>a. kcap_at s j = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line ?d)"
+    if "(j, I) \<in> set (k_line ?d)" for j I using line_derive[OF ok c that] .
+  show "r = q" if r: "g_kind g (k_obj ?d) = Some Buffer" "k_rights ?d \<inter> {Read, Write} \<noteq> {}"
+    "g_server g (k_obj ?d) \<noteq> Some q" "client g s (k_obj ?d) r" for r
+  proof -
+    have "client g s (k_obj c) q" using r(1-3) quiet unfolding refused_quietly_def derive_fields by blast
+    then show ?thesis using r(4) sys_okD(4)[OF ok] unfolding one_client_def derive_fields by blast
+  qed
+qed
 
 lemma sys_ok_dom:
   assumes ok: "sys_ok g s"
@@ -818,22 +911,8 @@ next
   then show ?thesis unfolding DCopy using ok by (auto split: option.split)
 next
   case (DGive k via q)
-  have "sys_ok g (issue_kcap g q (derive (p, k) c (k_rights c)) s)"
-    if c: "y_caps s p k = Some c" and quiet: "\<not> refused_quietly g s p q c" and q: "q \<noteq> monitor_pd" for c
-  proof (rule sys_ok_issue[OF ok q])
-    let ?d = "derive (p, k) c (k_rights c)"
-    show "clears (g_clear g (k_obj ?d)) (y_taint s q)" if "outbound (k_rights ?d)"
-      using that quiet by (simp add: refused_quietly_def unsafe_def)
-    show "\<exists>a. kcap_at s j = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line ?d)"
-      if "(j, I) \<in> set (k_line ?d)" for j I using line_derive[OF ok c that] .
-    show "r = q" if r: "g_kind g (k_obj ?d) = Some Buffer" "k_rights ?d \<inter> {Read, Write} \<noteq> {}"
-      "g_server g (k_obj ?d) \<noteq> Some q" "client g s (k_obj ?d) r" for r
-    proof -
-      have "client g s (k_obj c) q" using r(1-3) quiet unfolding refused_quietly_def derive_fields by blast
-      then show ?thesis using r(4) sys_okD(4)[OF ok] unfolding one_client_def derive_fields by blast
-    qed
-  qed
-  then show ?thesis unfolding DGive using ok by (auto split: option.split)
+  show ?thesis unfolding DGive
+    using ok sys_ok_issue[OF sys_ok_give[OF ok]] by (auto split: option.split)
 qed (use ok in simp)
 
 lemma sys_ok_step: "open_sanitisers g \<Longrightarrow> sys_ok g s \<Longrightarrow> sys_ok g (ystep g prog e s)"
@@ -867,6 +946,8 @@ definition ylow :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> s
   "ylow g L s t \<equiv>
     ydom_view L s = ydom_view L t \<and> yobj_view g L s = yobj_view g L t \<and> y_badges s = y_badges t"
 
+lemmas ylow_defs = ylow_def ydom_view_def yobj_view_def
+
 lemma ylow_refl: "ylow g L s s"
   by (simp add: ylow_def)
 
@@ -892,11 +973,11 @@ lemma ylow_high: "ylow g L s t \<Longrightarrow> y_taint t p \<subseteq> L \<lon
   using ylow_domD[of g L s t p] by (simp add: ydom_view_def split: if_splits)
 
 lemma ylow_put: "ylow g L s t \<Longrightarrow> ylow g L (put x d s) (put x d t)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def put_def fun_eq_iff split: if_splits)
+  by (auto simp: ylow_defs put_def fun_eq_iff split: if_splits)
 
 lemma ylow_boot:
   "(\<And>x. g_label g x \<subseteq> L \<Longrightarrow> d x = d' x \<and> r x = r' x) \<Longrightarrow> ylow g L (yboot d r) (yboot d' r')"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def yboot_def fun_eq_iff)
+  by (auto simp: ylow_defs yboot_def fun_eq_iff)
 
 section \<open>Sharing the right to call\<close>
 
@@ -966,20 +1047,8 @@ lemma private_settle:
   "private_badges g t \<Longrightarrow> private_badges g (settle g' s t)"
   by (erule private_less) (auto simp: shrinks_refl settle_calls)
 
-lemma private_raise:
-  assumes "private_badges g s"
-  shows "private_badges g (raise g' p l s)"
-proof (cases "p = monitor_pd \<or> l \<subseteq> y_taint s p")
-  case True then show ?thesis using assms by (simp add: raise_def)
-next
-  case False
-  let ?l = "y_taint s p \<union> l"
-  let ?t = "s\<lparr>y_taint := (y_taint s)(p := ?l),
-      y_caps := (y_caps s)(p := \<lambda>k. map_option (cut_kcap g' ?l) (y_caps s p k))\<rparr>"
-  have "shrinks s ?t" unfolding shrinks_def kfewer_def using cut_kcap_rights(1) by auto
-  then have "private_badges g ?t" by (rule private_less[OF assms]) simp_all
-  from private_settle[OF this] show ?thesis using False by (simp add: raise_def)
-qed
+lemma private_raise: "private_badges g s \<Longrightarrow> private_badges g (raise g' p l s)"
+  using private_settle[OF private_less[OF _ raised_shrinks]] by (simp add: raise_raised)
 
 lemma private_add:
   assumes s: "private_badges g s"
@@ -989,8 +1058,7 @@ lemma private_add:
   shows "private_badges g (add_kcap p c s)"
 proof -
   let ?t = "add_kcap p c s"
-  have caps: "y_caps ?t q k = (if q = p \<and> k = y_next s p then Some c else y_caps s q k)" for q k
-    by (simp add: add_kcap_def)
+  note caps = add_kcap_at[of p c s]
   have held: "badge_held ?t q x b \<Longrightarrow> badge_held s q x b \<or> q = p \<and> x = k_obj c \<and> k_badge c = Some b" for q x b
     unfolding badge_held_def caps by (auto split: if_split_asm)
   have "Grant \<notin> k_rights e" if "y_caps ?t q k = Some e" "g_kind g (k_obj e) = Some Tool" for q k e
@@ -1026,12 +1094,10 @@ lemma private_same:
   shows "private_badges g t"
   by (rule private_less[OF assms(1) shrinks_refl[OF assms(2)] _ assms(4)]) (simp add: assms(3))
 
-lemma private_drop:
-  assumes "private_badges g s" "kcap_at s k = Some c" "e = None \<or> (\<exists>c'. e = Some c' \<and> kfewer c c')"
-  shows "private_badges g (settle g s (drop_below k (set_kcap k e s)))"
-proof (rule private_settle, rule private_less[OF assms(1)])
-  show "shrinks s (drop_below k (set_kcap k e s))" by (rule drop_shrinks[OF assms(2,3)])
-qed (simp_all add: drop_below_def set_kcap_def)
+lemma private_without:
+  assumes "private_badges g s" "weakened s k e"
+  shows "private_badges g (settle g s (without k e s))"
+  by (rule private_settle, rule private_less[OF assms(1) without_shrinks[OF assms(2)]]) simp_all
 
 lemma private_raises: "private_badges g s \<Longrightarrow> private_badges g (fold (\<lambda>p. raise g p l) ps s)"
   by (induction ps arbitrary: s) (simp_all add: private_raise)
@@ -1045,29 +1111,27 @@ proof (cases r)
   let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>"
   have t: "private_badges g ?t"
     unfolding grant_from_def using s private_less[OF s take_back_shrinks[of s g x p]] by simp
-  have "private_badges g (issue_kcap g p ?c ?t)" if "is_mem g x"
+  moreover have "private_badges g (issue_kcap g p ?c ?t)" if "is_mem g x"
   proof -
     have "private_badges g (add_kcap p ?c ?t)" by (rule private_add[OF t]) (use that in \<open>auto simp: is_mem_def\<close>)
     then show ?thesis by (simp add: issue_kcap_def private_raise)
   qed
-  moreover have "sup_step g (SGrant p x R) s = (if p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem g x then s
-      else if unsafe g ?t p x R then ?t else issue_kcap g p ?c ?t)"
-    unfolding sup_step.simps Let_def grant_from_def[symmetric] ..
-  ultimately show ?thesis unfolding SGrant using s t by simp
+  ultimately show ?thesis unfolding SGrant sup_step_grant using s t by simp
 next
   case (SMint p x R b)
   have "private_badges g (use_kbadge x b s)"
     by (rule private_less[OF s]) (auto simp: use_kbadge_def intro: shrinks_refl)
-  then show ?thesis unfolding SMint using s private_mint[OF s, of b x R p] R[OF SMint] by simp
+  then show ?thesis unfolding SMint using s private_mint[OF s, of b x R p] R[OF SMint]
+    by (simp add: mint_kcap_def private_raise)
 next
   case (SDeclassify p x b)
   then show ?thesis using s private_mint[OF s, of b x "{Call}" p] by simp
 next
   case (SNarrow k R)
-  then show ?thesis using s by (auto split: option.split intro!: private_drop simp: kfewer_def)
+  then show ?thesis using s by (auto split: option.split intro!: private_without[unfolded without_def] simp: kfewer_def)
 next
   case (SRevoke k)
-  then show ?thesis using s by (auto split: option.split intro!: private_drop)
+  then show ?thesis using s by (auto split: option.split intro!: private_without[unfolded without_def])
 next
   case (STaint p l)
   then show ?thesis using private_raise[OF s] by simp

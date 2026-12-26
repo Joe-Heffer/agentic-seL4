@@ -278,9 +278,11 @@ class TaintAndDeclassify(unittest.TestCase):
         m.add_object(Obj("contracted", "tool", server="net", external=True,
                          label=pii, clearance=pii))
         m.add_object(Obj("local", "tool", server="llm"))
-        remote, contracted, local = (
-            m.mint("agent", name, {"call"}, 1) for name in ("remote", "contracted", "local"))
+        remote, local = (m.mint("agent", name, {"call"}, 1) for name in ("remote", "local"))
         m.call("agent", remote, "plan the task")
+        # The replies of the contracted model may contain personal data.
+        contracted = m.mint("agent", "contracted", {"call"}, 1)
+        self.assertEqual(m.pds["agent"].taint, pii)
 
         m.grant("agent", "inbox", {"read"})
         with self.assertRaises(Denied):
@@ -297,34 +299,70 @@ class TaintAndDeclassify(unittest.TestCase):
         self.assertTrue(m.check("no_leak"))
         m.assert_invariants()
 
-    def test_reply_completes_every_call_when_it_cuts_callers_off(self):
-        # Tainting a caller aborts its calls. That must not disturb the calls
-        # being completed, including a second one from the same caller.
+    def test_mint_with_call_on_a_labelled_tool_taints_and_cuts_off(self):
         m = system()
-        m.add_object(Obj("inbox", "tool", label=frozenset({"pii"}), external=True))
+        m.add_object(Obj("inbox", "tool", label=frozenset({"pii"}), response="a private message"))
+        web = m.mint("agent", "web", {"call", "write"}, badge=1)
+        m.send("agent", web, "queued")
+        m.call("agent", web, "GET /", hold=True)
+        # Nothing comes back for a message sent one way, or over a route for capabilities.
+        m.mint("agent", "inbox", {"write", "grant"}, badge=1)
+        self.assertEqual(m.pds["agent"].taint, frozenset())
+        inbox = m.mint("agent", "inbox", {"call"}, badge=2)
+        self.assertTrue(m.check("tainted", pd="agent", labels={"pii"}))
+        self.assertTrue(m.check("no_caps", pd="agent", obj="web"))
+        self.assertTrue(m.check("queue_clear", pd="agent", obj="web"))
+        self.assertTrue(m.check("no_inflight", pd="agent", obj="web"))
+        self.assertTrue(m.check("running", pd="agent"))
+        with self.assertRaises(Denied):
+            m.mint("agent", "web", {"call"}, badge=2)
+        self.assertEqual(m.call("agent", inbox, "list"), "a private message")
+        self.assertEqual(m.add_pd("helper").taint, frozenset())
+        m.assert_invariants()
+
+    def test_a_refused_mint_does_not_taint(self):
+        m = system()
+        pii = frozenset({"pii"})
+        m.add_object(Obj("contracted", "tool", external=True, label=pii, clearance=pii))
+        m.taint("agent", {"credentials"})
+        with self.assertRaises(Denied):
+            m.mint("agent", "contracted", {"call"}, badge=1)
+        self.assertEqual(m.pds["agent"].taint, frozenset({"credentials"}))
+
+    def test_a_tool_labelled_above_its_clearance_is_cut_off_as_it_is_minted(self):
+        m = system()
+        m.add_object(Obj("feed", "tool", label=frozenset({"pii"}), external=True))
+        cap = m.mint("agent", "feed", {"call"}, badge=1)
+        self.assertEqual(m.caps[cap].rights, frozenset())
+        with self.assertRaises(Denied):
+            m.call("agent", cap, "list")
+        self.assertTrue(m.check("running", pd="agent"))
+        m.assert_invariants()
+
+    def test_reply_completes_every_call(self):
+        # The taint came with the mint, so a reply cuts nobody off.
+        m = system()
+        m.add_object(Obj("inbox", "tool", label=frozenset({"pii"})))
         calls = [("a", 1, "first"), ("a", 2, "second"), ("b", 3, SECRET), ("c", 4, "last")]
-        for pd, badge, data in calls:
-            m.call(pd, m.mint(pd, "inbox", {"call"}, badge), data, hold=True)
+        caps = [m.mint(pd, "inbox", {"call"}, badge) for pd, badge, _ in calls]
+        for cap, (pd, _, data) in zip(caps, calls):
+            m.call(pd, cap, data, hold=True)
         self.assertEqual(m.reply("inbox"), 4)
         self.assertEqual(m.objects["inbox"].received, [data for _, _, data in calls])
-        self.assertEqual(m.leaks(), [("inbox", SECRET)])
         for pd in ("a", "b", "c"):
             self.assertTrue(m.check("tainted", pd=pd, labels={"pii"}))
-            self.assertTrue(m.check("no_caps", pd=pd, obj="inbox"))
+            self.assertFalse(m.check("no_caps", pd=pd, obj="inbox"))
             self.assertTrue(m.check("no_inflight", pd=pd, obj="inbox"))
             self.assertTrue(m.check("running", pd=pd))
-        # The calls completed, so there was nothing left to abort.
         self.assertFalse([e for e in m.events if e.startswith("drain")])
         self.assertEqual(m.reply("inbox"), 0)
         m.assert_invariants()
 
-    def test_reply_aborts_calls_the_caller_has_elsewhere(self):
+    def test_mint_aborts_calls_the_holder_has_elsewhere(self):
         m = system()
         m.add_object(Obj("inbox", "tool", label=frozenset({"pii"})))
         m.call("agent", m.mint("agent", "web", {"call"}, badge=1), "GET /", hold=True)
-        m.call("agent", m.mint("agent", "inbox", {"call"}, badge=1), "list", hold=True)
-        self.assertEqual(m.reply("inbox"), 1)
-        self.assertEqual(m.objects["inbox"].received, ["list"])
+        m.mint("agent", "inbox", {"call"}, badge=1)
         self.assertTrue(m.check("no_inflight", pd="agent", obj="web"))
         self.assertIn("drain badge 1 on web", m.events)
         self.assertEqual(m.reply("web"), 0)
@@ -530,43 +568,65 @@ class NoSignalToLessTainted(unittest.TestCase):
         self.assertEqual(m.read("next", m.grant("next", "shm", {"read"})), "")
 
 
-class KnownLeaks(unittest.TestCase):
-    """Behaviour that docs/spec/proofs.md records as a leak (Shared call capabilities)."""
+class MintWithoutTaint(Monitor):
+    """The rule before a mint tainted: only a call or its reply taints the caller."""
 
-    def test_shared_call_capability_leaks(self):
+    minting = False
+
+    def mint(self, *args, **kwargs):
+        self.minting = True
+        try:
+            return super().mint(*args, **kwargs)
+        finally:
+            self.minting = False
+
+    def _taint(self, pd, labels):
+        if not self.minting:
+            super()._taint(pd, labels)
+
+
+class SharedCalls(unittest.TestCase):
+    """Two domains hold the capability behind a call (see docs/spec/proofs.md)."""
+
+    @staticmethod
+    def agent_reaches_the_network(monitor_class, secret):
         # Clean-up goes by badge, so the helper's copy decides whether the agent's call survives.
-        def agent_reaches_the_network(secret):
-            m = Monitor()
-            m.add_pd("agent")
-            m.add_pd("helper")
-            for name, label in (("tool", {"b"}), ("both", {"b", "c"}), ("pipe", set()), ("net", set())):
-                m.add_object(Obj(name, "tool", label=frozenset(label), clearance=frozenset(label),
-                                 server="agent" if name == "pipe" else None))
-            m.add_object(Obj("vault", "store", label=frozenset({"b"}), clearance=frozenset({"b"}),
-                             contents=secret))
-            shared = m.mint("helper", "tool", {"call"}, badge=1)
-            pipe = m.mint("helper", "pipe", {"grant"}, badge=1)
-            both = m.mint("helper", "both", {"call"}, badge=1)
-            net = m.mint("agent", "net", {"call"}, badge=1)
+        m = monitor_class()
+        m.add_pd("agent")
+        m.add_pd("helper")
+        for name, label in (("tool", {"b"}), ("both", {"b", "c"}), ("pipe", {"b"}), ("net", set())):
+            m.add_object(Obj(name, "tool", label=frozenset(label), clearance=frozenset(label),
+                             server="agent" if name == "pipe" else None))
+        m.add_object(Obj("vault", "store", label=frozenset({"b"}), clearance=frozenset({"b"}),
+                         contents=secret))
+        shared = m.mint("helper", "tool", {"call"}, badge=1)
+        pipe = m.mint("helper", "pipe", {"grant"}, badge=1)
+        both = m.mint("helper", "both", {"call"}, badge=1)
+        net = m.mint("agent", "net", {"call"}, badge=1)
+        try:
             m.transfer("helper", shared, pipe, "agent")
             copy = m.pds["agent"].inbox[0]
             m.call("agent", copy, "hello", hold=True)
-            if m.read("helper", m.grant("helper", "vault", {"read"})) == "1":
-                m.call("helper", both, "x")  # raises the helper's taint, which cuts off its own copy
+        except Denied:
+            copy = None  # the agent may not have what the helper calls with
+        if m.read("helper", m.grant("helper", "vault", {"read"})) == "1":
+            m.call("helper", both, "x")  # under the old rule, this cuts off the helper's own copy
+        if copy:
             m.revoke(copy)
-            m.reply("tool")
-            self.assertEqual(m.check_invariants(), [])
-            for obj in m.objects.values():
-                self.assertIsNotNone(obj.clearance)
-                self.assertLessEqual(obj.clearance, obj.label)
-            try:
-                m.call("agent", net, "ping")
-            except Denied:
-                return False
-            return True
+        m.reply("tool")
+        try:
+            m.call("agent", net, "ping")
+        except Denied:
+            return False
+        return True
 
-        self.assertFalse(agent_reaches_the_network("0"))
-        self.assertTrue(agent_reaches_the_network("1"))
+    def test_a_shared_call_does_not_leak(self):
+        reached = [self.agent_reaches_the_network(Monitor, secret) for secret in "01"]
+        self.assertEqual(reached, [True, True])
+
+    def test_it_leaks_if_a_mint_does_not_taint(self):
+        reached = [self.agent_reaches_the_network(MintWithoutTaint, secret) for secret in "01"]
+        self.assertEqual(reached, [False, True])
 
 
 if __name__ == "__main__":

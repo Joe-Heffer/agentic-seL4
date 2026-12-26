@@ -443,6 +443,19 @@ qed simp
 
 text \<open>The clean-up of the reference semantics does exactly what the flow system says.\<close>
 
+text \<open>A right that no capability in the same place still has was lost.\<close>
+
+lemma lostI:
+  assumes s: "base_inv s" and st: "settled s t" and c: "m_caps s cid = Some c" "r \<in> c_rights c"
+    and no: "\<And>c'. \<lbrakk> m_caps t cid = Some c'; c_obj c' = c_obj c; c_holder c' = c_holder c; c_badge c' = c_badge c \<rbrakk>
+      \<Longrightarrow> r \<notin> c_rights c'"
+  shows "r \<in> lost c t"
+proof -
+  have "r \<notin> c_rights c'" if c': "m_caps t cid = Some c'" for c'
+    using no[OF c'] caps_fewerD[OF settledD(3)[OF st] c'] c(1) by (auto simp: fewer_def)
+  then show ?thesis using c(2) cap_id[OF base_invD(1)[OF s] c(1)] by (auto simp: lost_def split: option.split)
+qed
+
 lemma see_settle:
   assumes s: "base_inv s" "plain s" and t: "plain t"
     and msgs: "messages_ok (cfg s) (see s h)"
@@ -494,30 +507,21 @@ proof -
       obtain cid c where c: "m_caps s cid = Some c" "c_obj c = x" "c_badge c = Some b" "r \<in> c_rights c"
         using m(1) has_badge_right_iff[OF wf_bounded[OF wf]] by blast
       have "r \<in> lost c t"
-      proof -
-        have "r \<notin> c_rights c'" if c': "m_caps t cid = Some c'" for c'
-        proof
-          assume r: "r \<in> c_rights c'"
-          have "fewer c c'" using caps_fewerD[OF settledD(3)[OF st] c'] c(1) by auto
-          then have "c_obj c' = x" "c_badge c' = Some b" using c by (simp_all add: fewer_def)
-          then show False using m(2) r c' has_badge_right_iff[OF wf_bounded[OF wf_t]] by blast
-        qed
-        then show ?thesis using c(4) cap_id[OF wf c(1)] by (auto simp: lost_def split: option.split)
+      proof (rule lostI[OF s(1) st c(1,4)])
+        show "r \<notin> c_rights c'" if "m_caps t cid = Some c'" "c_obj c' = c_obj c" "c_badge c' = c_badge c" for c'
+          using m(2) c(2,3) that has_badge_right_iff[OF wf_bounded[OF wf_t]] by metis
       qed
       moreover have "cleaned c t" using st c(1) unfolding settled_def by blast
       ultimately show ?thesis using ob'(1) c(2,3) m(2) k f o(1) unfolding cleaned_def by auto
     qed
-    have msg: "o_kind ob = Tool \<and> has_badge_right s x b Write" if "(b, p, e) \<in> set (o_queue ob)" for b p e
+    have msg: "(b, p, e) \<in> set (o_queue ob) \<Longrightarrow> o_kind ob = Tool \<and> has_badge_right s x b Write"
+      and msg': "(b, p, e) \<in> set (o_inflight ob) \<Longrightarrow> o_kind ob = Tool \<and> has_badge_right s x b Call" for b p e
     proof -
-      have "g_kind ?g x = Some Tool \<and> (\<exists>q. holds ?s q x b Write)"
-        using msgs that Some unfolding messages_ok_def by (simp add: obj_field_def)
-      then show ?thesis unfolding holds_see[OF wf s(2)] using Some by (simp add: cfg_def)
-    qed
-    have msg': "o_kind ob = Tool \<and> has_badge_right s x b Call" if "(b, p, e) \<in> set (o_inflight ob)" for b p e
-    proof -
-      have "g_kind ?g x = Some Tool \<and> (\<exists>q. holds ?s q x b Call)"
-        using msgs that Some unfolding messages_ok_def by (simp add: obj_field_def)
-      then show ?thesis unfolding holds_see[OF wf s(2)] using Some by (simp add: cfg_def)
+      have "g_kind ?g x = Some (o_kind ob)" "y_queue ?s x = o_queue ob" "y_calls ?s x = o_inflight ob"
+        using Some by (simp_all add: cfg_def obj_field_def)
+      then show "(b, p, e) \<in> set (o_queue ob) \<Longrightarrow> o_kind ob = Tool \<and> has_badge_right s x b Write"
+        "(b, p, e) \<in> set (o_inflight ob) \<Longrightarrow> o_kind ob = Tool \<and> has_badge_right s x b Call"
+        using msgs unfolding messages_ok_def holds_see[OF wf s(2)] by (metis option.inject)+
     qed
     have q: "filter P (o_queue ob) = filter (\<lambda>(b, _, _). has_badge_right t x b Write) (o_queue ob)"
     proof (rule filter_cong[OF refl], clarify)
@@ -555,15 +559,9 @@ proof -
       have no: "\<not> has_rw_cap t p x"
         using none[of p] client_see[OF base_t] ob'(1) o(1) B srv by auto
       have "y \<in> lost c t"
-      proof -
-        have "y \<notin> c_rights c'" if c': "m_caps t cid = Some c'" for c'
-        proof
-          assume r: "y \<in> c_rights c'"
-          have "fewer c c'" using caps_fewerD[OF settledD(3)[OF st] c'] c(1) by auto
-          then have "c_obj c' = x" "c_holder c' = p" using c by (simp_all add: fewer_def)
-          then show False using no r c' c(5) has_rw_cap_iff[OF wf_bounded[OF wf_t]] by blast
-        qed
-        then show ?thesis using c(4) cap_id[OF wf c(1)] by (auto simp: lost_def split: option.split)
+      proof (rule lostI[OF s(1) st c(1,4)])
+        show "y \<notin> c_rights c'" if "m_caps t cid = Some c'" "c_obj c' = c_obj c" "c_holder c' = c_holder c" for c'
+          using no c(2,3,5) that has_rw_cap_iff[OF wf_bounded[OF wf_t]] by metis
       qed
       moreover have "cleaned c t" using st c(1) unfolding settled_def by blast
       moreover have "o_mapped ob' \<subseteq> server_set ob'"
@@ -643,7 +641,7 @@ qed
 lemma see_ensure [simp]: "see (ensure_pd p s) h = see s h"
 proof (rule see_cong)
   show "taint_of (ensure_pd p s) = taint_of s" "next_slot (ensure_pd p s) q = next_slot s q" for q
-    by (auto simp: ensure_pd_def taint_of_def next_slot_def fun_eq_iff split: option.split)
+    by (rule taint_of_ensure next_slot_ensure)+
 qed (simp_all add: option.rel_refl)
 
 lemma cfg_cong: "m_objects t = m_objects s \<Longrightarrow> cfg t = cfg s"
@@ -902,7 +900,7 @@ lemma see_loss:
       (\<exists>cid c. m_caps s cid = Some c \<and> c_holder c = c_holder v \<and> c_obj c = c_obj v \<and> r \<subseteq> c_rights c)"
   shows "see t h = settle (cfg s) (see s h) ((see s h)\<lparr>y_caps := see_caps K\<rparr>)" "plain t" "base_inv t" "cfg t = cfg s"
 proof -
-  have base: "base_inv s" using core(1) by (simp add: core_inv_def)
+  note base = core_base[OF core(1)]
   have st: "settled s t" by (rule settled_loss[OF base settled_refl[OF base] loss t])
   have same: "m_caps t = K" "m_pds t = m_pds s" using t by simp_all
   have trims: "trims s t t"
@@ -1065,7 +1063,7 @@ lemma see_revoke:
       settle (cfg s) (see s h) (drop_below (slot_of c) (set_kcap (slot_of c) None (see s h)))"
     and "plain (revoke_tree root s)" and "cfg (revoke_tree root s) = cfg s"
 proof -
-  have base: "base_inv s" using core(1) by (simp add: core_inv_def)
+  note base = core_base[OF core(1)]
   note wf = base_invD(1)[OF base]
   let ?K = "\<lambda>cid. if descends s cid root then None else m_caps s cid"
   let ?vs = "all_lost (victims s (\<lambda>cid. descends s cid root))"
@@ -1101,7 +1099,7 @@ lemma see_narrow:
       (Some ((kcap_of (m_caps s) root c)\<lparr>k_rights := c_rights c \<inter> R, k_issued := R\<rparr>)) (see s h)))"
     and "plain (narrow_cap c R s)" and "cfg (narrow_cap c R s) = cfg s"
 proof -
-  have base: "base_inv s" using core(1) by (simp add: core_inv_def)
+  note base = core_base[OF core(1)]
   note wf = base_invD(1)[OF base]
   have id: "c_id c = root" using cap_id[OF wf c(1)] .
   have c': "m_caps s (c_id c) = Some c" using id c(1) by simp
@@ -1319,7 +1317,7 @@ lemma see_taint:
   assumes core: "core_inv s" "plain s" and msgs: "messages_ok (cfg s) (see s h)"
   shows "see (do_taint p l s) h = raise (cfg s) p l (see s h)" and "plain (do_taint p l s)" and "cfg (do_taint p l s) = cfg s"
 proof -
-  have base: "base_inv s" using core(1) by (simp add: core_inv_def)
+  note base = core_base[OF core(1)]
   note wf = base_invD(1)[OF base]
   have plain_ens: "plain (ensure_pd p s)" using core(2) unfolding plain_def ensure_pd_same(1,2) .
   have "see (do_taint p l s) h = raise (cfg s) p l (see s h) \<and> plain (do_taint p l s) \<and>
@@ -1332,14 +1330,8 @@ proof -
     obtain Q where Q: "ensure_pd p s = s\<lparr>m_pds := Q\<rparr>" "pds_grow (m_pds s) Q" "Q p \<noteq> None"
       using ensure_grow[OF wf, of p] by metis
     then obtain pd where pd: "Q p = Some pd" by blast
-    have tnt: "taint_of s p = p_taint pd"
-    proof -
-      have "taint_of (ensure_pd p s) = taint_of s"
-        by (auto simp: ensure_pd_def taint_of_def fun_eq_iff split: option.split)
-      from fun_cong[OF this, of p] show ?thesis unfolding Q(1) taint_of_def using pd by simp
-    qed
-    have tq: "taint_of (s\<lparr>m_pds := Q\<rparr>) = taint_of s"
-      unfolding Q(1)[symmetric] by (auto simp: ensure_pd_def taint_of_def fun_eq_iff split: option.split)
+    have tq: "taint_of (s\<lparr>m_pds := Q\<rparr>) = taint_of s" using taint_of_ensure[of p s] unfolding Q(1) .
+    from fun_cong[OF this, of p] have tnt: "taint_of s p = p_taint pd" using pd by (simp add: taint_of_def)
     let ?l = "p_taint pd \<union> l"
     let ?R = "Q(p \<mapsto> pd\<lparr>p_taint := ?l\<rparr>)"
     let ?t = "s\<lparr>m_pds := ?R\<rparr>"
@@ -1352,20 +1344,7 @@ proof -
       then show ?thesis unfolding eq using plain_ens tnt cfg_cong[OF ensure_pd_same(2)] by (simp add: raise_def)
     next
       case False
-      have grow: "pds_grow (m_pds s) ?R"
-        unfolding pds_grow_def
-      proof (rule conjI; intro allI impI)
-        fix pn q assume "m_pds s pn = Some q"
-        then obtain q' where "Q pn = Some q'" "p_slots q' = p_slots q" "p_taint q \<subseteq> p_taint q'"
-          using Q(2) unfolding pds_grow_def by blast
-        then show "\<exists>q'. ?R pn = Some q' \<and> p_slots q' = p_slots q \<and> p_taint q \<subseteq> p_taint q'"
-          using pd by (cases "pn = p") auto
-      next
-        fix pn q assume "?R pn = Some q"
-        moreover have "p_name q' = pn \<and> p_running q'" if "Q pn = Some q'" for q'
-          using Q(2) that unfolding pds_grow_def by blast
-        ultimately show "p_name q = pn \<and> p_running q" using pd by (cases "pn = p") auto
-      qed
+      have grow: "pds_grow (m_pds s) ?R" by (rule pds_grow_taint[OF Q(2) pd])
       have st: "settled s ?t" using grow_settled[OF settled_refl[OF base] grow] .
       have same: "m_caps ?t = m_caps s" "m_objects ?t = m_objects s" "m_next_id ?t = m_next_id s" by simp_all
       note L = cut_loop[OF base st p, of ?l "m_next_id ?t"]
@@ -1379,9 +1358,7 @@ proof -
       have pds: "m_pds ?F = ?R" using L by simp
       have ns: "next_slot ?F q = next_slot s q" for q
       proof -
-        have "next_slot (ensure_pd p s) q = next_slot s q"
-          by (auto simp: ensure_pd_def next_slot_def split: option.split)
-        then have "next_slot (s\<lparr>m_pds := Q\<rparr>) q = next_slot s q" unfolding Q(1) .
+        have "next_slot (s\<lparr>m_pds := Q\<rparr>) q = next_slot s q" using next_slot_ensure[of p s q] unfolding Q(1) .
         then show ?thesis using pd pds by (cases "q = p") (simp_all add: next_slot_def)
       qed
       have tF: "taint_of ?F = (taint_of s)(p := ?l)"

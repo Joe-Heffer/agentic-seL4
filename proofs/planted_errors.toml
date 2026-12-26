@@ -250,7 +250,7 @@ description = "Passing a capability in the flow system ignores the recipient's c
 file = "Agentic_Flow_System.thy"
 find = '\<not> y_taint s p \<subseteq> y_taint s q \<or> unsafe g s q (k_obj c) (k_rights c) \<or>'
 replace = '\<not> y_taint s p \<subseteq> y_taint s q \<or>'
-caught_by = "sys_ok_dom"
+caught_by = "sys_ok_give"
 
 # ---------------------------------------------------------------------------
 # Weakened statements, which only Agentic_Checks.thy catches
@@ -465,6 +465,22 @@ replace = 'y_mem := \<lambda>x. if (\<exists>p. client g s x p)'
 [[theory.edit]]
 find = '(if (\<exists>p. client g s x p \<and> y_taint t p \<subseteq> g_label g x)'
 replace = '(if (\<exists>p. client g s x p)'
+
+[[theory]]
+id = "mint_without_taint"
+description = "Being given call on a labelled tool does not taint the holder"
+file = "Agentic_Semantics.thy"
+find = 's3 = (if Call \<in> rs then do_taint holder (o_label obj) s2 else s2)'
+replace = 's3 = s2'
+caught_by = "see_mint"
+
+[[theory]]
+id = "flow_mint_without_taint"
+description = "Being given call on a labelled tool does not taint the holder in the flow system"
+file = "Agentic_Flow_System.thy"
+find = 'if Call \<in> k_rights c then raise g p (g_label g (k_obj c)) (add_kcap p c s) else add_kcap p c s'
+replace = 'add_kcap p c s'
+caught_by = "see_mint"
 
 [[theory]]
 id = "flow_refused_mint_frees_badge"
@@ -750,6 +766,14 @@ description = "Raising a taint leaves every outbound capability in place"
 find = 'if cap.rights & {"write", "call"} and not o.admits(p.taint):'
 replace = 'if False:'
 caught_by = "test_reading_labelled_data_cuts_off_external_tools"
+
+[[model]]
+id = "model_mint_without_taint"
+description = "Being given call on a labelled tool does not taint the holder"
+find = '''# already includes the sender's.
+            self._taint(holder, o.label)'''
+replace = 'pass'
+caught_by = "PI-003"
 
 [[model]]
 id = "model_revoke_leaves_copies"

@@ -45,8 +45,8 @@ static const char *const names[PD_COUNT] = {
     [PD_CROWD + 3] = "crowd 3",
 };
 
-/* Tools have an empty label until `mint` taints the callers of labelled tools
- * (docs/spec/sandbox.md, question 10). */
+/* A label on a tool taints whoever is minted `call` on it. These return nothing
+ * labelled in a reply, so they have none. */
 static const struct {
     agentic_kind_t kind;
     agentic_label_t label;

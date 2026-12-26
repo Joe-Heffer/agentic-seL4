@@ -22,7 +22,10 @@
 
 /* Request labels. A slot number is counted for its holder alone. A refused
  * GRANT still takes a buffer from its last client, and a refused MINT still
- * uses up its badge, so that other domains cannot tell that it was refused. */
+ * uses up its badge, so that other domains cannot tell that it was refused.
+ * GRANT with read, and MINT with call, taint the holder with the object's label
+ * before the reply. If the cut-off that follows fails, the status is
+ * CLEANUP_FAILED and the capability exists, with its slot in the reply. */
 typedef enum agentic_op {
     AGENTIC_OP_GRANT = 1,      /* holder, object, rights           -> slot  */
     AGENTIC_OP_MINT = 2,       /* holder, object, rights, badge    -> slot  */

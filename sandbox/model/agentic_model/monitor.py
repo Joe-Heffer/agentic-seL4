@@ -184,7 +184,8 @@ class Monitor:
         return cap
 
     def mint(self, holder: str, obj: str, rights, badge: int, *, requester: str = MONITOR) -> tuple[str, int]:
-        """Give holder a badged capability to a tool endpoint."""
+        """Give holder a badged capability to a tool endpoint. With call, the
+        holder is tainted with the tool's label at once."""
         self._require_monitor(requester, "mint")
         o, rights = self._object(obj), self._rights(rights)
         if o.kind == "sanitiser":
@@ -195,7 +196,14 @@ class Monitor:
         pd = self.add_pd(holder)
         if rights & {"write", "call"} and not o.admits(pd.taint):
             raise Denied(f"{holder} is tainted with {_fmt(pd.taint)}; {obj} does not admit it")
-        return self._new_cap(holder, obj, rights, badge, self.originals[obj])
+        cap = self._new_cap(holder, obj, rights, badge, self.originals[obj])
+        if "call" in rights:
+            # A tool's replies may hold anything that its label covers. Tainting
+            # now means that no server has to report a label with a reply. A
+            # transfer needs no such rule, because the recipient's taint
+            # already includes the sender's.
+            self._taint(holder, o.label)
+        return cap
 
     def narrow(self, cap_id, rights, *, requester: str = MONITOR) -> tuple[str, int]:
         """Reduce the rights of a capability while its holder keeps running."""

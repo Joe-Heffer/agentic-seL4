@@ -133,10 +133,16 @@ proof -
       fix ob orig pd s1
       assume f: "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig" "o_kind ob = Tool"
         "badge_free s x b" "s1 = use_badge x b (ensure_pd h s)" "m_pds s1 h = Some pd"
-        "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and> s' = snd (new_cap h x rs (Some b) orig s1)"
-      have "core_inv s1" unfolding f(6) using mint_mid_core[OF core f(2)] .
-      moreover have "m_caps s1 cid = Some c" using c f(6) by (simp add: use_badge_def split: option.split)
-      ultimately show ?thesis using f(8) new_cap_keeps by (intro kept) blast
+        "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
+          (s' = snd (new_cap h x rs (Some b) orig s1) \<or>
+           s' = do_taint h (o_label ob) (snd (new_cap h x rs (Some b) orig s1)))"
+      let ?n = "snd (new_cap h x rs (Some b) orig s1)"
+      have core1: "core_inv s1" unfolding f(6) using mint_mid_core[OF core f(2)] .
+      have c1: "m_caps s1 cid = Some c" using c f(6) by (simp add: use_badge_def split: option.split)
+      have "o_kind ob \<noteq> Buffer" using f(4) by simp
+      note issue = badge_issue_core(2)[OF core f(1,2) this f(3,5,6,7)]
+      have "settled s1 s' \<or> settled ?n s'" using f(8) issue settled_self settled_taint core1 by metis
+      then show ?thesis using settledD(5) c1 new_cap_keeps[OF core1 c1] by blast
     qed
   next
     case (OpNarrow r i rs)
@@ -223,12 +229,8 @@ lemma grows_badge: "inv_taint_monotonic s (use_badge x b s)"
 
 lemma grows_taint: "inv_taint_monotonic s (do_taint p l s)"
 proof -
-  have cut: "m_pds (taint_cut_one q k i t) = m_pds t" for q k i t
-    by (simp add: taint_cut_one_def cut_cap_def Let_def split: option.split)
-  have loop: "m_pds (fold (taint_cut_one q k) is t) = m_pds t" for q k "is" t
-    by (induction "is" arbitrary: t) (simp_all add: cut)
   have "inv_taint_monotonic (ensure_pd p s) (do_taint p l s)" if "p \<noteq> monitor_pd"
-    using that by (auto simp: inv_taint_monotonic_def do_taint_def Let_def loop split: option.split)
+    using that by (auto simp: inv_taint_monotonic_def do_taint_def Let_def taint_cuts_pds split: option.split)
   then show ?thesis
     using grows_trans[OF grows_ensure] by (cases "p = monitor_pd") (auto simp: do_taint_def intro: grows_same)
 qed
@@ -256,7 +258,7 @@ proof (cases a)
 next
   case (OpMint r h x rs b)
   show ?thesis using st[unfolded OpMint]
-    by (rule mint_form) (metis grows_trans grows_ensure grows_badge grows_new_cap)
+    by (rule mint_form) (metis grows_trans grows_ensure grows_badge grows_new_cap grows_taint)
 next
   case (OpNarrow r i rs)
   show ?thesis using st[unfolded OpNarrow] by (rule narrow_form) (simp add: grows_same narrow_cap_pds)
@@ -574,22 +576,22 @@ theorem cspace_confinement:
 theorem cdt_revocability:
   assumes "reachable s"
   shows "inv_cdt_revocable s"
-  using reachable_core[OF assms] unfolding core_inv_def base_inv_def by blast
+  by (rule base_invD(2)[OF core_base[OF reachable_core[OF assms]]])
 
 theorem badge_uniqueness:
   assumes "reachable s"
   shows "inv_badge_unique s"
-  using reachable_core[OF assms] unfolding core_inv_def base_inv_def by blast
+  by (rule base_invD(3)[OF core_base[OF reachable_core[OF assms]]])
 
 theorem rights_monotonic:
   assumes "reachable s"
   shows "inv_rights_derived s"
-  using reachable_core[OF assms] unfolding core_inv_def base_inv_def by blast
+  by (rule base_invD(4)[OF core_base[OF reachable_core[OF assms]]])
 
 theorem flow_admissibility:
   assumes "reachable s"
   shows "inv_flow_admissible s"
-  using reachable_core[OF assms] unfolding core_inv_def by blast
+  by (rule core_flow[OF reachable_core[OF assms]])
 
 theorem taint_monotonic:
   assumes "steps s s'"
@@ -643,7 +645,6 @@ definition a_tool :: obj_state where
   "a_tool \<equiv> a_store\<lparr>o_name := ''tool'', o_kind := Tool\<rparr>"
 
 definition n0 :: monitor_state where "n0 \<equiv> the (add_object a_tool init_state)"
-
 
 definition n_tool :: "(badge \<times> pd_id \<times> string) list \<Rightarrow> obj_state" where
   "n_tool q \<equiv> a_tool\<lparr>o_queue := q, o_badges := {7}\<rparr>"

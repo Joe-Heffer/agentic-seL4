@@ -45,6 +45,9 @@ OBJECTS = (
     ("net", "tool", (), (), True),
     ("internal", "tool", (), None, True),
     ("partial", "tool", (), ("credentials",), True),
+    ("inbox", "tool", ("personal",), None, True),
+    ("provider", "tool", ("credentials",), ("credentials",), True),
+    ("closed", "tool", ("credentials",), (), True),  # cut off as soon as it is minted
     ("clean", "sanitiser", (), None, True),
 )
 MAX_BADGE = 40
@@ -378,6 +381,28 @@ class FailureHandling(unittest.TestCase):
         self.assertEqual(pair.core(OPS["mint"], 0, internal, 1 << RIGHTS.index("call"), 1), (KERNEL_ERROR, 0))
         self.assertEqual(lib.fake_slots(0), 0)
 
+    def test_every_single_failure_in_a_mint_that_taints_is_reported(self):
+        call = 1 << RIGHTS.index("call")
+        reported = 0
+        for nth in range(1, 20):
+            pair = Pair()
+            pair.core(OPS["mint"], 0, pair.names.index("net"), call, 1)
+            lib.fake_fail_after(nth)
+            status, slot = pair.core(OPS["mint"], 0, pair.names.index("inbox"), call, 1)
+            if status == OK:
+                break
+            reported += 1
+            if nth == 1:  # nothing was issued, so nothing was tainted
+                self.assertEqual((status, slot, lib.fake_taint(0)), (KERNEL_ERROR, 0, 0))
+                self.assertEqual(lib.fake_rights(0, 1), call)
+            else:
+                self.assertEqual((status, slot), (CLEANUP_FAILED, 2))
+                self.assertEqual(lib.fake_taint(0), bits(("personal",), LABELS))
+                # A failure to suspend it is reported, and it is never resumed.
+                self.assertTrue(lib.fake_failed(0))
+        # install, suspend, cut off, ask the server, resume
+        self.assertEqual(reported, 5)
+
     def test_every_single_failure_in_a_grant_is_reported(self):
         reported = 0
         for call in range(1, 20):
@@ -403,6 +428,24 @@ class FailureHandling(unittest.TestCase):
                          (OPS["grant"], (2**32, 0, 1)), (OPS["grant"], (0, 0, 2**32 + 1)),
                          (OPS["revoke"], (0, 2**32 + 1))):
             self.assertEqual(pair.core(op, *args)[0], BAD_REQUEST, (op, args))
+
+
+class LabelledTools(unittest.TestCase):
+    def test_mint_with_call_taints_and_cuts_off(self):
+        pair = Pair()
+        write, call = (1 << RIGHTS.index(r) for r in ("write", "call"))
+        net, inbox = map(pair.names.index, ("net", "inbox"))
+        self.assertEqual(pair.core(OPS["mint"], 0, net, write | call, 1), (OK, 1))
+        lib.fake_queue(net, 1)
+        # A message sent one way gets no reply.
+        self.assertEqual(pair.core(OPS["mint"], 0, inbox, write, 1), (OK, 2))
+        self.assertEqual(lib.fake_taint(0), 0)
+        self.assertEqual(pair.core(OPS["mint"], 0, inbox, call, 2), (OK, 3))
+        self.assertEqual(lib.fake_taint(0), bits(("personal",), LABELS))
+        self.assertEqual([lib.fake_rights(0, s) for s in (1, 2, 3)], [0, write, call])
+        self.assertEqual(lib.fake_queued(net, 1), 0)
+        self.assertTrue(lib.fake_running(0))
+        self.assertEqual(lib.fake_taint(1), 0)
 
 
 class StoreOperations(unittest.TestCase):

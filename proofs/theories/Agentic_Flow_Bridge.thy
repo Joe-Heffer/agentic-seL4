@@ -277,30 +277,24 @@ qed
 
 section \<open>What domains do\<close>
 
-lemma tell_settle: "settle g (tell P a s) (tell P a t) = tell P a (settle g s t)"
-  by (simp add: settle_def tell_def holds_def client_def cong: if_cong)
+text \<open>
+  An action by a domain and a request to the monitor each follow the flow system: they are
+  refused in both, or they lead to matching states.
+\<close>
 
-lemma tell_raise: "raise g p l (tell P a s) = tell P a (raise g p l s)"
-proof -
-  let ?u = "\<lambda>s. s\<lparr>y_taint := (y_taint s)(p := y_taint s p \<union> l),
-      y_caps := (y_caps s)(p := \<lambda>k. map_option (cut_kcap g (y_taint s p \<union> l)) (y_caps s p k))\<rparr>"
-  have "?u (tell P a s) = tell P a (?u s)" by (simp add: tell_def cong: if_cong)
-  then have "settle g (tell P a s) (?u (tell P a s)) = tell P a (settle g s (?u s))" by (simp only: tell_settle)
-  moreover have "y_taint (tell P a s) = y_taint s" by (simp add: tell_def cong: if_cong)
-  ultimately show ?thesis unfolding raise_def by simp
-qed
+abbreviation dom_ok :: "monitor_state \<Rightarrow> seen \<Rightarrow> pd_id \<Rightarrow> dom_action \<Rightarrow> bool" where
+  "dom_ok s h p a \<equiv> case attempt s (dom_act s p a) of
+      None \<Rightarrow> dom_step (cfg s) p a (see s h) = tell {p} Refused (see s h)
+    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p a (see s h) \<and> plain s' \<and> cfg s' = cfg s"
 
-lemma tell_issue: "issue_kcap g p c (tell P a s) = tell P a (issue_kcap g p c s)"
-proof -
-  have "add_kcap p c (tell P a s) = tell P a (add_kcap p c s)" by (simp add: add_kcap_def tell_def cong: if_cong)
-  then show ?thesis by (simp add: issue_kcap_def tell_raise)
-qed
+abbreviation sup_ok :: "monitor_state \<Rightarrow> seen \<Rightarrow> sup_request \<Rightarrow> bool" where
+  "sup_ok s h r \<equiv> case attempt s (sup_action s r) of
+      None \<Rightarrow> sup_step (cfg s) r (see s h) = see s h
+    | Some (v, s') \<Rightarrow> see s' (answered s r h) = sup_step (cfg s) r (see s h) \<and> plain s' \<and> cfg s' = cfg s"
 
 lemma see_read:
   assumes L: "linked s h"
-  shows "case attempt s (dom_act s p (DRead k)) of
-      None \<Rightarrow> dom_step (cfg s) p (DRead k) (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p (DRead k) (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+  shows "dom_ok s h p (DRead k)"
 proof (rule lookup[OF linkedD(1)[OF L], of p k])
   assume "cap_at (m_caps s) (p, k) = None" "see_caps (m_caps s) p k = None"
   then show ?thesis by (simp add: attempt_def)
@@ -331,9 +325,7 @@ qed
 
 lemma see_write:
   assumes L: "linked s h"
-  shows "case attempt s (dom_act s p (DWrite k d)) of
-      None \<Rightarrow> dom_step (cfg s) p (DWrite k d) (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p (DWrite k d) (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+  shows "dom_ok s h p (DWrite k d)"
 proof (rule lookup[OF linkedD(1)[OF L], of p k])
   assume "cap_at (m_caps s) (p, k) = None" "see_caps (m_caps s) p k = None"
   then show ?thesis by (simp add: attempt_def)
@@ -390,10 +382,7 @@ qed
 
 lemma see_call:
   assumes L: "linked s h"
-  shows "case attempt s (dom_act s p (DCall k d hold)) of
-      None \<Rightarrow> dom_step (cfg s) p (DCall k d hold) (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p (DCall k d hold) (see s h) \<and> plain s' \<and> cfg s' = cfg s"
-    (is "?goal")
+  shows "dom_ok s h p (DCall k d hold)"
 proof (rule lookup[OF linkedD(1)[OF L], of p k])
   assume "cap_at (m_caps s) (p, k) = None" "see_caps (m_caps s) p k = None"
   then show ?thesis by (simp add: attempt_def)
@@ -412,7 +401,7 @@ next
     | (tool) b where "Call \<in> c_rights c" "o_kind ob = Tool" "c_badge c = Some b"
     | (other) "Call \<in> c_rights c" "o_kind ob \<noteq> Sanitiser" "o_kind ob \<noteq> Tool \<or> c_badge c = None"
     by (cases "c_badge c") auto
-  then show ?goal
+  then show ?thesis
   proof cases
     case no
     then have "?a = None" using c by (simp add: attempt_def exec_action_def)
@@ -477,16 +466,14 @@ next
       note T = see_taint[OF u(1,2) m, of p "o_label ob"]
       show ?thesis
         using a c tool False kind T
-        by (simp add: Let_def told_def u(3) recv[OF c(7)] cfg_some(2,6)[OF c(7)] see_log tell_raise see_field[OF c(7), simplified])
+        by (simp add: Let_def told_def u(3) recv[OF c(7)] cfg_some(2,6)[OF c(7)] see_log raise_tell see_field[OF c(7), simplified])
     qed
   qed
 qed
 
 lemma see_copy:
   assumes L: "linked s h"
-  shows "case attempt s (dom_act s p (DCopy k R)) of
-      None \<Rightarrow> dom_step (cfg s) p (DCopy k R) (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p (DCopy k R) (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+  shows "dom_ok s h p (DCopy k R)"
 proof (rule lookup[OF linkedD(1)[OF L], of p k])
   assume "cap_at (m_caps s) (p, k) = None" "see_caps (m_caps s) p k = None"
   then show ?thesis by (simp add: attempt_def)
@@ -517,10 +504,7 @@ qed
 
 lemma see_give:
   assumes L: "linked s h"
-  shows "case attempt s (dom_act s p (DGive k via q)) of
-      None \<Rightarrow> dom_step (cfg s) p (DGive k via q) (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p (DGive k via q) (see s h) \<and> plain s' \<and> cfg s' = cfg s"
-    (is "?goal")
+  shows "dom_ok s h p (DGive k via q)"
 proof (rule lookup[OF linkedD(1)[OF L], of p k])
   assume "cap_at (m_caps s) (p, k) = None" "see_caps (m_caps s) p k = None"
   then show ?thesis by (simp add: attempt_def)
@@ -529,7 +513,7 @@ next
   assume c: "cap_at (m_caps s) (p, k) = Some cid" "see_caps (m_caps s) p k = Some (kcap_of (m_caps s) cid c)"
     "m_caps s cid = Some c" "slot_of c = (p, k)" "c_holder c = p" "p \<noteq> monitor_pd"
     "m_objects s (c_obj c) = Some ob" "m_pds s p = Some pd" "taint_of s p = p_taint pd"
-  show ?goal
+  show ?thesis
   proof (rule lookup[OF linkedD(1)[OF L], of p via])
     assume "cap_at (m_caps s) (p, via) = None" "see_caps (m_caps s) p via = None"
     then show ?thesis using c by (simp add: attempt_def)
@@ -556,11 +540,7 @@ next
       let ?e = "ensure_pd q s"
       obtain qd where qd: "m_pds ?e q = Some qd" using ensure_pd_live[of q s] by auto
       have tq: "taint_of s q = p_taint qd"
-      proof -
-        have "taint_of ?e = taint_of s"
-          by (auto simp: ensure_pd_def taint_of_def fun_eq_iff split: option.split)
-        from fun_cong[OF this, of q] show ?thesis using qd by (simp add: taint_of_def)
-      qed
+        using fun_cong[OF taint_of_ensure[of q s], of q] qd by (simp add: taint_of_def)
       let ?quiet = "\<not> p_taint pd \<subseteq> p_taint qd \<or> ((Write \<in> c_rights c \<or> Call \<in> c_rights c) \<and> \<not> admits ob (p_taint qd)) \<or>
         \<not> buffer_open_to ob q (c_rights c)"
       let ?i = "issue q (c_obj c) (c_rights c) (c_badge c) cid ?e"
@@ -605,7 +585,7 @@ next
         have r: "\<not> refused_quietly (cfg s) (see s h) p q (kcap_of (m_caps s) cid c)" using False quiet by blast
         have "see ?t (log {p} (told RetUnit) h) = tell {p} Done
             (issue_kcap (cfg s) q (derive (p, k) (kcap_of (m_caps s) cid c) (c_rights c)) (see s h))"
-          unfolding S see_log tell_issue by (simp add: told_def)
+          unfolding S see_log issue_tell by (simp add: told_def)
         then show ?thesis
           unfolding a if_not_P[OF False] flow if_P[OF go] if_not_P[OF r]
           using P by (simp only: option.case prod.case simp_thms)
@@ -620,9 +600,6 @@ lemma original:
   assumes "core_inv s" "m_objects s x = Some ob"
   obtains orig oc where "m_originals s x = Some orig" "m_caps s orig = Some oc" "c_holder oc = monitor_pd"
   using wf_objD[OF core_wf[OF assms(1)] assms(2)] unfolding wf_obj_def is_original_def by blast
-
-lemma taint_ensure: "taint_of (ensure_pd p s) = taint_of s"
-  by (auto simp: ensure_pd_def taint_of_def fun_eq_iff split: option.split)
 
 lemma taint_change: "m_pds (change_client x p s) = m_pds s"
   by (simp add: change_client_def Let_def split: option.split)
@@ -651,22 +628,13 @@ proof (cases "m_objects s x")
   then show ?thesis using cfg_set_obj[OF Some, of ?ob] by simp
 qed (simp add: change_client_def)
 
-abbreviation sup_ok :: "monitor_state \<Rightarrow> seen \<Rightarrow> sup_request \<Rightarrow> bool" where
-  "sup_ok s h r \<equiv> case attempt s (sup_action s r) of
-      None \<Rightarrow> sup_step (cfg s) r (see s h) = see s h
-    | Some (v, s') \<Rightarrow> see s' (answered s r h) = sup_step (cfg s) r (see s h) \<and> plain s' \<and> cfg s' = cfg s"
-
 lemma see_grant:
   assumes L: "linked s h"
   shows "sup_ok s h (SGrant p x R)"
 proof -
   let ?a = "attempt s (sup_action s (SGrant p x R))"
   let ?bad = "p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem (cfg s) x"
-  have flow: "sup_step (cfg s) (SGrant p x R) (see s h) = (if ?bad then see s h
-      else if unsafe (cfg s) (grant_from (cfg s) x p R (see s h)) p x R then grant_from (cfg s) x p R (see s h)
-      else issue_kcap (cfg s) p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>
-        (grant_from (cfg s) x p R (see s h)))"
-    unfolding sup_step.simps Let_def grant_from_def[symmetric] ..
+  note flow = sup_step_grant[of "cfg s" p x R "see s h"]
   show ?thesis
   proof (cases ?bad)
     case True
@@ -750,7 +718,7 @@ proof -
   show "plain u" unfolding eq by (rule plain_set_obj[OF plain_ensure[OF linkedD(2)[OF L]] e]) simp_all
   show "cfg u = cfg s" unfolding eq using cfg_set_obj[OF e] by (simp add: cfg_ensure)
   show "taint_of u = taint_of s"
-    using taint_ensure[of p s] taint_of_cong[of u "ensure_pd p s"] by (simp add: eq)
+    using taint_of_ensure[of p s] taint_of_cong[of u "ensure_pd p s"] by (simp add: eq)
   show "m_caps u = m_caps s" "m_next_id u = m_next_id s" by (simp_all add: eq)
   show "m_pds u p \<noteq> None" using ensure_pd_live[of p s] by (simp add: eq)
 qed
@@ -781,7 +749,8 @@ proof -
     obtain pd where pd: "m_pds u p = Some pd" using U(6) by blast
     then have tnt: "taint_of s p = p_taint pd" unfolding U(4)[symmetric] by (simp add: taint_of_def)
     have free: "badge_free s x b" using good badge_free_see by blast
-    let ?t = "snd (new_cap p x R (Some b) orig u)"
+    let ?n = "snd (new_cap p x R (Some b) orig u)"
+    let ?t = "if Call \<in> R then do_taint p (o_label ob) ?n else ?n"
     let ?no = "(Write \<in> R \<or> Call \<in> R) \<and> \<not> admits ob (p_taint pd)"
     have a: "?a = Some (if ?no then (RetDenied, u) else (RetCap (m_next_id u), ?t))"
       using good ob orig(1) pd kind free unfolding u_def
@@ -798,14 +767,21 @@ proof -
       note C = badge_issue_core[OF linkedD(1)[OF L] _ ob this orig(1) free u_def pd, of R]
       have p: "p \<noteq> monitor_pd" using good by blast
       have adm: "Write \<in> R \<or> Call \<in> R \<longrightarrow> admits ob (p_taint pd)" using False by blast
-      have ct: "core_inv ?t" using C(2)[OF p adm] .
-      have it: "issue p x R (Some b) orig u = ?t"
+      have cn: "core_inv ?n" using C(2)[OF p adm] .
+      have it: "issue p x R (Some b) orig u = ?n"
         by (rule issue_no_map) (use ob kind in \<open>auto simp: u_def use_badge_def\<close>)
-      have "see ?t h = add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr> (see u h)"
-        using see_new_cap[OF core_wf[OF C(1)[OF p adm]] core_wf[OF ct] p U(6), of oc h] orig(2,3) U(5) by simp
-      moreover have "plain ?t" "cfg ?t = cfg s"
+      let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr>"
+      have S: "see ?n h = add_kcap p ?c (see u h)"
+        using see_new_cap[OF core_wf[OF C(1)[OF p adm]] core_wf[OF cn] p U(6), of oc h] orig(2,3) U(5) by simp
+      have P: "plain ?n" "cfg ?n = cfg s"
         using plain_issue[OF U(2) p, of x R "Some b" orig] cfg_issue[of p x R "Some b" orig u] U(3) unfolding it by simp_all
-      ultimately show ?thesis using a good us False U(1) by (simp add: answered_def)
+      have "sys_ok (cfg s) (see u h)" unfolding U(1) using linkedD(3)[OF L] by simp
+      then have m: "messages_ok (cfg ?n) (see ?n h)" unfolding S P(2) by (rule messages_ok_add)
+      note T = see_taint[OF cn P(1) m, of p "o_label ob"]
+      have "see ?t h = mint_kcap (cfg s) p ?c (use_kbadge x b (see s h))"
+        unfolding mint_kcap_def U(1)[symmetric] S[symmetric] using T(1) P(2) cfg_some(2)[OF ob] by simp
+      moreover have "plain ?t" "cfg ?t = cfg s" using T(2,3) P by simp_all
+      ultimately show ?thesis using a good us False by (simp add: answered_def)
     qed
   qed
 qed
@@ -904,14 +880,7 @@ next
 qed
 
 lemma taint_live: "p \<noteq> monitor_pd \<Longrightarrow> \<exists>pd. m_pds (do_taint p l s) p = Some pd"
-proof -
-  assume p: "p \<noteq> monitor_pd"
-  have cut: "m_pds (taint_cut_one q k i t) = m_pds t" for q k i t
-    by (simp add: taint_cut_one_def cut_cap_def Let_def split: option.split)
-  have "m_pds (fold (taint_cut_one q k) is t) = m_pds t" for q k "is" t
-    by (induction "is" arbitrary: t) (simp_all add: cut)
-  then show ?thesis using p ensure_pd_live[of p s] by (auto simp: do_taint_def Let_def split: option.split)
-qed
+  using ensure_pd_live[of p s] by (auto simp: do_taint_def Let_def taint_cuts_pds split: option.split)
 
 lemma sup_taint:
   assumes L: "linked s h"
@@ -1024,9 +993,7 @@ lemma see_sup: "linked s h \<Longrightarrow> sup_ok s h r"
 
 lemma see_dom:
   assumes "linked s h" "a \<noteq> DIdle"
-  shows "case attempt s (dom_act s p a) of
-      None \<Rightarrow> dom_step (cfg s) p a (see s h) = tell {p} Refused (see s h)
-    | Some (v, s') \<Rightarrow> see s' (log {p} (told v) h) = dom_step (cfg s) p a (see s h) \<and> plain s' \<and> cfg s' = cfg s"
+  shows "dom_ok s h p a"
   using assms see_read see_write see_call see_copy see_give by (cases a) (simp_all only: simp_thms)
 
 lemma rstep_see:

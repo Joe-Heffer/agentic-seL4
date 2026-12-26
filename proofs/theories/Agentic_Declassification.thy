@@ -106,17 +106,8 @@ proof -
   ultimately show ?thesis unfolding backed_low_def by blast
 qed
 
-lemma backed_low_add:
-  assumes ok: "sys_ok g s" and backed: "backed_low g L s"
-  shows "backed_low g L (add_kcap p c s)"
-proof -
-  have "y_caps s p (y_next s p) = None" using sys_ok_cap(3)[OF ok] by (metis less_irrefl not_None_eq)
-  then have keep: "y_caps s q k = Some e \<Longrightarrow> y_caps (add_kcap p c s) q k = Some e" for q k e
-    by (auto simp: add_kcap_def)
-  have "holds s q x b r \<Longrightarrow> holds (add_kcap p c s) q x b r" for q x b r
-    unfolding holds_def using keep by blast
-  then show ?thesis using backed unfolding backed_low_def add_kcap_fields by blast
-qed
+lemma backed_low_add: "sys_ok g s \<Longrightarrow> backed_low g L s \<Longrightarrow> backed_low g L (add_kcap p c s)"
+  using add_keeps_holds unfolding backed_low_def add_kcap_fields by blast
 
 section \<open>What it can change\<close>
 
@@ -194,24 +185,24 @@ lemma high_raise_ok:
   by (rule high_raise[OF assms(3,4) sys_ok_backed[OF assms(1-3)]]) (rule sys_ok_cap(4)[OF assms(1)])
 
 lemma high_tell: "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (tell {p} a s)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def tell_def fun_eq_iff)
+  by (auto simp: ylow_defs tell_def fun_eq_iff)
 
 lemma high_put: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (put x d s)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def put_def fun_eq_iff)
+  by (auto simp: ylow_defs put_def fun_eq_iff)
 
 lemma high_mem: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (s\<lparr>y_mem := (y_mem s)(x := d)\<rparr>)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff)
+  by (auto simp: ylow_defs fun_eq_iff)
 
 lemma high_queue: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (s\<lparr>y_queue := (y_queue s)(x := ms)\<rparr>)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff)
+  by (auto simp: ylow_defs fun_eq_iff)
 
 lemma high_hold:
   "\<not> g_label g x \<subseteq> L \<Longrightarrow> \<not> y_taint s p \<subseteq> L \<Longrightarrow>
     ylow g L s (s\<lparr>y_calls := (y_calls s)(x := y_calls s x @ [(b, p, d)])\<rparr>)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff)
+  by (auto simp: ylow_defs fun_eq_iff)
 
 lemma high_add: "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (add_kcap p c s)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def add_kcap_def fun_eq_iff)
+  by (auto simp: ylow_defs add_kcap_def fun_eq_iff)
 
 lemma tell_put_same [simp]:
   "sole_caller (tell P a s) = sole_caller s" "sole_caller (put x d s) = sole_caller s"
@@ -224,14 +215,12 @@ lemma high_issue:
   shows "ylow g L s (issue_kcap g q c s)"
 proof -
   let ?t = "add_kcap q c s"
-  have caps: "y_caps ?t q k = (if k = y_next s q then Some c else y_caps s q k)" for k
-    by (simp add: add_kcap_def)
   have "ylow g L ?t (raise g q l ?t)" for l
   proof (rule high_raise[OF tight])
     show "\<not> y_taint ?t q \<subseteq> L" using high by simp
     show "backed_low g L ?t" by (rule backed_low_add[OF ok sys_ok_backed[OF ok sole tight]])
     show "clears (g_clear g (k_obj e)) (y_taint ?t q)" if "y_caps ?t q k = Some e" "outbound (k_rights e)" for k e
-      using that flow sys_ok_cap(4)[OF ok, of q k e] unfolding caps add_kcap_fields by (cases "k = y_next s q") simp_all
+      using that flow sys_ok_cap(4)[OF ok, of q k e] unfolding add_kcap_at add_kcap_fields by (cases "k = y_next s q") simp_all
   qed
   then have "ylow g L s (raise g q l ?t)" for l by (rule ylow_trans[OF high_add[OF high]])
   then show ?thesis using high_add[OF high] unfolding issue_kcap_def by simp
@@ -487,7 +476,7 @@ definition x_state :: "string \<Rightarrow> label \<Rightarrow> (nat \<Rightarro
     y_queue = \<lambda>_. [], y_calls = \<lambda>_. []\<rparr>"
 
 lemmas x_step_defs = x_state_def x_net_def x_lost_def x_vault_def x_san_def x_config_def x_agent_def
-  add_kcap_def issue_kcap_def use_kbadge_def unsafe_def is_mem_def raise_def settle_def client_def tell_def
+  add_kcap_def issue_kcap_def mint_kcap_def use_kbadge_def unsafe_def is_mem_def raise_def settle_def client_def tell_def
   put_def cut_kcap_def clears_def outbound_def Let_def monitor_pd_def
 
 abbreviation "x_caps1 \<equiv> [1 \<mapsto> x_net]"

@@ -4,3 +4,5 @@ model = "Claude (exact identifier not recorded here)"
 prompt = "Stack on PR 121 and work on THY-09. (Read as THM-09. The statement was already in the proof skeleton, and the agent proved the lemmas it rested on.)"
 tool_version = "Claude Code cloud session; checked with Isabelle2025-2"
 date = 2026-12-25
+# Refactored on 2026-12-26, with the statement unchanged, at the prompt: “Please refactor the
+# Isabelle files so they're more elegant and higher quality.”

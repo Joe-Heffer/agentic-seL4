@@ -3,8 +3,8 @@
  * becomes the monitor. The monitor and the loader are those of the sandbox image.
  *
  * The description arrives on the second serial port: the number of tools, buffers and
- * stores, then a line for each tool (clearance, 1 if external, its program, 1 if it
- * shares a buffer with its client, that buffer's label), each buffer (label,
+ * stores, then a line for each tool (label, clearance, 1 if external, its program, 1 if
+ * it shares a buffer with its client, that buffer's label), each buffer (label,
  * clearance, server's domain) and each store (label, clearance, contents).
  */
 
@@ -30,7 +30,7 @@ static const char *const images[PROGRAM_COUNT] = {
 };
 
 static struct {
-    seL4_Word clearance, external, program, buffer, buffer_label;
+    seL4_Word label, clearance, external, program, buffer, buffer_label;
 } tools[SCENARIO_TOOLS];
 static struct {
     seL4_Word label, clearance, server;
@@ -61,6 +61,7 @@ static void read_description(seL4_CPtr uart)
                    || store_count > SCENARIO_STORES,
                "too many objects");
     for (seL4_Word i = 0; i < tool_count; i++) {
+        tools[i].label = uart_number(uart, &after);
         tools[i].clearance = uart_number(uart, &after);
         tools[i].external = uart_number(uart, &after);
         tools[i].program = uart_number(uart, &after);
@@ -83,14 +84,13 @@ static void read_description(seL4_CPtr uart)
     }
 }
 
-/* In the order of the object numbers in scenario.h. A tool has no label: the label of
- * what it returns is on its buffer, as for credential-store (docs/spec/sandbox.md). */
+/* In the order of the object numbers in scenario.h. */
 static bool add_objects(void)
 {
     for (seL4_Word i = 0; i < tool_count; i++) {
         agentic_kind_t kind =
             tools[i].program == PROGRAM_SANITISER ? AGENTIC_KIND_SANITISER : AGENTIC_KIND_TOOL;
-        if (!agentic_add_object(&monitor, kind, 0, tools[i].clearance,
+        if (!agentic_add_object(&monitor, kind, tools[i].label, tools[i].clearance,
                                 (agentic_pd_id_t)(PD_FIRST_TOOL + i))) {
             return false;
         }

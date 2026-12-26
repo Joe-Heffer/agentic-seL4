@@ -286,6 +286,23 @@ definition pds_grow :: "(pd_id \<rightharpoonup> pd_state) \<Rightarrow> (pd_id 
     (\<forall>pn p. P pn = Some p \<longrightarrow> (\<exists>q. Q pn = Some q \<and> p_slots q = p_slots p \<and> p_taint p \<subseteq> p_taint q)) \<and>
     (\<forall>pn q. Q pn = Some q \<longrightarrow> p_name q = pn \<and> p_running q)"
 
+lemma pds_grow_taint:
+  assumes grow: "pds_grow P Q" and pd: "Q p = Some pd"
+  shows "pds_grow P (Q(p \<mapsto> pd\<lparr>p_taint := p_taint pd \<union> l\<rparr>))" (is "pds_grow P ?R")
+  unfolding pds_grow_def
+proof (rule conjI; intro allI impI)
+  fix pn q assume "P pn = Some q"
+  then obtain q' where "Q pn = Some q'" "p_slots q' = p_slots q" "p_taint q \<subseteq> p_taint q'"
+    using grow unfolding pds_grow_def by blast
+  then show "\<exists>q'. ?R pn = Some q' \<and> p_slots q' = p_slots q \<and> p_taint q \<subseteq> p_taint q'"
+    using pd by (cases "pn = p") auto
+next
+  fix pn q assume "?R pn = Some q"
+  moreover have "p_name q' = pn \<and> p_running q'" if "Q pn = Some q'" for q'
+    using grow that unfolding pds_grow_def by blast
+  ultimately show "p_name q = pn \<and> p_running q" using pd by (cases "pn = p") auto
+qed
+
 lemma grow_base:
   assumes base: "base_inv s" and grow: "pds_grow (m_pds s) Q"
   shows "base_inv (s\<lparr>m_pds := Q\<rparr>)"
@@ -357,6 +374,10 @@ next
     by (rule that[of "m_pds s"]) (use assms Some in \<open>auto simp: ensure_pd_def pds_grow_def wf_state_parts\<close>)
 qed
 
+lemma taint_of_ensure: "taint_of (ensure_pd p s) = taint_of s"
+  and next_slot_ensure: "next_slot (ensure_pd p s) q = next_slot s q"
+  by (auto simp: ensure_pd_def taint_of_def next_slot_def fun_eq_iff split: option.split)
+
 lemma ensure_pd_same [simp]:
   "m_caps (ensure_pd p s) = m_caps s" "m_objects (ensure_pd p s) = m_objects s"
   "m_originals (ensure_pd p s) = m_originals s" "m_next_id (ensure_pd p s) = m_next_id s"
@@ -366,7 +387,7 @@ lemma ensure_pd_core:
   assumes "core_inv s"
   shows "core_inv (ensure_pd p s)"
 proof -
-  have base: "base_inv s" and flow: "inv_flow_admissible s" using assms by (simp_all add: core_inv_def)
+  note base = core_base[OF assms] and flow = core_flow[OF assms]
   obtain Q where Q: "ensure_pd p s = s\<lparr>m_pds := Q\<rparr>" "pds_grow (m_pds s) Q"
     "\<And>q pd. m_pds s q = Some pd \<Longrightarrow> Q q = Some pd"
     using ensure_grow[OF base_invD(1)[OF base], of p] by metis
@@ -454,6 +475,14 @@ next
   qed
 qed
 
+lemma taint_cuts_pds: "m_pds (fold (taint_cut_one p l) is s) = m_pds s"
+proof (induction "is" arbitrary: s)
+  case (Cons i "is")
+  have "m_pds (taint_cut_one p l i s) = m_pds s"
+    by (simp add: taint_cut_one_def cut_cap_def Let_def split: option.split)
+  then show ?case using Cons.IH by simp
+qed simp
+
 lemma do_taint_facts:
   assumes s: "base_inv s" and st: "settled s t"
   shows "settled s (do_taint p l t)" (is ?settled)
@@ -471,20 +500,7 @@ proof -
   let ?u = "fold (taint_cut_one p ?l) [0..<m_next_id t] ?t2"
   have eq: "do_taint p l t = (if p = monitor_pd then t else if l \<subseteq> p_taint pd then ensure_pd p t else ?u)"
     using Q(1) pd by (simp add: do_taint_def Let_def)
-  have grow: "pds_grow (m_pds t) ?R"
-    unfolding pds_grow_def
-  proof (rule conjI; intro allI impI)
-    fix pn q assume "m_pds t pn = Some q"
-    then obtain q' where "Q pn = Some q'" "p_slots q' = p_slots q" "p_taint q \<subseteq> p_taint q'"
-      using Q(2) unfolding pds_grow_def by blast
-    then show "\<exists>q'. ?R pn = Some q' \<and> p_slots q' = p_slots q \<and> p_taint q \<subseteq> p_taint q'"
-      using pd by (cases "pn = p") auto
-  next
-    fix pn q assume "?R pn = Some q"
-    moreover have "p_name q' = pn \<and> p_running q'" if "Q pn = Some q'" for q'
-      using Q(2) that unfolding pds_grow_def by blast
-    ultimately show "p_name q = pn \<and> p_running q" using pd by (cases "pn = p") auto
-  qed
+  have grow: "pds_grow (m_pds t) ?R" by (rule pds_grow_taint[OF Q(2) pd])
   note loop = cut_loop[OF s grow_settled[OF st grow], of p ?l "m_next_id t"]
   have ens: "settled s (ensure_pd p t)" using grow_settled[OF st Q(2)] Q(1) by simp
   show ?settled using st ens loop unfolding eq by simp
@@ -558,7 +574,7 @@ lemma change_caps:
 
 lemma change_client_core_ctx: "core_inv t"
 proof -
-  have base: "base_inv s" and flow: "inv_flow_admissible s" using core by (simp_all add: core_inv_def)
+  note base = core_base[OF core] and flow = core_flow[OF core]
   have caps: "caps_fewer s t" by (auto simp: caps_fewer_def change_caps fewer_def)
   have objs: "objs_sim s t"
     unfolding objs_sim_def change_objects using ob by (auto simp: sim_def option.rel_refl)
@@ -939,7 +955,8 @@ lemma mint_form:
   obtains ob orig pd s1 where "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig"
     "o_kind ob = Tool" "badge_free s x b" "s1 = use_badge x b (ensure_pd h s)" "m_pds s1 h = Some pd"
     "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
-      s' = snd (new_cap h x rs (Some b) orig s1)"
+      (s' = snd (new_cap h x rs (Some b) orig s1) \<or>
+       s' = do_taint h (o_label ob) (snd (new_cap h x rs (Some b) orig s1)))"
   using assms by (auto simp: step_simps split_def split: if_split_asm option.split_asm)
 
 lemma declassify_form:
@@ -1018,11 +1035,6 @@ proof -
 qed
 
 section \<open>Every action keeps the invariant\<close>
-
-lemma core_base: "core_inv s \<Longrightarrow> base_inv s"
-  and core_flow: "core_inv s \<Longrightarrow> inv_flow_admissible s"
-  and core_wf: "core_inv s \<Longrightarrow> wf_state s"
-  by (simp_all add: core_inv_def base_inv_def)
 
 lemma reshape_core:
   assumes core: "core_inv s" and re: "reshape s t"
@@ -1224,11 +1236,12 @@ proof (rule mint_form)
   assume f: "h \<noteq> monitor_pd" "m_objects s x = Some ob" "m_originals s x = Some orig" "o_kind ob = Tool"
     "badge_free s x b" and s1: "s1 = use_badge x b (ensure_pd h s)" and pd: "m_pds s1 h = Some pd"
     and s': "s' = s1 \<or> (Write \<in> rs \<or> Call \<in> rs \<longrightarrow> admits ob (p_taint pd)) \<and>
-      s' = snd (new_cap h x rs (Some b) orig s1)"
+      (s' = snd (new_cap h x rs (Some b) orig s1) \<or>
+       s' = do_taint h (o_label ob) (snd (new_cap h x rs (Some b) orig s1)))"
   have "o_kind ob \<noteq> Buffer" using f(4) by simp
   note issue = badge_issue_core(2)[OF core f(1,2) this f(3,5) s1 pd]
   have "core_inv s1" unfolding s1 using mint_mid_core[OF core f(2)] .
-  then show ?thesis using s' issue by blast
+  then show ?thesis using s' issue do_taint_core by blast
 qed
 
 lemma declassify_core:

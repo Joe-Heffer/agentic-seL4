@@ -14,7 +14,7 @@
 | Surface | Tested by | Not tested |
 | --- | --- | --- |
 | Monitor decisions, C against model | Random requests in `sandbox/tests/test_core.py` | The kernel calls in `platform_sel4.c`, except by `make sandbox-check` |
-| Monitor and domains acting in any order | Random runs in `sandbox/model/tests/test_random_runs.py`: invariants, leaks, tainting, and what a loss of access leaves behind. `sandbox/model/leak_search.py`: signals that a less tainted domain can see | Domains that share a badge can [signal through clean-up](../spec/proofs.md#shared-call-capabilities). seL4 gives each badge one holder |
+| Monitor and domains acting in any order | Random runs in `sandbox/model/tests/test_random_runs.py`: invariants, leaks, tainting, and what a loss of access leaves behind. `sandbox/model/leak_search.py`: signals that a less tainted domain can see | Finding nothing [proves nothing](../spec/proofs.md#searching-for-leaks) |
 | Clean-up of queues and calls in flight | The random runs, RC-001 to RC-004, and `sandbox/tests/test_tools.py` | Two events at once. The model treats each operation as one step |
 | Sanitiser filter | `evaluation/sanitiser_stress.py` | Messages that differ only in meaning, and timing |
 | Tool servers as confused deputies | Badges and request numbers in `sandbox/tests/test_tools.py` | A server that uses its own access for a tainted client. The scenario format cannot express this |
