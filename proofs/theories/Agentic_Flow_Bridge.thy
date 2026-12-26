@@ -643,11 +643,7 @@ lemma see_grant:
 proof -
   let ?a = "attempt s (sup_action s (SGrant p x R))"
   let ?bad = "p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem (cfg s) x"
-  have flow: "sup_step (cfg s) (SGrant p x R) (see s h) = (if ?bad then see s h
-      else if unsafe (cfg s) (grant_from (cfg s) x p R (see s h)) p x R then grant_from (cfg s) x p R (see s h)
-      else issue_kcap (cfg s) p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>
-        (grant_from (cfg s) x p R (see s h)))"
-    unfolding sup_step.simps Let_def grant_from_def[symmetric] ..
+  note flow = sup_step_grant[of "cfg s" p x R "see s h"]
   show ?thesis
   proof (cases ?bad)
     case True

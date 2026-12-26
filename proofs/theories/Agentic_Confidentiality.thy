@@ -708,29 +708,13 @@ qed
 lemma sole_take_back: "sole_caller s \<Longrightarrow> sole_caller (take_back g x p s)"
   using shrinks_holds[OF take_back_shrinks[of s g x p]] unfolding sole_caller_def take_back_fields by blast
 
-lemma sys_ok_grant:
-  assumes "sys_ok g s" "p \<noteq> monitor_pd" "\<not> unsafe g (grant_from g x p R s) p x R"
-  shows "sys_ok g (add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>
-    (grant_from g x p R s))"
-proof (rule sys_ok_add[OF sys_ok_grant_from[OF assms(1)] assms(2)])
-  let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>"
-  show "clears (g_clear g (k_obj ?c)) (y_taint (grant_from g x p R s) p)" if "outbound (k_rights ?c)"
-    using that assms(3) by (simp add: unsafe_def)
-  show "q = p" if "g_kind g (k_obj ?c) = Some Buffer" "k_rights ?c \<inter> {Read, Write} \<noteq> {}"
-    "g_server g (k_obj ?c) \<noteq> Some p" "client g (grant_from g x p R s) (k_obj ?c) q" for q
-    using that take_back_client[of g x p s q] by (simp add: grant_from_def)
-qed simp
-
 lemma grant_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
   shows "ylow g L (sup_step g (SGrant p x R) s) (sup_step g (SGrant p x R) t)"
 proof -
   let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>"
   let ?s = "grant_from g x p R s" and ?t = "grant_from g x p R t"
-  have step: "sup_step g (SGrant p x R) u = (if p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem g x then u
-      else if unsafe g (grant_from g x p R u) p x R then grant_from g x p R u
-      else issue_kcap g p ?c (grant_from g x p R u))" for u
-    unfolding sup_step.simps Let_def grant_from_def[symmetric] ..
+  note step = sup_step_grant[of g p x R]
   have low: "ylow g L ?s ?t" using assms(1) take_back_same[OF assms(1)] by (auto simp: grant_from_def)
   have ok: "sys_ok g ?s" "sys_ok g ?t" using assms(2,3) by (simp_all add: sys_ok_grant_from)
   have sole: "sole_caller ?s" "sole_caller ?t" using assms(4,5) sole_take_back by (simp_all add: grant_from_def)
@@ -775,24 +759,6 @@ lemma low_answer:
   shows "ylow g L (raise g p l (tell {p} a s)) (raise g p l (tell {p} b t))"
   using answer_consistent[OF low ok tight sole_backs_own[OF ok(1) sole(1)] sole_backs_own[OF ok(2) sole(2)],
       of "[p]" "[p]" l a b] p told by simp
-
-lemma sys_ok_give:
-  assumes ok: "sys_ok g s" and c: "y_caps s p k = Some c" and quiet: "\<not> refused_quietly g s p q c"
-    and q: "q \<noteq> monitor_pd"
-  shows "sys_ok g (add_kcap q (derive (p, k) c (k_rights c)) s)"
-proof (rule sys_ok_add[OF ok q])
-  let ?d = "derive (p, k) c (k_rights c)"
-  show "clears (g_clear g (k_obj ?d)) (y_taint s q)" if "outbound (k_rights ?d)"
-    using that quiet by (simp add: refused_quietly_def unsafe_def)
-  show "\<exists>a. kcap_at s j = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line ?d)"
-    if "(j, I) \<in> set (k_line ?d)" for j I using line_derive[OF ok c that] .
-  show "r = q" if r: "g_kind g (k_obj ?d) = Some Buffer" "k_rights ?d \<inter> {Read, Write} \<noteq> {}"
-    "g_server g (k_obj ?d) \<noteq> Some q" "client g s (k_obj ?d) r" for r
-  proof -
-    have "client g s (k_obj c) q" using r(1-3) quiet unfolding refused_quietly_def derive_fields by blast
-    then show ?thesis using r(4) sys_okD(4)[OF ok] unfolding one_client_def derive_fields by blast
-  qed
-qed
 
 lemma give_consistent:
   assumes low: "ylow g L s t" and ok: "sys_ok g s" "sys_ok g t" and sole: "sole_caller s" "sole_caller t"

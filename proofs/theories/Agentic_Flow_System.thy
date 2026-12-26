@@ -625,14 +625,8 @@ proof -
   ultimately show ?thesis by (simp add: sys_ok_def)
 qed
 
-lemma sys_ok_issue:
-  assumes "sys_ok g s" "p \<noteq> monitor_pd" "outbound (k_rights c) \<Longrightarrow> clears (g_clear g (k_obj c)) (y_taint s p)"
-    "\<And>k I. (k, I) \<in> set (k_line c) \<Longrightarrow>
-      \<exists>a. kcap_at s k = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line c)"
-    "\<And>q. \<lbrakk> g_kind g (k_obj c) = Some Buffer; k_rights c \<inter> {Read, Write} \<noteq> {};
-      g_server g (k_obj c) \<noteq> Some p; client g s (k_obj c) q \<rbrakk> \<Longrightarrow> q = p"
-  shows "sys_ok g (issue_kcap g p c s)"
-  using sys_ok_add[OF assms] sys_ok_raise by (simp add: issue_kcap_def)
+lemma sys_ok_issue: "sys_ok g (add_kcap p c s) \<Longrightarrow> sys_ok g (issue_kcap g p c s)"
+  by (simp add: issue_kcap_def sys_ok_raise)
 
 lemma take_back_fields [simp]:
   "y_taint (take_back g x p s) = y_taint s" "y_next (take_back g x p s) = y_next s"
@@ -771,26 +765,34 @@ definition grant_from :: "config \<Rightarrow> obj_id \<Rightarrow> pd_id \<Righ
 lemma sys_ok_grant_from: "sys_ok g s \<Longrightarrow> sys_ok g (grant_from g x p R s)"
   by (simp add: grant_from_def sys_ok_take_back)
 
+lemma sup_step_grant:
+  "sup_step g (SGrant p x R) s =
+    (if p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem g x then s
+     else if unsafe g (grant_from g x p R s) p x R then grant_from g x p R s
+     else issue_kcap g p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>
+       (grant_from g x p R s))"
+  unfolding sup_step.simps Let_def grant_from_def[symmetric] ..
+
+lemma sys_ok_grant:
+  assumes "sys_ok g s" "p \<noteq> monitor_pd" "\<not> unsafe g (grant_from g x p R s) p x R"
+  shows "sys_ok g (add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>
+    (grant_from g x p R s))"
+proof (rule sys_ok_add[OF sys_ok_grant_from[OF assms(1)] assms(2)])
+  let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>"
+  show "clears (g_clear g (k_obj ?c)) (y_taint (grant_from g x p R s) p)" if "outbound (k_rights ?c)"
+    using that assms(3) by (simp add: unsafe_def)
+  show "q = p" if "g_kind g (k_obj ?c) = Some Buffer" "k_rights ?c \<inter> {Read, Write} \<noteq> {}"
+    "g_server g (k_obj ?c) \<noteq> Some p" "client g (grant_from g x p R s) (k_obj ?c) q" for q
+    using that take_back_client[of g x p s q] by (simp add: grant_from_def)
+qed simp
+
 lemma sys_ok_sup:
   assumes ok: "sys_ok g s" and san: "open_sanitisers g"
   shows "sys_ok g (sup_step g r s)"
 proof (cases r)
   case (SGrant p x R)
-  let ?t = "grant_from g x p R s"
-  let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>"
-  have t: "sys_ok g ?t" using sys_ok_grant_from[OF ok] .
-  have "sys_ok g (issue_kcap g p ?c ?t)" if "\<not> unsafe g ?t p x R" "p \<noteq> monitor_pd"
-  proof (rule sys_ok_issue[OF t that(2)])
-    show "clears (g_clear g (k_obj ?c)) (y_taint ?t p)" if "outbound (k_rights ?c)"
-      using that \<open>\<not> unsafe g ?t p x R\<close> by (simp add: unsafe_def)
-    show "q = p" if "g_kind g (k_obj ?c) = Some Buffer" "k_rights ?c \<inter> {Read, Write} \<noteq> {}"
-      "g_server g (k_obj ?c) \<noteq> Some p" "client g ?t (k_obj ?c) q" for q
-      using that take_back_client[of g x p s q] by (simp add: grant_from_def)
-  qed simp
-  moreover have "sup_step g (SGrant p x R) s = (if p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem g x then s
-      else if unsafe g ?t p x R then ?t else issue_kcap g p ?c ?t)"
-    unfolding sup_step.simps Let_def grant_from_def[symmetric] ..
-  ultimately show ?thesis unfolding SGrant using ok t by simp
+  show ?thesis unfolding SGrant sup_step_grant
+    using ok sys_ok_grant_from[OF ok] sys_ok_issue[OF sys_ok_grant[OF ok]] by simp
 next
   case (SMint p x R b)
   have "sys_ok g (add_kcap p \<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = Some b, k_line = []\<rparr> (use_kbadge x b s))"
@@ -842,6 +844,24 @@ lemma derive_fields [simp]:
   "k_obj (derive k c R) = k_obj c" "k_rights (derive k c R) = R" "k_badge (derive k c R) = k_badge c"
   by (simp_all add: derive_def)
 
+lemma sys_ok_give:
+  assumes ok: "sys_ok g s" and c: "y_caps s p k = Some c" and quiet: "\<not> refused_quietly g s p q c"
+    and q: "q \<noteq> monitor_pd"
+  shows "sys_ok g (add_kcap q (derive (p, k) c (k_rights c)) s)"
+proof (rule sys_ok_add[OF ok q])
+  let ?d = "derive (p, k) c (k_rights c)"
+  show "clears (g_clear g (k_obj ?d)) (y_taint s q)" if "outbound (k_rights ?d)"
+    using that quiet by (simp add: refused_quietly_def unsafe_def)
+  show "\<exists>a. kcap_at s j = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line ?d)"
+    if "(j, I) \<in> set (k_line ?d)" for j I using line_derive[OF ok c that] .
+  show "r = q" if r: "g_kind g (k_obj ?d) = Some Buffer" "k_rights ?d \<inter> {Read, Write} \<noteq> {}"
+    "g_server g (k_obj ?d) \<noteq> Some q" "client g s (k_obj ?d) r" for r
+  proof -
+    have "client g s (k_obj c) q" using r(1-3) quiet unfolding refused_quietly_def derive_fields by blast
+    then show ?thesis using r(4) sys_okD(4)[OF ok] unfolding one_client_def derive_fields by blast
+  qed
+qed
+
 lemma sys_ok_dom:
   assumes ok: "sys_ok g s"
   shows "sys_ok g (dom_step g p a s)"
@@ -886,22 +906,8 @@ next
   then show ?thesis unfolding DCopy using ok by (auto split: option.split)
 next
   case (DGive k via q)
-  have "sys_ok g (issue_kcap g q (derive (p, k) c (k_rights c)) s)"
-    if c: "y_caps s p k = Some c" and quiet: "\<not> refused_quietly g s p q c" and q: "q \<noteq> monitor_pd" for c
-  proof (rule sys_ok_issue[OF ok q])
-    let ?d = "derive (p, k) c (k_rights c)"
-    show "clears (g_clear g (k_obj ?d)) (y_taint s q)" if "outbound (k_rights ?d)"
-      using that quiet by (simp add: refused_quietly_def unsafe_def)
-    show "\<exists>a. kcap_at s j = Some a \<and> k_issued a = I \<and> set (k_line a) \<subseteq> set (k_line ?d)"
-      if "(j, I) \<in> set (k_line ?d)" for j I using line_derive[OF ok c that] .
-    show "r = q" if r: "g_kind g (k_obj ?d) = Some Buffer" "k_rights ?d \<inter> {Read, Write} \<noteq> {}"
-      "g_server g (k_obj ?d) \<noteq> Some q" "client g s (k_obj ?d) r" for r
-    proof -
-      have "client g s (k_obj c) q" using r(1-3) quiet unfolding refused_quietly_def derive_fields by blast
-      then show ?thesis using r(4) sys_okD(4)[OF ok] unfolding one_client_def derive_fields by blast
-    qed
-  qed
-  then show ?thesis unfolding DGive using ok by (auto split: option.split)
+  show ?thesis unfolding DGive
+    using ok sys_ok_issue[OF sys_ok_give[OF ok]] by (auto split: option.split)
 qed (use ok in simp)
 
 lemma sys_ok_step: "open_sanitisers g \<Longrightarrow> sys_ok g s \<Longrightarrow> sys_ok g (ystep g prog e s)"
@@ -1098,15 +1104,12 @@ proof (cases r)
   let ?c = "\<lparr>k_obj = x, k_rights = R, k_issued = R, k_badge = None, k_line = []\<rparr>"
   have t: "private_badges g ?t"
     unfolding grant_from_def using s private_less[OF s take_back_shrinks[of s g x p]] by simp
-  have "private_badges g (issue_kcap g p ?c ?t)" if "is_mem g x"
+  moreover have "private_badges g (issue_kcap g p ?c ?t)" if "is_mem g x"
   proof -
     have "private_badges g (add_kcap p ?c ?t)" by (rule private_add[OF t]) (use that in \<open>auto simp: is_mem_def\<close>)
     then show ?thesis by (simp add: issue_kcap_def private_raise)
   qed
-  moreover have "sup_step g (SGrant p x R) s = (if p = monitor_pd \<or> R = {} \<or> Call \<in> R \<or> \<not> is_mem g x then s
-      else if unsafe g ?t p x R then ?t else issue_kcap g p ?c ?t)"
-    unfolding sup_step.simps Let_def grant_from_def[symmetric] ..
-  ultimately show ?thesis unfolding SGrant using s t by simp
+  ultimately show ?thesis unfolding SGrant sup_step_grant using s t by simp
 next
   case (SMint p x R b)
   have "private_badges g (use_kbadge x b s)"
