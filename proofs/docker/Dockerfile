@@ -6,6 +6,8 @@ FROM makarius/isabelle:Isabelle2025-2
 ARG WITH_AFP=0
 # AFP releases are named by date; this is the last one for Isabelle2025-2.
 ARG AFP_VERSION=2026-02-06
+# Digest of the whole release archive, checked by scripts/fetch-proof-sources.sh.
+ARG AFP_SHA256=b059edd46073479ee8dde45004c2346a7365e5d94cded49d27257cfea66c8879
 ARG WITH_L4V=0
 ARG L4V_COMMIT=3f1683ca0e020a137c9c9ab3873eaecb0f8fa75f
 

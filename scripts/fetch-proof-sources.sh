@@ -4,11 +4,12 @@
 # pinned in proofs/docker/Dockerfile, into workspace/proof-sources/. Only the AFP
 # entries named in proofs/prover/library.toml are downloaded.
 #
-# Usage: scripts/fetch-proof-sources.sh [l4v] [afp] [holdout]   (default: l4v afp)
+# Usage: scripts/fetch-proof-sources.sh [l4v] [afp] [holdout] [refinement]   (default: l4v afp)
 #
 # "holdout" downloads the sources of the held-out benchmark instead, at the
 # versions pinned in benchmarks/proving/holdout_suite.toml. It reads a 110 MB
-# archive and keeps only the entries that the benchmark uses.
+# archive and keeps only the entries that the benchmark uses. "refinement"
+# downloads the AFP entries that proofs/refinement/ is built on.
 
 set -euo pipefail
 
@@ -23,7 +24,7 @@ die() {
 }
 
 usage() {
-    sed -n '3,11s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+    sed -n '3,12s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
 }
 
 pin() {
@@ -92,7 +93,7 @@ case "${1:-}" in
 esac
 [ "$#" -gt 0 ] || set -- l4v afp
 for source in "$@"; do
-    case "$source" in l4v | afp | holdout) ;; *) die "unknown source: $source (expected l4v, afp or holdout)" ;; esac
+    case "$source" in l4v | afp | holdout | refinement) ;; *) die "unknown source: $source (expected l4v, afp, holdout or refinement)" ;; esac
 done
 
 l4v_commit="$(pin L4V_COMMIT)"
@@ -118,6 +119,11 @@ for source in "$@"; do
             fetch "l4v-$commit" "https://github.com/seL4/l4v/archive/$commit.tar.gz"
             # shellcheck disable=SC2086 # entry names contain no spaces
             fetch_entries "afp-$version" "https://www.isa-afp.org/release/afp-$version.tar.gz" "$digest" $entries
+            ;;
+        refinement)
+            # AutoCorres2 has no archive of its own at this release.
+            fetch_entries "afp-$afp_version" "https://www.isa-afp.org/release/afp-$afp_version.tar.gz" \
+                "$(pin AFP_SHA256)" AutoCorres2 Simpl Word_Lib
             ;;
         l4v) fetch "l4v-$l4v_commit" "https://github.com/seL4/l4v/archive/$l4v_commit.tar.gz" ;;
         afp)

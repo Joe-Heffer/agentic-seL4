@@ -1,5 +1,25 @@
-session Agentic_seL4_Refinement = AutoCorres +
-  description "The monitor's C core, parsed and abstracted. Not built by any command yet: see README.md."
+(* AFP entries used here, all from the release pinned in proofs/docker/Dockerfile:
+   AutoCorres2, Simpl, Word_Lib *)
+
+session Agentic_seL4_C_Core = AutoCorres2_Main +
+  description "Monitor C core parsed and abstracted by AutoCorres2."
+  options [timeout = 1200]
+  sessions
+    Agentic_seL4
+  theories
+    Agentic_C_Plat
+    Agentic_C_Monitor
+
+session Agentic_seL4_C_Base in base = Agentic_seL4_C_Core +
+  description "Cached base combining AutoCorres2 core.c abstraction with Agentic_Preservation."
+  options [timeout = 1200]
+  sessions
+    Agentic_seL4
+  theories
+    Agentic_C_Base
+
+session Agentic_seL4_Refinement in proof = Agentic_seL4_C_Base +
+  description "AutoCorres2 C-to-abstract refinement of the monitor's C core (THM-11)."
   options [timeout = 1200]
   theories
-    Agentic_C_Monitor
+    Agentic_C_Refinement

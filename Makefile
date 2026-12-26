@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean check-citations references
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-refinement check-planted statements agents docs docs-serve clean check-citations references
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean references check-citations"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-refinement check-planted statements agents docs docs-serve clean references check-citations"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -118,6 +118,10 @@ crosscheck-proofs:
 # Check the proof skeleton, where sorry is allowed (proofs/theories/skeleton/README.md).
 check-skeleton:
 	@scripts/isabelle.sh skeleton
+
+# Check the C refinement proofs, which need AutoCorres2 (proofs/refinement/README.md).
+check-refinement:
+	@scripts/isabelle.sh refinement
 
 # Plant deliberate errors in the model and theories, and check each is caught.
 check-planted:

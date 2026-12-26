@@ -23,6 +23,8 @@ Usage: scripts/isabelle.sh <command>
 Commands:
   build       Build and check the ${ISABELLE_SESSION} Isabelle/HOL session (quick_and_dirty=false)
   skeleton    Check the proof skeleton (${ISABELLE_SESSION}_Skeleton), where sorry is allowed
+  refinement  Check the C refinement proofs in proofs/refinement. The first run also
+              builds AutoCorres2; set ISABELLE_CACHE_DIR to keep it
   crosscheck  Compare the semantics with the reference model, on scenarios and planted errors
   planted [I/N]
               Plant each error in proofs/planted_errors.toml and check that a proof
@@ -117,6 +119,45 @@ cmd_skeleton() {
         -D "@ROOT@/proofs/theories/skeleton"
     printf 'skeleton: %s sorry placeholder(s) remain, so nothing in it counts as proved\n' \
         "$(python3 "$ROOT/proofs/audit.py" --json | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["sorries"]))')"
+}
+
+# AutoCorres2 writes generated files beside its sources, so the build uses a copy.
+# shellcheck disable=SC2016 # expanded by the inner shell
+REFINEMENT_RUN='set -eu
+isabelle="$1" repo="$2" afp="$3"
+copy="$(mktemp -d)"
+trap "rm -rf \"$copy\"" EXIT
+cp -r "$afp"/. "$copy"
+chmod -R u+w "$copy"
+"$isabelle" build -b -v -o quick_and_dirty=false -d "$copy" \
+    -d "$repo/proofs/theories" -D "$repo/proofs/refinement"'
+
+cmd_refinement() {
+    if [ "$#" -ne 0 ]; then
+        die "unexpected argument(s) for refinement: $*"
+    fi
+    "$ROOT/scripts/fetch-proof-sources.sh" refinement
+    local version afp
+    version="$(sed -n 's/^ARG AFP_VERSION=//p' "$ROOT/proofs/docker/Dockerfile")"
+    afp="${PROOF_SOURCES_DIR:-$ROOT/workspace/proof-sources}/afp-$version/thys"
+
+    if [ "${ISABELLE_NATIVE:-0}" = "1" ]; then
+        command -v isabelle >/dev/null 2>&1 ||
+            die "isabelle binary not found on PATH (unset ISABELLE_NATIVE to use Docker)"
+        L4V_ARCH=ARM64 bash -c "$REFINEMENT_RUN" _ isabelle "$ROOT" "$afp"
+    else
+        command -v docker >/dev/null 2>&1 ||
+            die "docker not found on PATH (install Docker or set ISABELLE_NATIVE=1)"
+        local image=agentic-sel4-refinement
+        docker build -q -t "$image" "$ROOT/proofs/refinement" >/dev/null
+        local docker_args=(--rm --entrypoint /bin/bash -v "$ROOT:/work:ro" -v "$afp:/afp:ro")
+        if [ -n "$ISABELLE_CACHE_DIR" ]; then
+            mkdir -p "$ISABELLE_CACHE_DIR"
+            docker_args+=(-v "$ISABELLE_CACHE_DIR:/home/isabelle/.isabelle")
+        fi
+        docker run "${docker_args[@]}" "$image" -c "$REFINEMENT_RUN" \
+            _ /home/isabelle/Isabelle/bin/isabelle /work /afp
+    fi
 }
 
 # Every session but the baseline is expected to fail, so the build's exit status
@@ -233,6 +274,9 @@ main() {
             ;;
         skeleton)
             cmd_skeleton "$@"
+            ;;
+        refinement)
+            cmd_refinement "$@"
             ;;
         planted)
             cmd_planted "$@"
