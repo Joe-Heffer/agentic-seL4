@@ -577,6 +577,11 @@ lemma base_invD:
     "inv_buffer_mapped s" "inv_holder_mapped s" "inv_single_client s"
   using assms by (simp_all add: base_inv_def)
 
+lemma core_base: "core_inv s \<Longrightarrow> base_inv s"
+  and core_flow: "core_inv s \<Longrightarrow> inv_flow_admissible s"
+  and core_wf: "core_inv s \<Longrightarrow> wf_state s"
+  by (simp_all add: core_inv_def base_inv_def)
+
 lemma obj_name: "wf_state s \<Longrightarrow> m_objects s oid = Some ob \<Longrightarrow> o_name ob = oid"
   by (auto dest: wf_objD simp: wf_obj_def)
 

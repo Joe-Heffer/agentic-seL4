@@ -902,7 +902,7 @@ lemma see_loss:
       (\<exists>cid c. m_caps s cid = Some c \<and> c_holder c = c_holder v \<and> c_obj c = c_obj v \<and> r \<subseteq> c_rights c)"
   shows "see t h = settle (cfg s) (see s h) ((see s h)\<lparr>y_caps := see_caps K\<rparr>)" "plain t" "base_inv t" "cfg t = cfg s"
 proof -
-  have base: "base_inv s" using core(1) by (simp add: core_inv_def)
+  note base = core_base[OF core(1)]
   have st: "settled s t" by (rule settled_loss[OF base settled_refl[OF base] loss t])
   have same: "m_caps t = K" "m_pds t = m_pds s" using t by simp_all
   have trims: "trims s t t"
@@ -1065,7 +1065,7 @@ lemma see_revoke:
       settle (cfg s) (see s h) (drop_below (slot_of c) (set_kcap (slot_of c) None (see s h)))"
     and "plain (revoke_tree root s)" and "cfg (revoke_tree root s) = cfg s"
 proof -
-  have base: "base_inv s" using core(1) by (simp add: core_inv_def)
+  note base = core_base[OF core(1)]
   note wf = base_invD(1)[OF base]
   let ?K = "\<lambda>cid. if descends s cid root then None else m_caps s cid"
   let ?vs = "all_lost (victims s (\<lambda>cid. descends s cid root))"
@@ -1101,7 +1101,7 @@ lemma see_narrow:
       (Some ((kcap_of (m_caps s) root c)\<lparr>k_rights := c_rights c \<inter> R, k_issued := R\<rparr>)) (see s h)))"
     and "plain (narrow_cap c R s)" and "cfg (narrow_cap c R s) = cfg s"
 proof -
-  have base: "base_inv s" using core(1) by (simp add: core_inv_def)
+  note base = core_base[OF core(1)]
   note wf = base_invD(1)[OF base]
   have id: "c_id c = root" using cap_id[OF wf c(1)] .
   have c': "m_caps s (c_id c) = Some c" using id c(1) by simp
@@ -1319,7 +1319,7 @@ lemma see_taint:
   assumes core: "core_inv s" "plain s" and msgs: "messages_ok (cfg s) (see s h)"
   shows "see (do_taint p l s) h = raise (cfg s) p l (see s h)" and "plain (do_taint p l s)" and "cfg (do_taint p l s) = cfg s"
 proof -
-  have base: "base_inv s" using core(1) by (simp add: core_inv_def)
+  note base = core_base[OF core(1)]
   note wf = base_invD(1)[OF base]
   have plain_ens: "plain (ensure_pd p s)" using core(2) unfolding plain_def ensure_pd_same(1,2) .
   have "see (do_taint p l s) h = raise (cfg s) p l (see s h) \<and> plain (do_taint p l s) \<and>

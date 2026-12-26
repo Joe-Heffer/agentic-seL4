@@ -366,7 +366,7 @@ lemma ensure_pd_core:
   assumes "core_inv s"
   shows "core_inv (ensure_pd p s)"
 proof -
-  have base: "base_inv s" and flow: "inv_flow_admissible s" using assms by (simp_all add: core_inv_def)
+  note base = core_base[OF assms] and flow = core_flow[OF assms]
   obtain Q where Q: "ensure_pd p s = s\<lparr>m_pds := Q\<rparr>" "pds_grow (m_pds s) Q"
     "\<And>q pd. m_pds s q = Some pd \<Longrightarrow> Q q = Some pd"
     using ensure_grow[OF base_invD(1)[OF base], of p] by metis
@@ -558,7 +558,7 @@ lemma change_caps:
 
 lemma change_client_core_ctx: "core_inv t"
 proof -
-  have base: "base_inv s" and flow: "inv_flow_admissible s" using core by (simp_all add: core_inv_def)
+  note base = core_base[OF core] and flow = core_flow[OF core]
   have caps: "caps_fewer s t" by (auto simp: caps_fewer_def change_caps fewer_def)
   have objs: "objs_sim s t"
     unfolding objs_sim_def change_objects using ob by (auto simp: sim_def option.rel_refl)
@@ -1018,11 +1018,6 @@ proof -
 qed
 
 section \<open>Every action keeps the invariant\<close>
-
-lemma core_base: "core_inv s \<Longrightarrow> base_inv s"
-  and core_flow: "core_inv s \<Longrightarrow> inv_flow_admissible s"
-  and core_wf: "core_inv s \<Longrightarrow> wf_state s"
-  by (simp_all add: core_inv_def base_inv_def)
 
 lemma reshape_core:
   assumes core: "core_inv s" and re: "reshape s t"
