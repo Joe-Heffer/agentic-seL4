@@ -29,7 +29,7 @@ flowchart BT
     I["C monitor refines the semantics<br/>(locale assumptions)"] -.-> R
 ```
 
-`Agentic_Refinement.thy` has no `sorry` because its missing part is not a lemma. No proof about the C code exists yet, so the refinement proof is a list of locale assumptions that a future C proof must discharge. `THM-11` stays `planned` until then.
+`Agentic_Refinement.thy` has no `sorry` because its missing part is not a lemma. No proof about the C code exists yet, so the refinement proof is a list of locale assumptions. Some are to be proved about the C code, and others concern the kernel and the tool servers ([specification](../../../docs/spec/proofs.md#refinement-microkit-and-upstream-l4v-c6-c7)). `THM-11` stays `planned` until then.
 
 ## Filling in a blank
 
@@ -40,4 +40,4 @@ flowchart BT
 
 ## The condition on shared calls
 
-`THM-08` to `THM-10`, `THM-13` and `THM-14` assume `sole_caller`: no call in flight is backed by a capability that another domain holds as well. Without it confidentiality fails, because clean-up goes by badge. [The specification](../../../docs/spec/proofs.md#shared-call-capabilities) describes the leak and when the condition holds.
+`THM-08` to `THM-10`, `THM-13` and `THM-14` assume `sole_caller`: no call in flight is backed by a capability that another domain holds as well. Without it confidentiality fails, because clean-up goes by badge. `THM-11` does not assume it, because it allows no request that issues `grant`. [The specification](../../../docs/spec/proofs.md#shared-call-capabilities) describes the leak and when the condition holds.

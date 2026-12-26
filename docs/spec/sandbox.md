@@ -201,7 +201,7 @@ A tool server that answers a call later has to save the caller’s reply capabil
 This makes the system stricter than the reference model, which has `copy` and `transfer`:
 
 * The scenarios PE-002, TM-001, TM-002, EXF-001, EXF-007 and EXF-008 use one of them. On seL4 those steps cannot happen, so the `sel4-qemu` backend has to expect a refusal there. PE-002, EXF-007 and EXF-008 also mint a capability with `grant`, which the platform layer refuses.
-* The obligation `step_mon` of `THM-11` asks an implementation to do exactly what the model does, and the model can always copy. The answer is to **restrict the inputs and keep the exact match**: the obligation is to hold for agent programs that never copy or pass on a capability, and for supervisor requests that seL4 can carry out. An attempt to copy on seL4 is an ordinary refused action, so these programs cover everything an agent can do there. Allowing the implementation to refuse at will was rejected, because the confidentiality part of `THM-11` is derived from the match being exact, and a refusal that depended on a secret would reveal it. The theory does not have this restriction yet, and `THM-11` stays planned.
+* `THM-11` compares an implementation with the model step by step, and the model can always copy. The answer is to **restrict the inputs and keep the exact match**: the obligation is to hold for agent programs that never copy or pass on a capability, and for supervisor requests that seL4 can carry out. An attempt to copy on seL4 is an ordinary refused action, which the model can express as a copy with no rights. Allowing the implementation to refuse at will was rejected, because the confidentiality part of `THM-11` is derived from the match being exact, and a refusal that depended on a secret would reveal it. The condition `fits` in [`Agentic_Refinement.thy`](../../proofs/theories/skeleton/Agentic_Refinement.thy) states this restriction, together with the limits of the C monitor and the rights that seL4 can give. `THM-11` stays planned.
 
 The scenarios and theorems are unchanged. The next section describes the model.
 
@@ -364,7 +364,7 @@ The kernel questions are settled above, with the evidence in the [kernel design 
 
 | Open point | Effect on the implementation |
 | --- | --- |
-| `THM-11` does not yet restrict its inputs to what seL4 can carry out ([Copies](#copies)) | The refinement proof (#30) cannot start from the current statement |
+| `THM-11` assumes that every tool always gives the same reply, as the model’s tools do | It cannot cover the current tool servers until the model changes (#155) |
 | TLS, the API key and the TCP/IP stack are in a gateway outside the system ([Networked tools](#networked-tools)) | Enough for QEMU, where the host is trusted anyway. They have to move inside before the system runs on hardware (#68, #70) |
 | No request to an outside service has a time limit inside the system | If the gateway stops, the agent waits until its access is revoked |
 | An agent that reads labelled data has no model ([decision](../proposals/agent-hosting.md#2-a-tainted-agent-and-a-remote-model)) | [A plan that is fixed before the taint](#planning-before-the-taint) covers structured data. Tasks that need private text to be understood need a local model |
