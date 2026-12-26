@@ -185,24 +185,24 @@ lemma high_raise_ok:
   by (rule high_raise[OF assms(3,4) sys_ok_backed[OF assms(1-3)]]) (rule sys_ok_cap(4)[OF assms(1)])
 
 lemma high_tell: "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (tell {p} a s)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def tell_def fun_eq_iff)
+  by (auto simp: ylow_defs tell_def fun_eq_iff)
 
 lemma high_put: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (put x d s)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def put_def fun_eq_iff)
+  by (auto simp: ylow_defs put_def fun_eq_iff)
 
 lemma high_mem: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (s\<lparr>y_mem := (y_mem s)(x := d)\<rparr>)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff)
+  by (auto simp: ylow_defs fun_eq_iff)
 
 lemma high_queue: "\<not> g_label g x \<subseteq> L \<Longrightarrow> ylow g L s (s\<lparr>y_queue := (y_queue s)(x := ms)\<rparr>)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff)
+  by (auto simp: ylow_defs fun_eq_iff)
 
 lemma high_hold:
   "\<not> g_label g x \<subseteq> L \<Longrightarrow> \<not> y_taint s p \<subseteq> L \<Longrightarrow>
     ylow g L s (s\<lparr>y_calls := (y_calls s)(x := y_calls s x @ [(b, p, d)])\<rparr>)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff)
+  by (auto simp: ylow_defs fun_eq_iff)
 
 lemma high_add: "\<not> y_taint s p \<subseteq> L \<Longrightarrow> ylow g L s (add_kcap p c s)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def add_kcap_def fun_eq_iff)
+  by (auto simp: ylow_defs add_kcap_def fun_eq_iff)
 
 lemma tell_put_same [simp]:
   "sole_caller (tell P a s) = sole_caller s" "sole_caller (put x d s) = sole_caller s"

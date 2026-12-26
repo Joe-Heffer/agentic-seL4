@@ -533,10 +533,10 @@ lemma high_taint_invisible:
 section \<open>Answers\<close>
 
 lemma tell_same: "ylow g L s t \<Longrightarrow> ylow g L (tell P a s) (tell P a t)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def tell_def fun_eq_iff split: if_splits)
+  by (auto simp: ylow_defs tell_def fun_eq_iff split: if_splits)
 
 lemma tell_high: "(\<And>p. p \<in> P \<Longrightarrow> \<not> y_taint s p \<subseteq> L) \<Longrightarrow> ylow g L s (tell P a s)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def tell_def fun_eq_iff)
+  by (auto simp: ylow_defs tell_def fun_eq_iff)
 
 text \<open>
   Whoever is told something with label l is raised by l. If l is within L, both runs
@@ -570,7 +570,7 @@ section \<open>Tools\<close>
 lemma serve_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
   shows "ylow g L (sup_step g (SServe x) s) (sup_step g (SServe x) t)"
-  using assms(1) by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff split: if_splits)
+  using assms(1) by (auto simp: ylow_defs fun_eq_iff split: if_splits)
 
 lemma reply_consistent:
   assumes "ylow g L s t" "sys_ok g s" "sys_ok g t" "sole_caller s" "sole_caller t" "tight_config g"
@@ -615,10 +615,10 @@ qed
 section \<open>Issuing\<close>
 
 lemma add_same: "ylow g L s t \<Longrightarrow> ylow g L (add_kcap p c s) (add_kcap p c t)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def add_kcap_def fun_eq_iff split: if_splits)
+  by (auto simp: ylow_defs add_kcap_def fun_eq_iff split: if_splits)
 
 lemma badge_same: "ylow g L s t \<Longrightarrow> ylow g L (use_kbadge x b s) (use_kbadge x b t)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def use_kbadge_def fun_eq_iff split: if_splits)
+  by (auto simp: ylow_defs use_kbadge_def fun_eq_iff split: if_splits)
 
 lemma add_backs_own:
   assumes ok: "sys_ok g s" and sole: "sole_caller s"
@@ -746,13 +746,6 @@ qed
 
 section \<open>A domain within L acts the same way in both runs\<close>
 
-lemma sole_put: "sole_caller (put x d s) = sole_caller s"
-proof -
-  have "holds (put x d s) = holds s" "y_calls (put x d s) = y_calls s"
-    by (simp_all add: holds_def put_def fun_eq_iff)
-  then show ?thesis unfolding sole_caller_def by (simp only:)
-qed
-
 lemma low_answer:
   assumes low: "ylow g L s t" and ok: "sys_ok g s" "sys_ok g t" and sole: "sole_caller s" "sole_caller t"
     and tight: "tight_config g" and p: "p \<noteq> monitor_pd" and told: "l \<subseteq> L \<Longrightarrow> a = b"
@@ -806,13 +799,13 @@ proof -
     have "ylow g L (s\<lparr>y_mem := (y_mem s)(x := d)\<rparr>) (t\<lparr>y_mem := (y_mem t)(x := d)\<rparr>)"
       "ylow g L (s\<lparr>y_queue := (y_queue s)(x := y_queue s x @ [m])\<rparr>) (t\<lparr>y_queue := (y_queue t)(x := y_queue t x @ [m])\<rparr>)"
       for x m
-      using low by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff split: if_splits)
+      using low by (auto simp: ylow_defs fun_eq_iff split: if_splits)
     then show ?thesis unfolding DWrite using tell tell_same by (auto simp: same Let_def split: option.split)
   next
     case (DCall k d hold)
     have "ylow g L (s\<lparr>y_calls := (y_calls s)(x := y_calls s x @ [m])\<rparr>) (t\<lparr>y_calls := (y_calls t)(x := y_calls t x @ [m])\<rparr>)"
       for x m
-      using low by (auto simp: ylow_def ydom_view_def yobj_view_def fun_eq_iff split: if_splits)
+      using low by (auto simp: ylow_defs fun_eq_iff split: if_splits)
     moreover have "ylow g L (tell {p} b (put x d s)) (tell {p} b (put x d t))" for x b
       by (rule tell_same[OF ylow_put[OF low]])
     moreover have "ylow g L
@@ -821,7 +814,7 @@ proof -
       if "y_caps s p k = Some c" for x c
     proof (rule low_answer[OF ylow_put[OF low] _ _ _ _ assms(6) pd[OF that]])
       show "sole_caller (put x d s)" "sole_caller (put x d t)"
-        using assms(4,5) by (simp_all add: sole_put)
+        using assms(4,5) by simp_all
     qed (use assms(2,3) obj in simp_all)
     ultimately show ?thesis unfolding DCall using tell tell_same by (simp add: same Let_def split: option.split)
   next
@@ -1047,10 +1040,10 @@ proof -
     y_caps := (\<lambda>_ _. None)(''agent'' := caps), y_next := \<lambda>_. 2\<rparr>"
   let ?s = "?with [1 \<mapsto> x_vault]" and ?t = "?with (\<lambda>_. None)"
   have "sys_ok x_config ?s" "sys_ok x_config ?t"
-    by (auto simp: sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def client_def
+    by (auto simp: sys_ok_defs client_def
         yboot_def outbound_def x_vault_def x_config_def monitor_pd_def)
   moreover have "ylow x_config {} ?s ?t"
-    by (auto simp: ylow_def ydom_view_def yobj_view_def yboot_def fun_eq_iff)
+    by (auto simp: ylow_defs yboot_def fun_eq_iff)
   moreover have "sole_caller ?s" "sole_caller ?t" by (simp_all add: sole_caller_def yboot_def)
   ultimately show ?thesis
     using x_tight by (intro exI[of _ ?s] exI[of _ ?t]) (auto simp: kcap_at_def yboot_def split: if_split_asm)

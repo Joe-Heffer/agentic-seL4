@@ -4,3 +4,5 @@ model = "Claude (exact identifier not recorded here)"
 prompt = "yes, start on THM-08 on top of #114. (The agent proved the open lemmas of the skeleton. The statement was already there.)"
 tool_version = "Claude Code cloud session; checked with Isabelle2025-2"
 date = 2026-12-25
+# Refactored on 2026-12-26, with the statement unchanged, at the prompt: “Please refactor the
+# Isabelle files so they're more elegant and higher quality.”

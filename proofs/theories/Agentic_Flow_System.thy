@@ -321,10 +321,12 @@ definition one_client :: "config \<Rightarrow> sys \<Rightarrow> bool" where
 definition sys_ok :: "config \<Rightarrow> sys \<Rightarrow> bool" where
   "sys_ok g s \<equiv> caps_ok g s \<and> messages_ok g s \<and> lines_ok s \<and> one_client g s"
 
+lemmas sys_ok_defs = sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def
+
 section \<open>Every transition keeps the invariant\<close>
 
 lemma sys_ok_boot: "sys_ok g (yboot d r)"
-  by (simp add: sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def client_def yboot_def)
+  by (simp add: sys_ok_defs client_def yboot_def)
 
 lemma sys_okD:
   assumes "sys_ok g s"
@@ -719,8 +721,7 @@ proof -
 qed
 
 lemma sys_ok_tell [simp]: "sys_ok g (tell P a s) = sys_ok g s"
-  by (simp add: tell_def sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def holds_def
-      client_def kcap_at_def)
+  by (simp add: tell_def sys_ok_defs holds_def client_def kcap_at_def)
 
 lemma settle_tell: "settle g (tell P a s) (tell P a t) = tell P a (settle g s t)"
   by (simp add: settle_def tell_def holds_def client_def cong: if_cong)
@@ -743,12 +744,10 @@ proof -
 qed
 
 lemma sys_ok_put [simp]: "sys_ok g (put x d s) = sys_ok g s"
-  by (simp add: put_def sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def holds_def
-      client_def kcap_at_def)
+  by (simp add: put_def sys_ok_defs holds_def client_def kcap_at_def)
 
 lemma sys_ok_use_badge [simp]: "sys_ok g (use_kbadge x b s) = sys_ok g s"
-  by (simp add: use_kbadge_def sys_ok_def caps_ok_def messages_ok_def lines_ok_def one_client_def holds_def
-      client_def kcap_at_def)
+  by (simp add: use_kbadge_def sys_ok_defs holds_def client_def kcap_at_def)
 
 lemma use_kbadge_taint [simp]: "y_taint (use_kbadge x b s) = y_taint s"
   by (simp add: use_kbadge_def)
@@ -941,6 +940,8 @@ definition ylow :: "config \<Rightarrow> label \<Rightarrow> sys \<Rightarrow> s
   "ylow g L s t \<equiv>
     ydom_view L s = ydom_view L t \<and> yobj_view g L s = yobj_view g L t \<and> y_badges s = y_badges t"
 
+lemmas ylow_defs = ylow_def ydom_view_def yobj_view_def
+
 lemma ylow_refl: "ylow g L s s"
   by (simp add: ylow_def)
 
@@ -966,11 +967,11 @@ lemma ylow_high: "ylow g L s t \<Longrightarrow> y_taint t p \<subseteq> L \<lon
   using ylow_domD[of g L s t p] by (simp add: ydom_view_def split: if_splits)
 
 lemma ylow_put: "ylow g L s t \<Longrightarrow> ylow g L (put x d s) (put x d t)"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def put_def fun_eq_iff split: if_splits)
+  by (auto simp: ylow_defs put_def fun_eq_iff split: if_splits)
 
 lemma ylow_boot:
   "(\<And>x. g_label g x \<subseteq> L \<Longrightarrow> d x = d' x \<and> r x = r' x) \<Longrightarrow> ylow g L (yboot d r) (yboot d' r')"
-  by (auto simp: ylow_def ydom_view_def yobj_view_def yboot_def fun_eq_iff)
+  by (auto simp: ylow_defs yboot_def fun_eq_iff)
 
 section \<open>Sharing the right to call\<close>
 
