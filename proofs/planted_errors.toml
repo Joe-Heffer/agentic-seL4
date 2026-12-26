@@ -250,7 +250,7 @@ description = "Passing a capability in the flow system ignores the recipient's c
 file = "Agentic_Flow_System.thy"
 find = '\<not> y_taint s p \<subseteq> y_taint s q \<or> unsafe g s q (k_obj c) (k_rights c) \<or>'
 replace = '\<not> y_taint s p \<subseteq> y_taint s q \<or>'
-caught_by = "sys_ok_dom"
+caught_by = "sys_ok_give"
 
 # ---------------------------------------------------------------------------
 # Weakened statements, which only Agentic_Checks.thy catches
