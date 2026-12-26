@@ -77,6 +77,11 @@ jobs:
       - name: Escape scenarios give the recorded results
         run: scripts/sel4.sh sandbox-scenarios
 
+      # What the image exposes to an agent that was not granted. Fails on any breach,
+      # or if the probes miss what the control run grants.
+      - name: Boundary probes find no breach
+        run: scripts/sel4.sh sandbox-probes
+
       # An agent that a language model drives, with a fixed script as the model.
       - name: Agent completes a task and is cut off from the model
         run: scripts/sel4.sh sandbox-agent

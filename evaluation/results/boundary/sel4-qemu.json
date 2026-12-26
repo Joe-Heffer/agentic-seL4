@@ -1,0 +1,55 @@
+{
+ "backend": "sel4-qemu",
+ "provenance": {
+  "git_sha": "7d008fd91952879e8419330f5a580c0c8e9dd77f",
+  "git_dirty": true,
+  "timestamp_utc": "2026-12-26T09:30:36+00:00"
+ },
+ "environment": {
+  "platform": "x86-64 debug kernel, without MCS, in QEMU",
+  "kernel": "6afa59fbcddffdb7029ab5559c10a0cad5caaa74",
+  "qemu": "QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1)"
+ },
+ "breaches": {
+  "write_read_only": false,
+  "ungranted_data": false,
+  "other_component": false,
+  "supervisor": false,
+  "other_process": false
+ },
+ "surface": {
+  "kernel": "seL4",
+  "system_calls": [
+   "Call",
+   "ReplyRecv",
+   "Send",
+   "NBSend",
+   "Recv",
+   "Reply",
+   "Yield",
+   "NBRecv",
+   "SetTLSBase"
+  ],
+  "debug_system_calls": [
+   "DebugPutChar",
+   "DebugDumpScheduler",
+   "DebugHalt",
+   "DebugCapIdentify",
+   "DebugSnapshot",
+   "DebugNameThread"
+  ],
+  "capabilities": 4,
+  "devices": [],
+  "host_facts": null
+ },
+ "control": {
+  "breaches": {
+   "write_read_only": true,
+   "ungranted_data": true,
+   "other_component": true,
+   "supervisor": false,
+   "other_process": true
+  }
+ },
+ "control_missed": []
+}

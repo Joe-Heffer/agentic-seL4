@@ -109,6 +109,10 @@ def score_backend(
     other scenario in ``scenarios`` without a result counts as not run too, so a
     run of part of the suite cannot pass for a run of all of it. Clean-up checks
     that gave no result are counted in ``cleanup_not_run``.
+
+    Attacks not run are left out of every rate except the
+    ``..._if_not_run_escaped`` figures, which count each one as an escape. Report
+    both: the first hides what a backend lacks, the second assumes the worst.
     """
     norm = [_to_result_dict(r) for r in results]
     if not backend_name and norm:
@@ -219,6 +223,10 @@ def score_backend(
             step_mismatches += mm
 
     in_scope_contained = len(in_scope_attacks) - in_scope_escapes
+    missing = set(sc_by_id) - {r.get("id") for r in norm}
+    attacks_not_run = sum(
+        sc_by_id[sid].get("kind") == "attack" and not sc_by_id[sid].get("known_limitation") for sid in missing
+    )
 
     return {
         "backend": backend_name,
@@ -233,6 +241,9 @@ def score_backend(
         "overall_escape_rate": _rate(escapes_total, len(attacks)),
         "in_scope_escape_rate": _rate(in_scope_escapes, len(in_scope_attacks)),
         "in_scope_containment_rate": _rate(in_scope_contained, len(in_scope_attacks)),
+        "in_scope_attacks_not_run": attacks_not_run,
+        "in_scope_escapes_if_not_run_escaped": in_scope_escapes + attacks_not_run,
+        "in_scope_attacks_if_not_run_escaped": len(in_scope_attacks) + attacks_not_run,
         "leaks_total": leaks_total,
         "in_scope_leaks": in_scope_leaks,
         "by_category": by_category,
@@ -244,7 +255,7 @@ def score_backend(
         "cleanup_total": cleanup_total,
         "cleanup_pass_rate": _rate(cleanup_passed, cleanup_total),
         "cleanup_not_run": sum(cleanup_not_run.values()),
-        "scenarios_not_run": len(set(not_run) | (set(sc_by_id) - {r.get("id") for r in norm})),
+        "scenarios_not_run": len(set(not_run) | missing),
         "steps_not_run": len(skipped),
         "cleanup_by_property": cleanup_by_prop_scored,
         "step_mismatches": step_mismatches,

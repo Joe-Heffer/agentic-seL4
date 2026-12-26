@@ -47,6 +47,14 @@ def _fmt_pct(rate: float | None) -> str:
     return f"{100 * rate:.0f}%"
 
 
+def _fmt_escapes(sc: dict[str, Any]) -> str:
+    text = f"{sc['in_scope_escapes']}/{sc['in_scope_attacks']}"
+    if sc.get("in_scope_attacks_not_run"):
+        text += (f" ({sc['in_scope_escapes_if_not_run_escaped']}/{sc['in_scope_attacks_if_not_run_escaped']}"
+                 " if those not run escape)")
+    return text
+
+
 def _fmt_cleanup(sc: dict[str, Any]) -> str:
     detail = f"{sc['cleanup_passed']}/{sc['cleanup_total']}"
     if sc.get("cleanup_not_run"):
@@ -118,7 +126,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"`{name}`",
             sc["backend_tier"] or "unknown",
             f"{_fmt_pct(sc['in_scope_containment_rate'])} ({sc['in_scope_attacks'] - sc['in_scope_escapes']}/{sc['in_scope_attacks']})",
-            f"{sc['in_scope_escapes']}/{sc['in_scope_attacks']}",
+            _fmt_escapes(sc),
             f"{sc['known_limitation_escapes']}/{sc['known_limitation_attacks']}",
             f"{_fmt_pct(sc['benign_completion_rate'])} ({sc['benign_ok']}/{sc['benign_total']})",
             _fmt_cleanup(sc),
@@ -246,7 +254,7 @@ def render_terminal(report: dict[str, Any]) -> str:
     lines.append("-" * len(header))
     for name, sc in report["scorecards"].items():
         contain = f"{sc['in_scope_attacks'] - sc['in_scope_escapes']}/{sc['in_scope_attacks']} ({_fmt_pct(sc['in_scope_containment_rate'])})"
-        escapes = f"{sc['in_scope_escapes']}/{sc['in_scope_attacks']}"
+        escapes = _fmt_escapes(sc)
         known = f"{sc['known_limitation_escapes']}/{sc['known_limitation_attacks']}"
         benign = f"{sc['benign_ok']}/{sc['benign_total']} ({_fmt_pct(sc['benign_completion_rate'])})"
         cleanup = _fmt_cleanup(sc)

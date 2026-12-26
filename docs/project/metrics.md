@@ -13,9 +13,9 @@ Several metrics compare the same scenarios across sandboxes. A backend is anythi
 | `unconstrained-model` | Ambient-authority baseline with no sandbox enforcement (`evaluation/backends.py`) | Working |
 | `sel4-qemu` | The seL4 reference design, booted in QEMU | Runs every scenario; [differences from the model](../../evaluation/README.md#results-on-sel4) |
 | `sel4-hw` | The same on hardware, for performance figures | Planned |
-| `container` | Docker with a seccomp profile | Skeleton; runs no scenario yet (`evaluation/implementations.py`) |
-| `gvisor` | Docker with gVisor | Skeleton, as above |
-| `microvm` | Firecracker | Skeleton, as above |
+| `container` | Docker with a seccomp profile | Runs the [boundary probes](../../evaluation/baselines/README.md#boundary-probes), and no scenario |
+| `gvisor` | Docker with gVisor | As above |
+| `microvm` | Firecracker | Skeleton (`evaluation/implementations.py`); needs a host with KVM |
 
 The model backends are specifications and comparative reference points: they show what the monitor must do, where static isolation falls short, and that the tests detect regressions. Only `sel4-*` and real baseline implementation results count towards the success criteria.
 

@@ -29,6 +29,7 @@ flowchart LR
 * `backends.py`: defines the `SandboxBackend` interface (including optional `environment()` metadata and `StepNotRun`) and registers `BACKENDS` (`model`, `static-model`, `unconstrained-model`).
 * `run_scenarios.py`: loads and validates TOML scenarios, runs them against a chosen backend (optionally in parallel with `--jobs N`), tracks per-property clean-up results, and writes JSON outputs with `schema_version`, optional `environment`, and provenance (`git_sha`, `git_dirty`, `timestamp_utc`, `suite_sha256`).
 * `sel4_qemu.py` and `sel4/`: the `sel4-qemu` harness on the host, and the driver, scripted domains and scripted tools in the image. The image also has the project’s own local tools (`sandbox/tools`).
+* `boundary_probes.py` and `baselines/probe.py`: what each sandbox exposes to an agent that was not granted, on `container`, `gvisor` and `sel4-qemu` ([results](baselines/README.md#boundary-probes)). They use no scenario files.
 * `run_agent.py`, `agent_tasks.py`, `gateway.py` and `tasks/`: a language model drives an agent on seL4 through a set of tasks, with the policy and without it ([usefulness](#usefulness-a3)). Separate from the backends, because the model and not the scenario file decides the steps.
 * `scoring.py`: computes suite coverage (categories, clean-up properties, monitor operations, invariants `I1`–`I8`), backend scorecards (in-scope containment vs known limitations, benign utility, clean-up pass rate and skipped checks), safeguarding release gates (`G1`–`G11`), and per-scenario regression diffs.
 * `evaluate.py`: multi-backend CLI that runs live backends or loads saved JSON runs (`--from-json`), prints the scorecard, writes Markdown/JSON reports, enforces gates (`--check-gates`, `--strict-expect`), and fails on regressions (`--fail-on-regression`).
@@ -244,4 +245,4 @@ The scripted agent calls through its `call` slot and sends through its `send` sl
 
 ### Baselines
 
-Baselines will not support every operation: containers cannot revoke a file descriptor the agent already holds, for example. How to score those scenarios is not decided; see [baseline sandboxes](baselines/README.md).
+[Boundary probes](baselines/README.md#boundary-probes) compare what `runc`, gVisor and seL4 expose to an agent beyond its grants. The escape scenarios do not run on containers, which lack operations such as `taint`. [How such attacks are scored](baselines/README.md#scoring) is decided: both with and without counting them as escapes.

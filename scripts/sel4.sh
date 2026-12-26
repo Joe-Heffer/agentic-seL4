@@ -47,6 +47,8 @@ Commands:
                             on it in QEMU. Compares the results with
                             evaluation/results/sel4-qemu.json, unless given
                             arguments for run_scenarios.py
+  sandbox-probes [args]     Build the scenario image and report what it exposes to
+                            an agent. See evaluation/boundary_probes.py
   sandbox-agent [args]      Build the agent image and let a language model carry out
                             a task on it in QEMU. By default the model is a
                             fixed script. See evaluation/run_agent.py
@@ -405,6 +407,12 @@ cmd_sandbox_scenarios() {
         --compare evaluation/results/sel4-qemu.json
 }
 
+cmd_sandbox_probes() {
+    build_image sandbox-scenarios -DAGENTIC_SCENARIOS=ON
+    cd "$REPO_ROOT"
+    python3 evaluation/boundary_probes.py sel4-qemu "$@"
+}
+
 cmd_sandbox_agent() {
     build_image sandbox-agent -DAGENTIC_AGENT=ON
     python3 "$REPO_ROOT/evaluation/run_agent.py" "$@"
@@ -434,7 +442,7 @@ main() {
     local cmd="${1:-help}"
     case "$cmd" in
         help | -h | --help) usage; return 0 ;;
-        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-agent | clean) ;;
+        shell | fetch | init | build | simulate | check | test-solution | sandbox-build | sandbox-simulate | sandbox-check | sandbox-scenarios | sandbox-probes | sandbox-agent | clean) ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac
 

@@ -4,12 +4,12 @@
 TUT ?= capabilities
 SEL4 := scripts/sel4.sh
 
-.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean check-citations references
+.PHONY: help shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean check-citations references
 
 help:
 	@$(SEL4) help
 	@echo
-	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean references check-citations"
+	@echo "Make targets: shell fetch init solution build simulate check check-start check-solution test-solution sandbox-build sandbox-simulate sandbox-check sandbox-scenarios sandbox-probes container-probes sandbox-agent test lint-c scenarios evaluate progress audit-proofs check-proofs crosscheck-proofs check-skeleton check-planted statements agents docs docs-serve clean references check-citations"
 	@echo "Pick a tutorial with TUT=<name> (default: $(TUT))"
 
 shell:
@@ -56,6 +56,14 @@ sandbox-check:
 # results. To record them again: make sandbox-scenarios ARGS="--record evaluation/results/sel4-qemu.json"
 sandbox-scenarios:
 	@$(SEL4) sandbox-scenarios $(ARGS)
+
+# What each sandbox exposes to an agent (evaluation/baselines/README.md): the seL4
+# image in QEMU, and containers on this machine's Docker.
+sandbox-probes:
+	@$(SEL4) sandbox-probes $(ARGS)
+
+container-probes:
+	@python3 evaluation/boundary_probes.py container gvisor $(ARGS)
 
 # A language model drives the agent on seL4 (evaluation/README.md). A real one:
 # make sandbox-agent ARGS="--model <name on OpenRouter> --runs 5"
