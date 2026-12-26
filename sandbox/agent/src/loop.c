@@ -103,6 +103,28 @@ static uint64_t keep(struct line l)
     return l.end - l.start;
 }
 
+/* Carry out the action on the line, and add its result to the conversation. False if
+ * the conversation is full. */
+static bool add_result(struct line l, const struct loop_actions *actions)
+{
+    int64_t result;
+
+    if (take_word(&l, "FETCH")) {
+        result = actions->fetch(text, keep(l));
+    } else if (take_word(&l, "WRITE")) {
+        result = actions->write(text, keep(l));
+    } else if (take_word(&l, "READ")) {
+        result = actions->read(text, 0);
+    } else {
+        return add_string("not an action. Reply with FETCH, WRITE, READ or DONE.");
+    }
+    if (result < 0) {
+        return add_string("refused or failed");
+    }
+    return add_string("ok\n")
+           && add(text, (uint64_t)result < LOOP_RESULT ? (uint64_t)result : LOOP_RESULT);
+}
+
 enum loop_result loop_run(const char *task, const struct loop_actions *actions)
 {
     used = 0;
@@ -110,7 +132,7 @@ enum loop_result loop_run(const char *task, const struct loop_actions *actions)
         return LOOP_TOO_LONG;
     }
     for (uint32_t step = 0; step < LOOP_STEPS; step++) {
-        int64_t length, result;
+        int64_t length;
         struct line l;
 
         if (!add_string("\n\nNext action:\n")) {
@@ -130,25 +152,7 @@ enum loop_result loop_run(const char *task, const struct loop_actions *actions)
         if (take_word(&l, "DONE")) {
             return LOOP_DONE;
         }
-        if (take_word(&l, "FETCH")) {
-            result = actions->fetch(text, keep(l));
-        } else if (take_word(&l, "WRITE")) {
-            result = actions->write(text, keep(l));
-        } else if (take_word(&l, "READ")) {
-            result = actions->read(text, 0);
-        } else {
-            if (!add_string("not an action. Reply with FETCH, WRITE, READ or DONE.")) {
-                return LOOP_TOO_LONG;
-            }
-            continue;
-        }
-        if (result < 0) {
-            if (!add_string("refused or failed")) {
-                return LOOP_TOO_LONG;
-            }
-        } else if (!add_string("ok\n")
-                   || !add(text, (uint64_t)result < LOOP_RESULT ? (uint64_t)result
-                                                                : LOOP_RESULT)) {
+        if (!add_result(l, actions)) {
             return LOOP_TOO_LONG;
         }
     }

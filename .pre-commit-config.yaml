@@ -28,3 +28,26 @@ repos:
     hooks:
       - id: markdownlint-cli2
         exclude: ^\.github/pull_request_template\.md$
+  # The seL4 C code: make lint-c. The versions are pinned because each release
+  # formats and warns differently.
+  - repo: local
+    hooks:
+      - id: check-c
+        name: C architecture
+        entry: python3 scripts/check_c.py
+        language: system
+        files: ^(sandbox/|evaluation/sel4/|scripts/(check_c|progress)\.py)
+        pass_filenames: false
+      - id: clang-format
+        name: clang-format
+        entry: clang-format -i
+        language: python
+        additional_dependencies: [clang-format==18.1.8]
+        files: ^(sandbox|evaluation/sel4)/.*\.[ch]$
+      # The files that build without seL4; compile_flags.txt has their flags.
+      - id: clang-tidy
+        name: clang-tidy
+        entry: clang-tidy --quiet
+        language: python
+        additional_dependencies: [clang-tidy==18.1.8]
+        files: ^sandbox/(monitor/src/core|network/src/(frames|remote)|agent/src/loop|tests/fake_platform|tools/([^/]+/tool|common/dispatch))\.c$

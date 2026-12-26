@@ -21,8 +21,7 @@ void agentic_plat_set_tcb(agentic_pd_id_t pd, seL4_CPtr tcb);
  * `first` + AGENTIC_MAX_SLOTS + n for `write` (`send`) in its CNode, which has
  * 2^`bits` slots (`first` + 2 * AGENTIC_MAX_SLOTS < 2^`bits`). A domain for which
  * this is not called can never be given a capability to an endpoint. */
-void agentic_plat_set_cspace(agentic_pd_id_t pd, seL4_CPtr cnode, seL4_Uint8 bits,
-                             seL4_Word first);
+void agentic_plat_set_cspace(agentic_pd_id_t pd, seL4_CPtr cnode, seL4_Uint8 bits, seL4_Word first);
 
 /* An empty slot in the monitor's own CSpace. Each live endpoint capability needs
  * one, for the monitor's intermediate copy. */

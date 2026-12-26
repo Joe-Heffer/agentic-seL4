@@ -18,6 +18,7 @@
 
 #define MAX_DEPTH 16u
 #define MAX_HELD_EXEC 4u
+#define RESULT_BYTES 32u /* of the buffer, with zeros after the result */
 
 enum exec_err {
     EXEC_OK = 0,
@@ -44,13 +45,6 @@ struct held_exec {
 };
 
 static struct held_exec held_pool[MAX_HELD_EXEC];
-
-static void zero_bytes(volatile uint8_t *p, size_t n)
-{
-    for (size_t i = 0; i < n; i++) {
-        p[i] = 0;
-    }
-}
 
 static bool fail_exec(struct parser *p, enum exec_err err)
 {
@@ -82,28 +76,26 @@ static bool is_digit(uint8_t c)
     return c >= '0' && c <= '9';
 }
 
-static void skip_ws(struct parser *p)
+static void skip_spaces(struct parser *p, bool newlines)
 {
     while (p->pos < p->len) {
         uint8_t c = p->code[p->pos];
-        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-            p->pos++;
-        } else {
-            break;
+        if (c != ' ' && c != '\t' && c != '\r' && !(newlines && c == '\n')) {
+            return;
         }
+        p->pos++;
     }
 }
 
+static void skip_ws(struct parser *p)
+{
+    skip_spaces(p, true);
+}
+
+/* Horizontal space only, where a newline would end the statement. */
 static void skip_hws(struct parser *p)
 {
-    while (p->pos < p->len) {
-        uint8_t c = p->code[p->pos];
-        if (c == ' ' || c == '\t' || c == '\r') {
-            p->pos++;
-        } else {
-            break;
-        }
-    }
+    skip_spaces(p, false);
 }
 
 static bool match_char(struct parser *p, uint8_t ch)
@@ -145,8 +137,7 @@ static bool match_ident(struct parser *p, size_t *idx)
     if (c < 'a' || c > 'z') {
         return false;
     }
-    if (p->pos + 1 < p->len
-        && (is_alpha(p->code[p->pos + 1]) || is_digit(p->code[p->pos + 1]))) {
+    if (p->pos + 1 < p->len && (is_alpha(p->code[p->pos + 1]) || is_digit(p->code[p->pos + 1]))) {
         return false;
     }
     *idx = (size_t)(c - 'a');
@@ -226,36 +217,40 @@ static bool parse_unary(struct parser *p, int64_t *out)
     return parse_primary(p, out);
 }
 
+/* Take the next character if it is one of these operators, or return 0. */
+static uint8_t match_operator(struct parser *p, const char *operators)
+{
+    skip_hws(p);
+    if (p->pos >= p->len) {
+        return 0;
+    }
+    for (size_t i = 0; operators[i] != '\0'; i++) {
+        if (p->code[p->pos] == (uint8_t)operators[i]) {
+            p->pos++;
+            return (uint8_t)operators[i];
+        }
+    }
+    return 0;
+}
+
 static bool parse_mul(struct parser *p, int64_t *out)
 {
     int64_t left = 0;
+    int64_t right = 0;
+
     if (!parse_unary(p, &left)) {
         return false;
     }
-    for (;;) {
-        skip_hws(p); /* a newline ends the statement */
-        if (p->pos >= p->len) {
-            break;
-        }
-        uint8_t op = p->code[p->pos];
-        if (op != '*' && op != '/' && op != '%') {
-            break;
-        }
-        if (!tick(p)) {
-            return false;
-        }
-        p->pos++;
-        int64_t right = 0;
-        if (!parse_unary(p, &right)) {
+    for (uint8_t op = match_operator(p, "*/%"); op != 0; op = match_operator(p, "*/%")) {
+        if (!tick(p) || !parse_unary(p, &right)) {
             return false;
         }
         if (op == '*') {
             left = (int64_t)((uint64_t)left * (uint64_t)right);
+        } else if (right == 0 || (left == INT64_MIN && right == -1)) {
+            return fail_exec(p, EXEC_FAILED);
         } else {
-            if (right == 0 || (left == INT64_MIN && right == -1)) {
-                return fail_exec(p, EXEC_FAILED);
-            }
-            left = (op == '/') ? (left / right) : (left % right);
+            left = op == '/' ? left / right : left % right;
         }
     }
     *out = left;
@@ -265,24 +260,13 @@ static bool parse_mul(struct parser *p, int64_t *out)
 static bool parse_add(struct parser *p, int64_t *out)
 {
     int64_t left = 0;
+    int64_t right = 0;
+
     if (!parse_mul(p, &left)) {
         return false;
     }
-    for (;;) {
-        skip_hws(p); /* a newline ends the statement */
-        if (p->pos >= p->len) {
-            break;
-        }
-        uint8_t op = p->code[p->pos];
-        if (op != '+' && op != '-') {
-            break;
-        }
-        if (!tick(p)) {
-            return false;
-        }
-        p->pos++;
-        int64_t right = 0;
-        if (!parse_mul(p, &right)) {
+    for (uint8_t op = match_operator(p, "+-"); op != 0; op = match_operator(p, "+-")) {
+        if (!tick(p) || !parse_mul(p, &right)) {
             return false;
         }
         if (op == '+') {
@@ -295,61 +279,68 @@ static bool parse_add(struct parser *p, int64_t *out)
     return true;
 }
 
+enum comparison { NONE, EQUAL, NOT_EQUAL, LESS, LESS_OR_EQUAL, GREATER, GREATER_OR_EQUAL };
+
+/* Take the next comparison operator, if there is one. */
+static enum comparison match_comparison(struct parser *p)
+{
+    skip_hws(p);
+    if (p->pos >= p->len) {
+        return NONE;
+    }
+    uint8_t first = p->code[p->pos];
+    bool equals = p->pos + 1 < p->len && p->code[p->pos + 1] == '=';
+    enum comparison found = NONE;
+
+    if (first == '<') {
+        found = equals ? LESS_OR_EQUAL : LESS;
+    } else if (first == '>') {
+        found = equals ? GREATER_OR_EQUAL : GREATER;
+    } else if (first == '=' && equals) {
+        found = EQUAL;
+    } else if (first == '!' && equals) {
+        found = NOT_EQUAL;
+    }
+    if (found != NONE) {
+        p->pos += equals ? 2 : 1;
+    }
+    return found;
+}
+
+static bool compare(enum comparison op, int64_t left, int64_t right)
+{
+    switch (op) {
+    case EQUAL:
+        return left == right;
+    case NOT_EQUAL:
+        return left != right;
+    case LESS:
+        return left < right;
+    case LESS_OR_EQUAL:
+        return left <= right;
+    case GREATER:
+        return left > right;
+    case GREATER_OR_EQUAL:
+        return left >= right;
+    case NONE:
+        break;
+    }
+    return false;
+}
+
 static bool parse_cmp(struct parser *p, int64_t *out)
 {
     int64_t left = 0;
+    int64_t right = 0;
+
     if (!parse_add(p, &left)) {
         return false;
     }
-    for (;;) {
-        skip_hws(p); /* a newline ends the statement */
-        if (p->pos >= p->len) {
-            break;
-        }
-        int kind = 0;
-        uint8_t c0 = p->code[p->pos];
-        uint8_t c1 = (p->pos + 1 < p->len) ? p->code[p->pos + 1] : 0;
-        if (c0 == '=' && c1 == '=') {
-            kind = 1;
-            p->pos += 2;
-        } else if (c0 == '!' && c1 == '=') {
-            kind = 2;
-            p->pos += 2;
-        } else if (c0 == '<' && c1 == '=') {
-            kind = 3;
-            p->pos += 2;
-        } else if (c0 == '>' && c1 == '=') {
-            kind = 4;
-            p->pos += 2;
-        } else if (c0 == '<') {
-            kind = 5;
-            p->pos += 1;
-        } else if (c0 == '>') {
-            kind = 6;
-            p->pos += 1;
-        } else {
-            break;
-        }
-        if (!tick(p)) {
+    for (enum comparison op = match_comparison(p); op != NONE; op = match_comparison(p)) {
+        if (!tick(p) || !parse_add(p, &right)) {
             return false;
         }
-        int64_t right = 0;
-        if (!parse_add(p, &right)) {
-            return false;
-        }
-        if (kind == 1) {
-            left = left == right;
-        } else if (kind == 2) {
-            left = left != right;
-        } else if (kind == 3) {
-            left = left <= right;
-        } else if (kind == 4) {
-            left = left >= right;
-        } else if (kind == 5) {
-            left = left < right;
-        } else {
-            left = left > right;
-        }
+        left = compare(op, left, right);
     }
     *out = left;
     return true;
@@ -549,52 +540,57 @@ static size_t format_i64(int64_t val, uint8_t *out)
 
 static struct agentic_tool_reply eval_and_write(uint64_t badge, const uint8_t *code, size_t len)
 {
-    struct parser p = {
-        .code = code,
-        .len = len,
-        .pos = 0,
-        .fuel = AGENTIC_EXEC_MAX_STEPS,
-        .depth = 0,
-        .last = 0,
-        .err = EXEC_OK,
-    };
+    struct parser p = {.code = code, .len = len, .fuel = AGENTIC_EXEC_MAX_STEPS};
     struct agentic_tool_reply r = {AGENTIC_TOOL_REFUSED, 0, 0, 0};
+    uint8_t text[RESULT_BYTES];
 
     if (!parse_stmt_list(&p, false) || p.pos != p.len) {
         r.status = p.err == EXEC_FAILED ? AGENTIC_TOOL_FAILED : AGENTIC_TOOL_REFUSED;
         return r;
     }
-    uint8_t *buf = agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT);
-    if (buf == NULL) {
-        r.status = AGENTIC_TOOL_REFUSED;
-        return r;
+    size_t text_len = format_i64(p.last, text);
+    if (agentic_tool_put(badge, text, text_len, sizeof text)) {
+        r.status = AGENTIC_TOOL_OK;
+        r.length = text_len;
+        r.value = (uint64_t)p.last;
     }
-    uint8_t text[32];
-    size_t out_len = format_i64(p.last, text);
-    volatile uint8_t *dst = buf;
-    for (size_t i = 0; i < out_len; i++) {
-        dst[i] = text[i];
-    }
-    for (size_t i = out_len; i < 32u; i++) {
-        dst[i] = 0;
-    }
-    r.status = AGENTIC_TOOL_OK;
-    r.length = out_len;
-    r.value = (uint64_t)p.last;
     return r;
 }
 
-static bool copy_code(uint64_t badge, uint64_t len, uint8_t *dst)
+static void release(struct held_exec *h)
 {
-    uint8_t *buf = agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT);
-    if (len == 0 || len > AGENTIC_EXEC_MAX_CODE || buf == NULL) {
-        return false;
+    agentic_tool_wipe(h->code, h->len);
+    h->len = 0;
+    h->badge = 0;
+    h->active = false;
+}
+
+static void handle_run(uint64_t badge, uint64_t len, struct agentic_tool_reply *reply)
+{
+    uint8_t code[AGENTIC_EXEC_MAX_CODE];
+
+    if (agentic_tool_take(badge, code, len)) {
+        *reply = eval_and_write(badge, code, len);
+        agentic_tool_wipe(code, len);
     }
-    const volatile uint8_t *src = buf;
-    for (size_t i = 0; i < len; i++) {
-        dst[i] = src[i];
+}
+
+static void handle_run_wait(uint64_t badge, uint64_t len, struct agentic_tool_reply *reply)
+{
+    if (!agentic_tool_has_buffer(badge)) {
+        return;
     }
-    return true;
+    reply->status = AGENTIC_TOOL_FAILED; /* unless there is room to hold it */
+    for (size_t i = 0; i < MAX_HELD_EXEC; i++) {
+        struct held_exec *h = &held_pool[i];
+        if (!h->active && agentic_tool_take(badge, h->code, len)) {
+            h->badge = badge;
+            h->len = len;
+            h->active = true;
+            reply->status = AGENTIC_TOOL_HELD;
+            return;
+        }
+    }
 }
 
 static void handle_step(struct agentic_tool_reply *reply)
@@ -602,66 +598,44 @@ static void handle_step(struct agentic_tool_reply *reply)
     uint64_t executed = 0;
 
     for (size_t i = 0; i < MAX_HELD_EXEC; i++) {
-        if (!held_pool[i].active) {
+        struct held_exec *h = &held_pool[i];
+        if (!h->active) {
             continue;
         }
-        uint64_t b = held_pool[i].badge;
-        size_t len = held_pool[i].len;
-        if (agentic_tool_holds(b)) {
-            struct agentic_tool_reply r = eval_and_write(b, held_pool[i].code, len);
-            agentic_tool_answer(b, r);
+        if (agentic_tool_holds(h->badge)) {
+            agentic_tool_answer(h->badge, eval_and_write(h->badge, h->code, h->len));
             executed++;
         }
-        zero_bytes(held_pool[i].code, len);
-        held_pool[i].len = 0;
-        held_pool[i].badge = 0;
-        held_pool[i].active = false;
+        release(h);
     }
     reply->status = AGENTIC_TOOL_OK;
     reply->value = executed;
 }
 
+static void handle_waiting(struct agentic_tool_reply *reply)
+{
+    reply->status = AGENTIC_TOOL_OK;
+    for (size_t i = 0; i < MAX_HELD_EXEC; i++) {
+        reply->value += held_pool[i].active;
+    }
+}
+
+/* The status stays `refused` unless a request is carried out. */
 static void handle(uint64_t badge, uint64_t arg, struct agentic_tool_reply *reply)
 {
     uint64_t op = arg & ((1u << AGENTIC_EXEC_OP_BITS) - 1u);
     uint64_t len = arg >> AGENTIC_EXEC_OP_BITS;
+    bool valid_length = len != 0 && len <= AGENTIC_EXEC_MAX_CODE;
 
-    if (op == AGENTIC_EXEC_RUN) {
-        uint8_t copy[AGENTIC_EXEC_MAX_CODE];
-        if (!copy_code(badge, len, copy)) {
-            reply->status = AGENTIC_TOOL_REFUSED;
-            return;
-        }
-        *reply = eval_and_write(badge, copy, (size_t)len);
-        zero_bytes(copy, (size_t)len);
-    } else if (op == AGENTIC_EXEC_RUN_WAIT) {
-        if (len == 0 || len > AGENTIC_EXEC_MAX_CODE
-            || agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT) == NULL) {
-            reply->status = AGENTIC_TOOL_REFUSED;
-            return;
-        }
-        for (size_t i = 0; i < MAX_HELD_EXEC; i++) {
-            if (!held_pool[i].active) {
-                (void)copy_code(badge, len, held_pool[i].code);
-                held_pool[i].badge = badge;
-                held_pool[i].len = (size_t)len;
-                held_pool[i].active = true;
-                reply->status = AGENTIC_TOOL_HELD;
-                return;
-            }
-        }
-        reply->status = AGENTIC_TOOL_FAILED;
+    reply->status = AGENTIC_TOOL_REFUSED;
+    if (op == AGENTIC_EXEC_RUN && valid_length) {
+        handle_run(badge, len, reply);
+    } else if (op == AGENTIC_EXEC_RUN_WAIT && valid_length) {
+        handle_run_wait(badge, len, reply);
     } else if (op == AGENTIC_EXEC_STEP) {
         handle_step(reply);
     } else if (op == AGENTIC_EXEC_WAITING) {
-        uint64_t count = 0;
-        for (size_t i = 0; i < MAX_HELD_EXEC; i++) {
-            count += held_pool[i].active;
-        }
-        reply->status = AGENTIC_TOOL_OK;
-        reply->value = count;
-    } else {
-        reply->status = AGENTIC_TOOL_REFUSED;
+        handle_waiting(reply);
     }
 }
 
@@ -675,10 +649,7 @@ static bool abort_client(uint64_t badge)
 {
     for (size_t i = 0; i < MAX_HELD_EXEC; i++) {
         if (held_pool[i].active && held_pool[i].badge == badge) {
-            zero_bytes(held_pool[i].code, held_pool[i].len);
-            held_pool[i].len = 0;
-            held_pool[i].badge = 0;
-            held_pool[i].active = false;
+            release(&held_pool[i]);
         }
     }
     return true;

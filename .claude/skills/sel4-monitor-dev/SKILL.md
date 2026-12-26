@@ -29,11 +29,13 @@ Read [`sandbox/README.md`](../../../sandbox/README.md) for the layout and [`docs
 * A platform function that fails must leave the capability as it was. If several kernel calls are needed, undo the earlier ones.
 * A stub returns failure. Replace it only with code that has run in QEMU.
 * Keep `core.c` within the C that the l4v parser accepts; `core.h` lists the main limits.
+* A new file, kernel call or dependency between components needs an entry in `sandbox/architecture.toml`.
 * If trusted code moves to a new directory, add it to `TCB_PATHS` in `scripts/progress.py`.
 
 ## Test
 
 ```sh
+make lint-c                                     # architecture, format and static analysis
 python3 -m unittest discover -s sandbox/tests   # the core and tool dispatch, on the host
 make sandbox-check                              # build and boot; Docker set-up is in docs/running-sel4.md
 make sandbox-scenarios                          # escape scenarios, compared with the recorded run

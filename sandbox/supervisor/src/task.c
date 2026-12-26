@@ -17,13 +17,13 @@
 
 #define BADGE 1 /* selects a tool's first buffer */
 
-static seL4_Word ask_monitor(const char *what, agentic_op_t op, int count, seL4_Word a,
-                             seL4_Word b, seL4_Word c, seL4_Word d)
+/* The monitor reads the first `count` arguments. */
+static seL4_Word ask_monitor(const char *what, agentic_op_t op, seL4_Word count,
+                             const seL4_Word args[4])
 {
-    seL4_SetMR(0, a);
-    seL4_SetMR(1, b);
-    seL4_SetMR(2, c);
-    seL4_SetMR(3, d);
+    for (int i = 0; i < 4; i++) {
+        seL4_SetMR(i, args[i]);
+    }
     seL4_Call(SLOT_CONTROL, seL4_MessageInfo_new(op, 0, 0, count));
     seL4_Word status = seL4_GetMR(0), value = seL4_GetMR(1);
     printf("supervisor: %s: status %lu, value %lu\n", what, (unsigned long)status,
@@ -33,15 +33,19 @@ static seL4_Word ask_monitor(const char *what, agentic_op_t op, int count, seL4_
 
 static seL4_Word mint(const char *what, seL4_Word object)
 {
-    return ask_monitor(what, AGENTIC_OP_MINT, 4, TASK_PD_AGENT, object, AGENTIC_RIGHT_CALL, BADGE);
+    const seL4_Word args[4] = {TASK_PD_AGENT, object, AGENTIC_RIGHT_CALL, BADGE};
+
+    return ask_monitor(what, AGENTIC_OP_MINT, 4, args);
 }
 
 static void grant(const char *what, seL4_Word pd, seL4_Word object, seL4_Word rights)
 {
-    ask_monitor(what, AGENTIC_OP_GRANT, 3, pd, object, rights, 0);
+    const seL4_Word args[4] = {pd, object, rights, 0};
+
+    ask_monitor(what, AGENTIC_OP_GRANT, 3, args);
 }
 
-static void tell(int pd, seL4_Word command, seL4_Word a, seL4_Word b)
+static void tell(seL4_Word pd, seL4_Word command, seL4_Word a, seL4_Word b)
 {
     seL4_SetMR(0, a);
     seL4_SetMR(1, b);
@@ -49,7 +53,7 @@ static void tell(int pd, seL4_Word command, seL4_Word a, seL4_Word b)
 }
 
 /* Wait for a domain's report. Its two values are then in the message registers. */
-static void wait_for(int pd)
+static void wait_for(seL4_Word pd)
 {
     seL4_Word badge = 0;
 

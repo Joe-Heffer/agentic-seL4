@@ -31,8 +31,8 @@ static bool add_objects(void)
            && agentic_add_object(&monitor, AGENTIC_KIND_BUFFER, 0, AGENTIC_LABEL_ALL, TASK_PD_WEB)
            && agentic_add_object(&monitor, AGENTIC_KIND_STORE, 0, AGENTIC_LABEL_ALL,
                                  AGENTIC_NO_SERVER)
-           && agentic_add_object(&monitor, AGENTIC_KIND_STORE, LABEL_CREDENTIALS,
-                                 AGENTIC_LABEL_ALL, AGENTIC_NO_SERVER);
+           && agentic_add_object(&monitor, AGENTIC_KIND_STORE, LABEL_CREDENTIALS, AGENTIC_LABEL_ALL,
+                                 AGENTIC_NO_SERVER);
 }
 
 static void load_agent(agentic_pd_id_t pd, const char *name, uint8_t priority, seL4_CPtr reports)
@@ -87,7 +87,7 @@ int main(void)
 
     printf("monitor: ready\n");
     for (int pd = TASK_PD_COUNT - 1; pd >= 0; pd--) {
-        agentic_load_start(pd, pd == TASK_PD_INFERENCE || pd == TASK_PD_WEB);
+        agentic_load_start((agentic_pd_id_t)pd, pd == TASK_PD_INFERENCE || pd == TASK_PD_WEB);
     }
     agentic_serve(&monitor, control);
     return 0;

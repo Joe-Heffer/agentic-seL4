@@ -4,8 +4,8 @@
  * trusts this code: whatever it does, the agent can use only what it was given.
  */
 
-#ifndef AGENTIC_LOOP_H
-#define AGENTIC_LOOP_H
+#ifndef LOOP_H
+#define LOOP_H
 
 #include <stdint.h>
 
@@ -31,4 +31,4 @@ enum loop_result {
 
 enum loop_result loop_run(const char *task, const struct loop_actions *actions);
 
-#endif /* AGENTIC_LOOP_H */
+#endif /* LOOP_H */

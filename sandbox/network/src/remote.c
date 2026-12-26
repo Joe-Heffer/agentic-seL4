@@ -13,27 +13,27 @@
 
 static uint32_t number;  /* of the last request, never reused */
 static uint64_t waiting; /* the client whose call is held, or 0 */
+static uint8_t staging[AGENTIC_LINK_DATA]; /* private, between a client and the link */
 
 void agentic_remote_start(uint64_t badge, uint64_t length, agentic_remote_accept_t accept,
                           struct agentic_tool_reply *reply)
 {
     struct agentic_tool_link link = agentic_tool_link();
-    const volatile uint8_t *from = agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT);
 
     if (link.request == NULL || waiting != 0) {
         reply->status = AGENTIC_TOOL_FAILED;
         return;
     }
     reply->status = AGENTIC_TOOL_REFUSED;
-    if (from == NULL || length == 0 || length > AGENTIC_LINK_DATA) {
+    if (length == 0 || length > AGENTIC_LINK_DATA || !agentic_tool_take(badge, staging, length)) {
+        return;
+    }
+    if (accept != NULL && !accept(staging, length)) {
         return;
     }
     link.request->number = 0;
     for (uint64_t i = 0; i < length; i++) {
-        link.request->data[i] = from[i];
-    }
-    if (accept != NULL && !accept(link.request->data, length)) {
-        return;
+        link.request->data[i] = staging[i];
     }
     link.request->length = (uint32_t)length;
     if (++number == 0) {
@@ -50,7 +50,6 @@ void agentic_remote_wake(void)
 {
     struct agentic_tool_link link = agentic_tool_link();
     struct agentic_tool_reply reply = {AGENTIC_TOOL_FAILED, 0, 0, 0};
-    volatile uint8_t *to = agentic_tool_buffer(waiting >> AGENTIC_TOOL_BUF_SHIFT);
     uint64_t badge = waiting;
     uint32_t length;
 
@@ -58,10 +57,11 @@ void agentic_remote_wake(void)
         return; /* nothing yet, or the answer to a call that was aborted */
     }
     length = link.answer->length;
-    if (link.answer->status == AGENTIC_TOOL_OK && to != NULL && length <= AGENTIC_LINK_DATA) {
-        for (uint32_t i = 0; i < length; i++) {
-            to[i] = link.answer->data[i];
-        }
+    for (uint32_t i = 0; i < length && i < AGENTIC_LINK_DATA; i++) {
+        staging[i] = link.answer->data[i];
+    }
+    if (link.answer->status == AGENTIC_TOOL_OK && length <= AGENTIC_LINK_DATA
+        && agentic_tool_put(badge, staging, length, length)) {
         reply.status = AGENTIC_TOOL_OK;
         reply.length = length;
     }

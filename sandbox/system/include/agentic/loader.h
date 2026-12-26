@@ -32,8 +32,8 @@ void agentic_load_accept_grants(agentic_pd_id_t pd);
 /* Create a tool's endpoint, for a server that exists already, or with a new server.
  * Each returns the endpoint. */
 seL4_CPtr agentic_load_tool(agentic_object_id_t object, agentic_pd_id_t server);
-seL4_CPtr agentic_load_tool_server(agentic_pd_id_t pd, agentic_object_id_t object,
-                                   const char *name, const char *image, seL4_CPtr reports);
+seL4_CPtr agentic_load_tool_server(agentic_pd_id_t pd, agentic_object_id_t object, const char *name,
+                                   const char *image, seL4_CPtr reports);
 
 /* A buffer that the domains in the bit mask can be granted. Its server has it from
  * the start. */
@@ -41,7 +41,8 @@ void agentic_load_buffer(agentic_object_id_t object, agentic_pd_id_t server, uin
                          seL4_Word vaddr);
 
 /* A buffer that a tool server uses for the clients whose badges select it. Call this
- * once for each of the server's buffers, in the order of agentic_tool_buffer. */
+ * once for each of the server's buffers, in the order that badges
+ * select them (agentic/tool.h). */
 void agentic_load_tool_buffer(agentic_object_id_t object, agentic_pd_id_t server, uint32_t domains,
                               seL4_Word vaddr);
 

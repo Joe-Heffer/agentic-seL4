@@ -15,9 +15,40 @@ Code for strand 1: the system that contains AI agents and enforces their permiss
 | `agent/` | Agent loop | `main.c` is scripted and does what the supervisor tells it. `loop.c` and `task.c` let a language model choose the actions |
 | `tools/` | One server for each tool, a shared entry point and the [message format](tools/include/agentic/tool.h) | `file-store`, `sanitiser`, `credential-store` and `code-exec` run in QEMU, and so do `llm-inference` and `web-fetch` in the agent image. `email` is compiled but not started, and every request fails |
 | `network/` | Network domain, and the part that the networked tools share (`remote.c`) | A serial line to a gateway outside seL4. No Ethernet, TCP/IP or TLS yet |
+| [`architecture.toml`](architecture.toml) | Components of the C code, and what each may use | [Checked](#code-checks) |
 | `tests/` | Host tests of the C code against the model | Working |
 
 The [GitHub project](https://github.com/users/Joe-Heffer/projects/1) lists what each part still needs.
+
+## Code checks
+
+```sh
+make lint-c   # needs GCC and pre-commit
+```
+
+This checks the C code here and in `evaluation/sel4/`. The results do not depend on a model or on a person’s judgement, and every tool version except GCC’s is pinned.
+
+| Check | Covers | What it finds |
+| --- | --- | --- |
+| [`scripts/check_c.py`](../scripts/check_c.py) | All of the C code | Breaches of [`architecture.toml`](architecture.toml), listed below |
+| `scripts/check_c.py --compile` | Code that builds without seL4 | Compiler warnings, problems that GCC’s analyser finds, references to functions that the component may not use, and state in the monitor’s core |
+| clang-format | All of the C code | Differences from [`.clang-format`](../.clang-format) |
+| clang-tidy | Code that builds without seL4 | The checks in [`.clang-tidy`](../.clang-tidy) |
+
+`make test` runs the first two, and Git hooks run all but the second on the files in a commit. The seL4 build compiles everything with the flags in [`warnings.txt`](warnings.txt), so `make sandbox-check` finds warnings in the code that calls the kernel.
+
+`architecture.toml` gives each file one component, and says what the component may use. `check_c.py` reports:
+
+* **Layering**: a header from a component that is not listed, and components that depend on each other. A tool cannot include the monitor’s internals.
+* **Kernel calls**: a call that is not listed. The core and the tools make none, and each call that the monitor makes is listed by name.
+* **Ignored results**: a call that returns an error or a `bool`, used as a statement. Cast it to `void`, and give the reason, if ignoring it is safe.
+* **The l4v subset**: anything in the core that `core.h` rules out, or a loop without a condition that ends it.
+* **Size**: a function over the limits on length, branches, nesting or parameters. `python3 scripts/check_c.py --metrics` lists them all.
+* **Recursion**, except in the `code-exec` interpreter, which limits its own depth.
+* **The trusted base**: trusted components that metric P3 does not count, and the reverse.
+* Banned functions, wrong include guards, a `TODO` without an issue, comments that silence a check, declarations without a definition, and entries in `architecture.toml` that nothing needs.
+
+The checker reads the code as tokens and does not expand macros, so a macro can hide a call from it. It does not follow what a value means, and it proves nothing about behaviour.
 
 ## The sandbox image
 

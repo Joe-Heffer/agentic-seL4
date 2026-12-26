@@ -109,30 +109,70 @@ bool agentic_tool_next_answer(uint64_t *badge, struct agentic_tool_reply *reply)
     return false;
 }
 
-static uint8_t *tool_buffers;
+static volatile uint8_t *tool_buffers;
 static size_t tool_buffer_count;
-static uint8_t *tool_sink;
+static void *tool_sink;
 
 void agentic_tool_set_buffers(void *base, size_t count)
 {
-    tool_buffers = (uint8_t *)base;
+    tool_buffers = base;
     tool_buffer_count = base != NULL ? count : 0;
 }
 
-uint8_t *agentic_tool_buffer(uint64_t index)
+/* The top bits of a badge select the buffer (tool.h). */
+static volatile uint8_t *client_buffer(uint64_t badge)
 {
-    if (tool_buffers == NULL || index >= tool_buffer_count) {
-        return NULL;
+    uint64_t index = badge >> AGENTIC_TOOL_BUF_SHIFT;
+
+    return index < tool_buffer_count ? tool_buffers + index * AGENTIC_TOOL_BUF_SIZE : NULL;
+}
+
+bool agentic_tool_has_buffer(uint64_t badge)
+{
+    return client_buffer(badge) != NULL;
+}
+
+bool agentic_tool_take(uint64_t badge, uint8_t *to, size_t length)
+{
+    const volatile uint8_t *buffer = client_buffer(badge);
+
+    if (buffer == NULL || length > AGENTIC_TOOL_BUF_SIZE) {
+        return false;
     }
-    return tool_buffers + index * AGENTIC_TOOL_BUF_SIZE;
+    for (size_t i = 0; i < length; i++) {
+        to[i] = buffer[i];
+    }
+    return true;
+}
+
+bool agentic_tool_put(uint64_t badge, const uint8_t *from, size_t length, size_t area)
+{
+    volatile uint8_t *buffer = client_buffer(badge);
+
+    if (buffer == NULL || length > area || area > AGENTIC_TOOL_BUF_SIZE) {
+        return false;
+    }
+    for (size_t i = 0; i < area; i++) {
+        buffer[i] = i < length ? from[i] : 0;
+    }
+    return true;
+}
+
+void agentic_tool_wipe(uint8_t *bytes, size_t length)
+{
+    volatile uint8_t *p = bytes;
+
+    for (size_t i = 0; i < length; i++) {
+        p[i] = 0;
+    }
 }
 
 void agentic_tool_set_sink(void *sink)
 {
-    tool_sink = (uint8_t *)sink;
+    tool_sink = sink;
 }
 
-uint8_t *agentic_tool_sink(void)
+void *agentic_tool_sink(void)
 {
     return tool_sink;
 }

@@ -1,0 +1,25 @@
+# Static analysis of the C code that builds without seL4 (make lint-c). Left out:
+# * easily-swappable-parameters: most functions take several identifiers;
+# * include-cleaner: core.h and tool.h include the types that go with them;
+# * no-recursion and function-cognitive-complexity: scripts/check_c.py covers these;
+# * DeprecatedOrUnsafeBufferHandling: it wants memset_s, which most C libraries lack;
+# * the rest are matters of style that the code settles differently.
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  misc-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  -bugprone-easily-swappable-parameters,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -misc-include-cleaner,
+  -misc-no-recursion,
+  -readability-function-cognitive-complexity,
+  -readability-identifier-length,
+  -readability-magic-numbers,
+  -readability-uppercase-literal-suffix
+WarningsAsErrors: "*"
+HeaderFilterRegex: "sandbox/.*"

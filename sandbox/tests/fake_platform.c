@@ -22,7 +22,11 @@ static uint32_t fail_after; /* 0: never; n: the nth call from now fails */
 
 static bool step(void)
 {
-    return fail_after == 0 || --fail_after != 0;
+    if (fail_after == 0) {
+        return true;
+    }
+    fail_after--;
+    return fail_after != 0;
 }
 
 bool agentic_plat_suspend(agentic_pd_id_t pd)
@@ -132,7 +136,10 @@ void fake_reset(void)
     agentic_init(&monitor);
 }
 
-bool fake_add_pd(void) { return agentic_add_pd(&monitor); }
+bool fake_add_pd(void)
+{
+    return agentic_add_pd(&monitor);
+}
 
 bool fake_add_object(uint32_t kind, uint64_t label, uint64_t clearance, uint32_t server)
 {
@@ -146,21 +153,87 @@ uint32_t fake_request(uint64_t op, const uint64_t *args, uint32_t count, uint64_
     return (uint32_t)r.status;
 }
 
-void fake_fail_after(uint32_t calls) { fail_after = calls; }
-void fake_write(uint32_t object) { dirty[object] = true; }
-void fake_queue(uint32_t object, uint32_t badge) { queued[object][badge]++; }
-void fake_hold(uint32_t object, uint32_t badge) { inflight[object][badge]++; }
+void fake_fail_after(uint32_t calls)
+{
+    fail_after = calls;
+}
 
-uint64_t fake_taint(uint32_t pd) { return monitor.pds[pd].taint; }
-uint32_t fake_suspends(void) { return suspends; }
-uint32_t fake_unsafe_waits(void) { return unsafe_waits; }
-bool fake_running(uint32_t pd) { return running[pd]; }
-bool fake_failed(uint32_t pd) { return monitor.pds[pd].failed; }
-uint32_t fake_slots(uint32_t pd) { return monitor.pds[pd].slots; }
-bool fake_live(uint32_t pd, uint32_t slot) { return monitor.pds[pd].caps[slot].live; }
-uint32_t fake_rights(uint32_t pd, uint32_t slot) { return monitor.pds[pd].caps[slot].rights; }
-bool fake_mapped(uint32_t object, uint32_t pd) { return monitor.objects[object].mapped[pd]; }
-uint32_t fake_access(uint32_t object, uint32_t pd) { return access[object][pd]; }
-bool fake_dirty(uint32_t object) { return dirty[object]; }
-uint32_t fake_queued(uint32_t object, uint32_t badge) { return queued[object][badge]; }
-uint32_t fake_inflight(uint32_t object, uint32_t badge) { return inflight[object][badge]; }
+void fake_write(uint32_t object)
+{
+    dirty[object] = true;
+}
+
+void fake_queue(uint32_t object, uint32_t badge)
+{
+    queued[object][badge]++;
+}
+
+void fake_hold(uint32_t object, uint32_t badge)
+{
+    inflight[object][badge]++;
+}
+
+uint64_t fake_taint(uint32_t pd)
+{
+    return monitor.pds[pd].taint;
+}
+
+uint32_t fake_suspends(void)
+{
+    return suspends;
+}
+
+uint32_t fake_unsafe_waits(void)
+{
+    return unsafe_waits;
+}
+
+bool fake_running(uint32_t pd)
+{
+    return running[pd];
+}
+
+bool fake_failed(uint32_t pd)
+{
+    return monitor.pds[pd].failed;
+}
+
+uint32_t fake_slots(uint32_t pd)
+{
+    return monitor.pds[pd].slots;
+}
+
+bool fake_live(uint32_t pd, uint32_t slot)
+{
+    return monitor.pds[pd].caps[slot].live;
+}
+
+uint32_t fake_rights(uint32_t pd, uint32_t slot)
+{
+    return monitor.pds[pd].caps[slot].rights;
+}
+
+bool fake_mapped(uint32_t object, uint32_t pd)
+{
+    return monitor.objects[object].mapped[pd];
+}
+
+uint32_t fake_access(uint32_t object, uint32_t pd)
+{
+    return access[object][pd];
+}
+
+bool fake_dirty(uint32_t object)
+{
+    return dirty[object];
+}
+
+uint32_t fake_queued(uint32_t object, uint32_t badge)
+{
+    return queued[object][badge];
+}
+
+uint32_t fake_inflight(uint32_t object, uint32_t badge)
+{
+    return inflight[object][badge];
+}

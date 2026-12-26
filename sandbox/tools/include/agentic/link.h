@@ -33,7 +33,7 @@ _Static_assert(sizeof(struct agentic_link_page) == 4096, "a link page is one pag
 enum agentic_link_service {
     AGENTIC_LINK_INFERENCE,
     AGENTIC_LINK_WEB,
-    AGENTIC_LINK_SERVICES
+    AGENTIC_LINK_SERVICES,
 };
 
 /* For a tool that passes requests to an outside service (sandbox/network/src/remote.c).

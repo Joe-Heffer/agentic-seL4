@@ -1,0 +1,25 @@
+Compiler flags for all C code under sandbox/ and evaluation/sel4/. The seL4 build
+(system/CMakeLists.txt) and scripts/check_c.py --compile both read the lines that
+start with a dash. They need GCC.
+
+-Wall
+-Wextra
+-Werror
+-Wcast-align
+-Wcast-qual
+-Wconversion
+-Wduplicated-branches
+-Wduplicated-cond
+-Wformat=2
+-Wlogical-op
+-Wmissing-prototypes
+-Wnull-dereference
+-Wpointer-arith
+-Wredundant-decls
+-Wshadow
+-Wsign-conversion
+-Wstrict-prototypes
+-Wswitch-enum
+-Wundef
+-Wvla
+-Wwrite-strings

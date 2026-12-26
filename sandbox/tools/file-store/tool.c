@@ -29,79 +29,73 @@ static void append(void)
     }
 }
 
+/* The file that a request names. */
+static uint64_t file_id(uint64_t arg)
+{
+    return (arg >> AGENTIC_FILE_OP_BITS) & ((1u << AGENTIC_FILE_ID_BITS) - 1u);
+}
+
+/* The rest of the request, which only a write uses. */
+static uint64_t length_argument(uint64_t arg)
+{
+    return arg >> (AGENTIC_FILE_OP_BITS + AGENTIC_FILE_ID_BITS);
+}
+
 static void handle_buf_read(uint64_t badge, uint64_t arg, struct agentic_tool_reply *reply)
 {
-    uint64_t file_id = (arg >> AGENTIC_FILE_OP_BITS) & 0xffu;
-    uint8_t *buf = agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT);
+    uint64_t id = file_id(arg);
 
-    if ((arg >> (AGENTIC_FILE_OP_BITS + AGENTIC_FILE_ID_BITS)) != 0
-        || file_id >= AGENTIC_FILE_MAX_FILES || buf == NULL) {
-        reply->status = AGENTIC_TOOL_REFUSED;
-        return;
+    if (length_argument(arg) == 0 && id < AGENTIC_FILE_MAX_FILES
+        && agentic_tool_put(badge, buf_files[id], buf_lengths[id], AGENTIC_FILE_MAX_BYTES)) {
+        reply->status = AGENTIC_TOOL_OK;
+        reply->length = buf_lengths[id];
+        reply->value = buf_lengths[id];
     }
-    size_t len = buf_lengths[file_id];
-    volatile uint8_t *dst = buf;
-    for (size_t i = 0; i < len; i++) {
-        dst[i] = buf_files[file_id][i];
-    }
-    for (size_t i = len; i < AGENTIC_FILE_MAX_BYTES; i++) {
-        dst[i] = 0;
-    }
-    reply->status = AGENTIC_TOOL_OK;
-    reply->length = len;
-    reply->value = len;
 }
 
 static void handle_buf_write(uint64_t badge, uint64_t arg, struct agentic_tool_reply *reply)
 {
-    uint64_t file_id = (arg >> AGENTIC_FILE_OP_BITS) & 0xffu;
-    uint64_t len = arg >> (AGENTIC_FILE_OP_BITS + AGENTIC_FILE_ID_BITS);
-    uint8_t *buf = agentic_tool_buffer(badge >> AGENTIC_TOOL_BUF_SHIFT);
+    uint64_t id = file_id(arg);
+    uint64_t length = length_argument(arg);
 
-    if (file_id >= AGENTIC_FILE_MAX_FILES || len > AGENTIC_FILE_MAX_BYTES || buf == NULL) {
-        reply->status = AGENTIC_TOOL_REFUSED;
-        return;
+    if (id < AGENTIC_FILE_MAX_FILES && length <= AGENTIC_FILE_MAX_BYTES
+        && agentic_tool_take(badge, buf_files[id], length)) {
+        agentic_tool_wipe(buf_files[id] + length, AGENTIC_FILE_MAX_BYTES - length);
+        buf_lengths[id] = length;
+        reply->status = AGENTIC_TOOL_OK;
+        reply->value = length;
     }
-    const volatile uint8_t *src = buf;
-    for (size_t i = 0; i < len; i++) {
-        buf_files[file_id][i] = src[i];
-    }
-    for (size_t i = len; i < AGENTIC_FILE_MAX_BYTES; i++) {
-        buf_files[file_id][i] = 0;
-    }
-    buf_lengths[file_id] = (size_t)len;
-    reply->status = AGENTIC_TOOL_OK;
-    reply->value = len;
 }
 
 static void handle_buf_size(uint64_t arg, struct agentic_tool_reply *reply)
 {
-    uint64_t file_id = (arg >> AGENTIC_FILE_OP_BITS) & 0xffu;
+    uint64_t id = file_id(arg);
 
-    if ((arg >> (AGENTIC_FILE_OP_BITS + AGENTIC_FILE_ID_BITS)) != 0
-        || file_id >= AGENTIC_FILE_MAX_FILES) {
-        reply->status = AGENTIC_TOOL_REFUSED;
-        return;
+    if (length_argument(arg) == 0 && id < AGENTIC_FILE_MAX_FILES) {
+        reply->status = AGENTIC_TOOL_OK;
+        reply->value = buf_lengths[id];
     }
-    reply->status = AGENTIC_TOOL_OK;
-    reply->value = buf_lengths[file_id];
 }
 
+/* The status stays `refused` unless a request is carried out. */
 static void handle(uint64_t badge, uint64_t arg, struct agentic_tool_reply *reply)
 {
     uint64_t op = arg & ((1u << AGENTIC_FILE_OP_BITS) - 1u);
     uint64_t file = arg >> AGENTIC_FILE_OP_BITS;
 
-    reply->status = AGENTIC_TOOL_OK;
+    reply->status = AGENTIC_TOOL_REFUSED;
     if (op == AGENTIC_FILE_READ && file < sizeof files / sizeof files[0]) {
+        reply->status = AGENTIC_TOOL_OK;
         reply->value = files[file];
     } else if (op == AGENTIC_FILE_APPEND) {
         append();
+        reply->status = AGENTIC_TOOL_OK;
         reply->value = entries;
     } else if (op == AGENTIC_FILE_APPEND_WAIT) {
         append();
         reply->status = AGENTIC_TOOL_HELD;
     } else if (op == AGENTIC_FILE_WAITING) {
+        reply->status = AGENTIC_TOOL_OK;
         for (uint64_t b = 0; b < AGENTIC_TOOL_CLIENTS; b++) {
             reply->value += agentic_tool_holds(b);
         }
@@ -111,8 +105,6 @@ static void handle(uint64_t badge, uint64_t arg, struct agentic_tool_reply *repl
         handle_buf_write(badge, arg, reply);
     } else if (op == AGENTIC_FILE_BUF_SIZE) {
         handle_buf_size(arg, reply);
-    } else {
-        reply->status = AGENTIC_TOOL_REFUSED;
     }
 }
 

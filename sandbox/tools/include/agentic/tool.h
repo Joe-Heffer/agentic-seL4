@@ -117,9 +117,23 @@ bool agentic_tool_next_answer(uint64_t *badge, struct agentic_tool_reply *reply)
 /* Optional per-client shared buffers and outbound sink page, registered by the
  * runtime or host tests. */
 void agentic_tool_set_buffers(void *base, size_t count);
-uint8_t *agentic_tool_buffer(uint64_t index);
 void agentic_tool_set_sink(void *sink);
-uint8_t *agentic_tool_sink(void);
+void *agentic_tool_sink(void);
+
+/* For a tool: is there a buffer that this client's badge selects? */
+bool agentic_tool_has_buffer(uint64_t badge);
+
+/* For a tool: copy the start of the client's buffer, reading each byte once, so that
+ * the client cannot change what the tool has checked. Returns false, with nothing
+ * copied, if there is no buffer or it is shorter. */
+bool agentic_tool_take(uint64_t badge, uint8_t *to, size_t length);
+
+/* For a tool: put data at the start of the client's buffer, and zeros after it up to
+ * `area` bytes. Returns false, with nothing written, if that does not fit. */
+bool agentic_tool_put(uint64_t badge, const uint8_t *from, size_t length, size_t area);
+
+/* For a tool: clear private memory. The compiler does not leave this out. */
+void agentic_tool_wipe(uint8_t *bytes, size_t length);
 
 /* The two pages shared with the network domain, and how to wake it. NULL if the
  * server has no link. */

@@ -16,6 +16,8 @@
 
 #include <sel4/sel4.h>
 #include <utils/util.h>
+/* Needs the log level that util.h sets. */
+#include <sel4utils/sel4_zf_logif.h>
 
 #include <agentic/system.h>
 #include <agentic/tool.h>
@@ -128,7 +130,8 @@ static inline void uart_put(seL4_CPtr port, char c)
 {
     while ((seL4_X86_IOPort_In8(port, UART_PORT + 5).result & 0x20) == 0) {
     }
-    seL4_X86_IOPort_Out8(port, UART_PORT, (uint8_t)c);
+    /* If this fails the host sees no reply, and gives up. */
+    (void)seL4_X86_IOPort_Out8(port, UART_PORT, (uint8_t)c);
 }
 
 static inline void uart_puts(seL4_CPtr port, const char *text)

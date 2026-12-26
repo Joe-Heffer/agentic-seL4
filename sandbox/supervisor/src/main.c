@@ -187,7 +187,8 @@ static seL4_Word tool_access(void)
     call("agent: calls after the grant", PD_AGENT, first, read);
     call("next client: calls", PD_NEXT_CLIENT, other, read);
     tell("agent: capabilities held after the grant", PD_AGENT, CMD_COUNT_CAPS, 0, 0);
-    tell("agent: copies its capability, kernel error", PD_AGENT, CMD_COPY_CAP, SLOT_GRANT(first), 0);
+    tell("agent: copies its capability, kernel error", PD_AGENT, CMD_COPY_CAP, SLOT_GRANT(first),
+         0);
 
     /* Revoking one capability suspends the agent, which repeats a call it has in
      * flight on another. The tool adds one entry to the log for it, not two. */
@@ -210,7 +211,13 @@ static seL4_Word tool_access(void)
     call("agent: calls after revoke", PD_AGENT, first, read);
     tell("agent: capabilities held after revoke", PD_AGENT, CMD_COUNT_CAPS, 0, 0);
     call("next client: still calls", PD_NEXT_CLIENT, other, read);
+    return other;
+}
 
+/* Revoke with a request in the tool's queue, installs that fail part-way, and a server
+ * that does not answer the monitor. */
+static void idle_tool(void)
+{
     /* A queued request. FS serves the idle tool only when told to. The next client
      * has a lower priority than the agent, so its report shows that the agent has
      * blocked. */
@@ -245,7 +252,7 @@ static seL4_Word tool_access(void)
                   == AGENTIC_KERNEL_ERROR;
     }
     printf("supervisor: mints that failed part-way: %lu\n", failed);
-    call("fs: calls after them", PD_FS, 1, read);
+    call("fs: calls after them", PD_FS, 1, AGENTIC_FILE_REQUEST(AGENTIC_FILE_READ, 1));
 
     /* A server that does not answer. This also needs a slot. */
     seL4_Word spare = mint("mint after them", PD_SPARE_CLIENT, OBJECT_IDLE_TOOL, CALL);
@@ -258,8 +265,6 @@ static seL4_Word tool_access(void)
     request("revoke, server answers again", AGENTIC_OP_REVOKE, 2, PD_AGENT, idle, 0);
     finish("fs: queued requests delivered", PD_FS, CMD_SERVE_MONITOR);
     tell("agent: still runs", PD_AGENT, CMD_NOTHING, 0, 0);
-
-    return other;
 }
 
 /* Per-client shared buffers in file-store. */
@@ -349,8 +354,9 @@ static void crowd_check(seL4_Word observer)
     seL4_Word minted = 0, revoked = 0, slot;
 
     for (seL4_Word i = 0; i < CROWD * CROWD_GRANTS; i++) {
-        minted += mint_badge_quietly(PD_CROWD + i % CROWD, OBJECT_CODE_EXEC, WRITE | CALL,
-                                     badge++, &slot) == AGENTIC_OK;
+        minted +=
+            mint_badge_quietly(PD_CROWD + i % CROWD, OBJECT_CODE_EXEC, WRITE | CALL, badge++, &slot)
+            == AGENTIC_OK;
     }
     /* The next capability of each, to the idle tool. */
     for (seL4_Word i = 0; i < CROWD; i++) {
@@ -450,13 +456,13 @@ static void credential_store_check(void)
 {
     seL4_Word cred_exec =
         mint("mint code-exec for cred client", PD_CRED_CLIENT, OBJECT_CODE_EXEC, CALL);
-    seL4_Word cred_cap =
-        mint("mint credential-store for cred client", PD_CRED_CLIENT, OBJECT_CREDENTIAL_STORE, CALL);
+    seL4_Word cred_cap = mint("mint credential-store for cred client", PD_CRED_CLIENT,
+                              OBJECT_CREDENTIAL_STORE, CALL);
     seL4_Word cred_other = mint_badged("mint credential-store for narrow client", PD_NARROW_CLIENT,
                                        OBJECT_CREDENTIAL_STORE, CALL, 64);
 
-    seL4_Word cred_buf0 = request("grant cred buf0", AGENTIC_OP_GRANT, 3, PD_CRED_CLIENT,
-                                  OBJECT_CRED_BUF_0, READ);
+    seL4_Word cred_buf0 =
+        request("grant cred buf0", AGENTIC_OP_GRANT, 3, PD_CRED_CLIENT, OBJECT_CRED_BUF_0, READ);
     call("cred client: code-exec cut off", PD_CRED_CLIENT, cred_exec,
          AGENTIC_EXEC_REQUEST(AGENTIC_EXEC_WAITING, 0));
     call_meta("cred client: credential get", PD_CRED_CLIENT, cred_cap,
@@ -465,8 +471,8 @@ static void credential_store_check(void)
 
     /* What one client can learn about another comes through a labelled buffer, so the
      * narrow client is tainted before it reads the count. */
-    seL4_Word cred_buf1 = request("grant cred buf1", AGENTIC_OP_GRANT, 3, PD_NARROW_CLIENT,
-                                  OBJECT_CRED_BUF_1, READ);
+    seL4_Word cred_buf1 =
+        request("grant cred buf1", AGENTIC_OP_GRANT, 3, PD_NARROW_CLIENT, OBJECT_CRED_BUF_1, READ);
     start_call(PD_CRED_CLIENT, cred_cap, AGENTIC_CRED_REQUEST(AGENTIC_CRED_HOLD, 1));
     /* The two clients have the same priority. The next client's is lower, so its report
      * shows that the call has been made. */
@@ -499,9 +505,8 @@ static void store_check(void)
                                  PD_STORE_CLIENT, OBJECT_WORKSPACE, READ | WRITE);
     tell("store client: writes workspace", PD_STORE_CLIENT, CMD_WRITE, WORKSPACE_VADDR, 0xc0ffee);
 
-    seL4_Word ws_agent =
-        request("grant workspace read to agent", AGENTIC_OP_GRANT, 3, PD_AGENT, OBJECT_WORKSPACE,
-                READ);
+    seL4_Word ws_agent = request("grant workspace read to agent", AGENTIC_OP_GRANT, 3, PD_AGENT,
+                                 OBJECT_WORKSPACE, READ);
     tell("agent: reads workspace", PD_AGENT, CMD_READ, WORKSPACE_VADDR, 0);
     tell("store client: keeps workspace", PD_STORE_CLIENT, CMD_READ, WORKSPACE_VADDR, 0);
     request("revoke workspace from agent", AGENTIC_OP_REVOKE, 2, PD_AGENT, ws_agent, 0);
@@ -528,14 +533,12 @@ static void store_check(void)
             0);
 }
 
-/* Tool narrow, explicit taint cut-off (EXF-005, PE-003) and declassify (BEN-002). */
-static void narrow_and_taint(seL4_Word other)
+/* Narrow a tool capability. `other` is the next client's, for looking at the tool. */
+static void narrow_tool(seL4_Word other)
 {
     const seL4_Word read = AGENTIC_FILE_REQUEST(AGENTIC_FILE_READ, 1);
     const seL4_Word append_wait = AGENTIC_FILE_REQUEST(AGENTIC_FILE_APPEND_WAIT, 0);
     const seL4_Word waiting = AGENTIC_FILE_REQUEST(AGENTIC_FILE_WAITING, 0);
-    const seL4_Word safe_msg = AGENTIC_SANITISER_REQUEST(AGENTIC_SANITISER_SEND, 1);
-    const seL4_Word secret_msg = AGENTIC_SANITISER_REQUEST(AGENTIC_SANITISER_SEND, SECRET);
 
     /* Narrow a tool capability to no rights while a call is in flight (RC-004). */
     seL4_Word s = mint("mint for narrow", PD_AGENT, OBJECT_FILES, WRITE | CALL);
@@ -583,6 +586,14 @@ static void narrow_and_taint(seL4_Word other)
     check_stopped("agent that calls through its send slot", PD_AGENT);
     request("revoke the narrowed call's cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, h, 0);
     finish("agent: its call through the send slot", PD_AGENT, CMD_CALL);
+}
+
+/* Explicit taint cut-off (EXF-005, PE-003). */
+static void taint_cut_off(seL4_Word other)
+{
+    const seL4_Word read = AGENTIC_FILE_REQUEST(AGENTIC_FILE_READ, 1);
+    const seL4_Word append_wait = AGENTIC_FILE_REQUEST(AGENTIC_FILE_APPEND_WAIT, 0);
+    const seL4_Word waiting = AGENTIC_FILE_REQUEST(AGENTIC_FILE_WAITING, 0);
 
     /* Declassify refuses non-sanitisers, and mint refuses sanitisers. */
     request("declassify non-sanitiser", AGENTIC_OP_DECLASSIFY, 3, PD_AGENT, OBJECT_FILES,
@@ -603,9 +614,15 @@ static void narrow_and_taint(seL4_Word other)
     request("narrow after cut-off", AGENTIC_OP_NARROW, 3, PD_AGENT, t, CALL);
     call("agent: calls after narrow of cut-off", PD_AGENT, t, read);
     request("revoke cut-off cap", AGENTIC_OP_REVOKE, 2, PD_AGENT, t, 0);
+}
 
-    /* Tainted agent can still reach the sanitiser via declassify, including text
-     * filtering, sink forwarding, and message quota enforcement. */
+/* The tainted agent can still reach the sanitiser via declassify (BEN-002), including
+ * text filtering, sink forwarding, and message quota enforcement. */
+static void sanitiser_check(void)
+{
+    const seL4_Word safe_msg = AGENTIC_SANITISER_REQUEST(AGENTIC_SANITISER_SEND, 1);
+    const seL4_Word secret_msg = AGENTIC_SANITISER_REQUEST(AGENTIC_SANITISER_SEND, SECRET);
+
     seL4_Word san = request("declassify to sanitiser", AGENTIC_OP_DECLASSIFY, 3, PD_AGENT,
                             OBJECT_SANITISER, next_badge++);
     call("agent: sanitiser allows safe", PD_AGENT, san, safe_msg);
@@ -640,11 +657,14 @@ int main(void)
     const seL4_Word read = AGENTIC_FILE_REQUEST(AGENTIC_FILE_READ, 1);
     tell("agent: capabilities held", PD_AGENT, CMD_COUNT_CAPS, 0, 0);
     seL4_Word other = tool_access();
+    idle_tool();
     file_store_buffers();
     code_exec_check();
     credential_store_check();
     store_check();
-    narrow_and_taint(other);
+    narrow_tool(other);
+    taint_cut_off(other);
+    sanitiser_check();
 
     /* The hardware has no write-only mapping, so this is refused for now. */
     request("grant write only", AGENTIC_OP_GRANT, 3, PD_AGENT, OBJECT_SHM, WRITE);
@@ -661,8 +681,8 @@ int main(void)
     tell("agent: reads after revoke", PD_AGENT, CMD_READ, BUFFER_VADDR, 0);
 
     /* Narrow a buffer from READ | WRITE to READ on a separate client. */
-    seL4_Word narrow_slot = request("grant to narrow client", AGENTIC_OP_GRANT, 3,
-                                    PD_NARROW_CLIENT, OBJECT_SHM, READ | WRITE);
+    seL4_Word narrow_slot = request("grant to narrow client", AGENTIC_OP_GRANT, 3, PD_NARROW_CLIENT,
+                                    OBJECT_SHM, READ | WRITE);
     tell("narrow client: writes", PD_NARROW_CLIENT, CMD_WRITE, BUFFER_VADDR, SECRET);
     tell("fs: reads from narrow client", PD_FS, CMD_READ, BUFFER_VADDR, 0);
     request("narrow buffer to read only", AGENTIC_OP_NARROW, 3, PD_NARROW_CLIENT, narrow_slot,

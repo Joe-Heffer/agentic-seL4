@@ -34,7 +34,8 @@ static seL4_Word call(struct endpoint *e, uint64_t length, uint64_t *answer)
 {
     seL4_SetMR(0, length);
     seL4_SetMR(1, ++e->number);
-    seL4_MessageInfo_t info = seL4_Call(e->slot, seL4_MessageInfo_new(AGENTIC_TOOL_REQUEST, 0, 0, 2));
+    seL4_MessageInfo_t info =
+        seL4_Call(e->slot, seL4_MessageInfo_new(AGENTIC_TOOL_REQUEST, 0, 0, 2));
     seL4_Word error = seL4_MessageInfo_get_label(info);
     seL4_Word status = seL4_GetMR(0);
     *answer = error != 0 ? 0 : seL4_GetMR(1);

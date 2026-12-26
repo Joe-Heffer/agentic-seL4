@@ -121,7 +121,7 @@ expect "unreadable SEL4_CA_BUNDLE is rejected" 1 docker_args SEL4_CA_BUNDLE="$FA
 # (allowing for the solution, check-start, check-solution and test targets
 # that add options).
 script_cmds=$(sed -n 's/^ *\(shell | fetch .*\)) ;;$/\1/p' "$SEL4" | tr -d ' ' | tr '|' '\n' | sort)
-make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|scenarios|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-planted|statements|agents|docs|docs-serve|check-citations|references' | sort)
+make_phony=$(sed -n 's/^\.PHONY: *//p' "$ROOT/Makefile" | tr ' ' '\n' | grep -vxE 'help|solution|check-start|check-solution|test|lint-c|scenarios|evaluate|progress|audit-proofs|check-proofs|crosscheck-proofs|check-skeleton|check-planted|statements|agents|docs|docs-serve|check-citations|references' | sort)
 if [ -n "$script_cmds" ] && [ "$script_cmds" = "$make_phony" ]; then
     echo "ok   Makefile targets match sel4.sh commands"
 else
@@ -216,6 +216,10 @@ markdownlint_version=$(sed -n 's/^MARKDOWNLINT_CLI2_VERSION=//p' "$ROOT/scripts/
 expect "pre-commit markdownlint version matches the installer" 0 \
     grep -qF "rev: v$markdownlint_version" "$ROOT/.pre-commit-config.yaml"
 
+expect "CI installs the same pre-commit as setup-env.sh" 0 \
+    grep -qF "pre-commit==$(sed -n 's/^PRE_COMMIT_VERSION=//p' "$ROOT/scripts/setup-env.sh")" \
+    "$ROOT/.github/workflows/lint.yml"
+
 # Stanage HPC workflow checks: syntax, offline dry-run, flag rejection, and
 # pinned-version consistency against proofs/docker/Dockerfile.
 for hpc_script in "$ROOT"/hpc/stanage/*.sh "$ROOT"/hpc/stanage/*.sbatch; do
@@ -294,6 +298,8 @@ if command -v cc >/dev/null; then
 else
     echo "skip sandbox C tests (no C compiler)"
 fi
+expect "seL4 code keeps to sandbox/architecture.toml" 0 \
+    python3 "$ROOT/scripts/check_c.py" --compile
 expect "performance results checker unit tests pass" 0 \
     python3 -m unittest discover -s "$ROOT/benchmarks/tests"
 expect "committed performance results are valid" 0 \
@@ -320,7 +326,7 @@ expect "every planted error that Isabelle accepts is caught by the audit" 0 \
     python3 "$ROOT/proofs/planted.py" audit
 expect "reference list is well formed" 0 \
     python3 "$ROOT/scripts/citations.py"
-expect "docs site builder unit tests pass" 0 \
+expect "unit tests of scripts/ pass" 0 \
     python3 -m unittest discover -s "$ROOT/scripts" -p "test_*.py"
 expect "docs site staging and link check pass" 0 \
     python3 "$ROOT/scripts/build_docs.py" check
