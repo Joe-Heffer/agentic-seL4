@@ -1,5 +1,8 @@
 # Secure seL4 interaction with AI agents
 
+> [!IMPORTANT]
+> **This repository has moved to [Joe-Heffer-Shef/agentic-seL4](https://github.com/Joe-Heffer-Shef/agentic-seL4).** This copy is no longer updated.
+
 _ARIA Trust Everything, Everywhere: Safeguarded AI._
 
 [![CI](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/ci.yml/badge.svg)](https://github.com/Joe-Heffer-Shef/agentic-seL4/actions/workflows/ci.yml)
